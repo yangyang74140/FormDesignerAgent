@@ -13,7 +13,7 @@
 | 语义 | 类型或存储映射 | 特殊约束 |
 | --- | --- | --- |
 | label、enableCustomTitle、customTitle | 标题、标题开关、自定义标题 | 标题不得为空；label/customTitle 最多 50 字符；customTitle 依赖开关 |
-| description、descriptionDisplay | extra、extraType | 描述最多 200 字符；展示方式 text/icon |
+| description、descriptionDisplay | extra、extraType | 标准名称“描述信息”，描述／说明为识别别名；最多 200 字符；展示方式 text/icon |
 | required、edit、display、disableManualEdit | access.required/editable/visible/forbidManualInput | 通过权限联动；不是任意设置四个独立布尔值 |
 | requiredMessage | 必填提示字符串 | 依赖 required |
 | titleHidden、titleAlign、titlePosition | hideTitle、textAlign、labelPosition | 仅 Flow（缺省 flow）；对齐 left/right；位置 top/left；对齐与位置可删除局部覆盖恢复继承 |
@@ -29,12 +29,14 @@
 
 | 面板标准中文名 | Agent 语义／存储映射 | 值与当前边界 |
 | --- | --- | --- |
+| 自定义标题／自定义标题文字 | `enableCustomTitle`／`customTitle` | 开关为布尔，文字最多 50 字符；文字修改依赖最终开关已开启，允许同批开启后填写。2026-11-30 本地宿主仅 Input PC Flow 接入；仍须本轮目录和节点授权 |
 | 显示计数器 | `textLengthLimit` 成组处理 `showLimitHint/textMaxLength` | set 正整数开启并设置输入长度上限；关闭用 clear，重置用 reset。仅要求开启时取真实快照已有有效阈值，不能确定则澄清，不猜数值。本地叶子登记不等于宿主开放独立布尔写入 |
 | 组件尺寸 | `size` | 面板“默认／大／小”对应 `medium/large/small`；简称“尺寸”只作别名 |
 | 字段标题位置 | `titlePosition` → `labelPosition` | 面板“上下／左右”对应 `top/left`；简称“标题位置”只作别名；unset/reset 恢复继承 |
 | 文字对齐方式 | `titleAlign` → `textAlign` | 面板“左对齐／右对齐”对应 `left/right`；简称“标题对齐”只作别名；当前控制字段标题，不是输入内容 |
 | 只读显示 | `readOnlyDisplay` | 面板“显示输入框／显示文本”对应 `false/true`，缺省 false；只改变只读展示形式，不设置只读权限。2026-11-30 指定本地宿主仅 Input PC Flow 开放 scalar.v1 的 set/reset，reset 恢复 false；仍需本轮目录及节点授权 |
-| 不允许重复值 | `isUnique`，仅 Input | 本地已有规则；当前指定宿主目录未开放。操作仍需有界 schema、handler，开启另需真实查重服务，不能承诺仅改配置就生效 |
+| 不允许重复值 | `isUnique`，仅 Input | 配置布尔开关，默认 false；指定本地宿主 Input PC Flow 支持 set/reset，reset 写 false 并保留提示。仍需 schema、handler 和节点授权，配置不要求查重服务 |
+| 提示内容（父级：不允许重复值） | `uniqueMessage`，仅 Input | 字符串；模型与卡片用“提示内容（不允许重复值）”消歧，“重复提示”等为别名；支持 set/clear/reset，清空／重置写空串，修改依赖最终 isUnique=true，允许同批启用并填写 |
 | 数据库字段名称 | `name` | 新增可按命名规则生成；不是普通可写属性，已有字段改名明确拒绝；不能用中文别名绕过身份保护 |
 
 标准名、补充识别别名和已核验选项通过 `PropertyRule.label/aliases/options` 随公共、族或组件规则维护，由注册表统一归一化和返回脱离原数据的元数据；不另建整份重复组件规则。`数据库字段名称` 只作受保护身份名的识别映射，不加入可写属性注册表。
@@ -49,13 +51,13 @@
 
 节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format、选项配置不开放修改。宿主额外的 lockedProperties/readOnlyProperties 继续生效。
 
-最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；关联字段需要远程元数据，唯一性约束需要真实服务。
+最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；关联字段需要远程元数据。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 
 “禁用”没有已注册语义及写入规则时，必须说明“暂时还不支持禁用”，不能猜 disabled/readOnly 或擅自映射 edit=false、access、disableManualEdit。edit、display、disableManualEdit 只用于对应已确认的权限语义，并继续要求本轮属性目录与节点授权。无法表达的用户要求不能静默省略；含不支持项的修改批次不交付任何动作。拒绝原因同时出现在 summary 与 diagnostics.message，避免摘要仍显示请求已完成。
 
 ## IR 与统一动作
 
-输入 IR 不变：`proposal.begin.slots.result_kind` 使用 property_changes、property_query 或 property_undo。目标为 node_id、use_selection，或可唯一匹配的 node_label/node_name；编译后的动作绑定真实 nodeId，不能在应用时跟随新的 selection。
+输入 IR 不变：`proposal.begin.slots.result_kind` 使用 property_changes、property_query 或 property_undo。目标为 node_id、use_selection，或可唯一匹配的 node_label/node_name。node_label 可匹配 props.label，也可匹配 enableCustomTitle=true 且非空白的 customTitle；未开启或空白的自定义标题不作为别名。多个节点命中任一标题、或显式选择器指向不同节点时继续澄清，不静默优先匹配。编译后的动作绑定真实 nodeId，不能在应用时跟随新的 selection。
 
 | IR | 关键 slots | 输出 |
 | --- | --- | --- |
@@ -70,6 +72,28 @@
 修改 payload 包含 nodeId、componentName、property、operation。set 的新值只在 payload.value；copy 固定 sourceNodeId/sourceProperty 和既有来源读取快照，复制值只在 payload.value；sourceSnapshot 是来源前置状态，不另造展示用目标新值副本。clear/unset/reset 不携带 value。before 是并发前置状态，不是重复新值；不得另加 after 或展示用目标新值。可选 display.effects 仅用字符串解释派生影响，例如“同时开启显示和编辑”，不作为写入指令。
 
 属性规则/联动缺少已约定的新可写协议，即使宿主仍声明旧目录和版本也返回 unsupported，不生成动作或确认卡。查询保留 `contractVersion=form_property_query.v1`、`presentation.kind=component_property_query`、readOnly=true 及 items，不含动作。撤销保留 form_property_proposal.v1 / form_property_actions.v1 和 component_property_undo 专用展示，transactionId/canUndo 用于真实事务状态，执行动作位于顶层 actions；不得投影为普通属性勾选卡。
+
+## 组件与属性知识说明（2026-11-30）
+
+“单行文本有哪些可配置属性”“只读显示是什么意思”“设计器有哪些组件”是已登记知识说明，不是读取画布属性当前值。原 `property_query` 分支需要宿主 `readable=true` 或 operations 包含 query；缺少时产生的 QUERY_UNSUPPORTED 仅说明本地编译器拒绝当前值查询，不能描述成宿主服务实际发起读取后返回拒绝，也不能据此声称 Agent 没有属性知识。
+
+新增受控 IR：
+
+```json
+{"plan_items":[
+  {"capability":"proposal.begin","slots":{"result_kind":"component_description","request_intent":"other","summary":"介绍单行文本属性规则。"}},
+  {"capability":"form.component.describe","slots":{"component_name":"Input"}}
+]}
+```
+
+- `component_name` 可用本地组件键或已登记中文组件名；省略时列出九种基础字段及七种属性规则范围。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
+- `use_selection=true` 或 `node_id` 仅从真实快照定位组件类型；无选择、目标不存在或与指定类型冲突返回 needs_clarification。明确组件类型无需节点、revision、catalogVersion、capabilities 或 resolvedProperties；空画布不触发表单创建引导。
+- 编译器复用组件注册表的类型、枚举、默认、重置、prerequisite、保存锁、专用处理器需求和描述元数据。描述放在公共／族／组件同名规则中，不另建重复属性表，不读取 Markdown。模型每轮只得到简短 component_reference 索引，按语义选择该路径，由 Python 确定性生成说明。
+- 说明沿用 `{form_proposal: proposal}`、`protocol=form-agent.v1`、`contractVersion=form_agent_proposal.v1`、`status=no_change`，文字在 summary；没有 actions、presentation、mode、actionVersion 或新输出结构。此处 no_change 表示只回答知识，最终用户回答须根据 summary 展开属性与规则，不能仅显示“无需修改”。平台最终 output 和 form.proposal.completed 不变，无新增宿主动作、确认卡或平台事件。
+- 只介绍 Agent 已登记规则，不宣称列全设计器全部面板项，不把本地登记当作宿主操作授权。复选框组和开关可介绍其基础字段生成范围，但请求其未登记属性时明确 unsupported。未知组件或属性也明确拒绝，不猜测；非法 slots 或混入修改／当前值查询整批拒绝。
+- 说明不读取属性当前值，宿主 canRead=false、readable=false 或未提供 query 操作不会拦截规则说明；当前值查询、修改、复制、撤销继续走原授权与 PC Flow 门禁。说明可在 mobile/Grid 下解释既有规则，并明确当前操作范围；不授权这些模式下的属性操作。模式值本身仍按统一输入规范校验。
+
+回归覆盖原始用户问题穿过准备→引导→最终输出路径、无宿主上下文、空表、明确禁止读取、全部七类属性与组件隔离、标准中文名单项查询、选中类型歧义、未知项、混入操作拒绝及当前值读取门禁。真实模型能否准确选择该 IR 仍需上传更新插件后用真实平台验收；本地测试不代表已部署。
 
 ## 设置、清空、删除、重置与复制
 

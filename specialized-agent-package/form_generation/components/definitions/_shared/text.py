@@ -8,13 +8,13 @@ from ...validation import reject, validate_schema
 
 _LENGTH_SCHEMA = {"type": "number", "minimum": 1}
 PROPERTIES = {
-    "placeholder": string(reset="", has_reset=True),
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset")),
-    "textLengthLimit": number(1, reset={"enabled": False, "maxLength": 200}, has_reset=True, unvalidated_operations=("clear", "reset"), label="显示计数器", aliases=("长度限制", "最多字数")),
-    "showLimitHint": boolean(),
-    "textMaxLength": number(1, default=200, has_default=True, prerequisite="showLimitHint"),
-    "enableQuickCopy": boolean(),
-    "enableLinkParser": boolean(),
+    "placeholder": string(reset="", has_reset=True, label="占位符"),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", description='模式和值成组：{mode:"undefined"} 或 {mode:"custom",value:"字符串"}；不接受数字、布尔或 formula 公式模式；clear/reset 成对清理模式和静态值'),
+    "textLengthLimit": number(1, reset={"enabled": False, "maxLength": 200}, has_reset=True, unvalidated_operations=("clear", "reset"), label="显示计数器", aliases=("长度限制", "最多字数"), description="计数器和输入长度上限的复合语义；正数 set 开启，宿主可收窄为正整数；clear 关闭并保留阈值，reset 关闭并恢复 200；启用时默认文本不能超长"),
+    "showLimitHint": boolean(description="显示计数器的面板开关存储键；宿主可仅授权 textLengthLimit 复合语义，不可据此拆开写入"),
+    "textMaxLength": number(1, default=200, has_default=True, prerequisite="showLimitHint", description="计数器与输入长度上限，面板无独立标签；可写范围由宿主决定，不等于独立写入授权"),
+    "enableQuickCopy": boolean(label="快捷复制", description="只读或查看路径中的复制功能，不改变输入值；具体入口以宿主实现为准"),
+    "enableLinkParser": boolean(label="解析超链接", description="控制相应只读或查看路径的链接解析，不改变编辑输入值"),
 }
 
 

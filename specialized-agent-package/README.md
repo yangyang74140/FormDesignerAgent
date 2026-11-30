@@ -27,9 +27,19 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 属性标准中文名与设计器面板一致，简称仅用于识别；“显示计数器、组件尺寸、字段标题位置、文字对齐方式、只读显示、不允许重复值、数据库字段名称”的映射与能力边界见[标准中文名](./specs/properties.md#设计器标准中文名)。2026-11-30 指定本地宿主补入仅 Input PC Flow 的只读显示：false 为显示输入框、true 为显示文本，支持 set/reset、默认 false；ai-chat 沿用三列差异表展示。它只改变只读态形式，不改变编辑权限，也不扩展新增 IR；详见[三端接入说明](../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。名称按公共／族／组件规则复用，能力仍由每轮真实宿主授权决定。
 
+2026-11-30 修复 Input PC Flow 自定义标题的本地宿主目录缺口，支持同批修改 label、开启自定义标题并填写文字；Agent 使用标准中文名并保留文字到开关的动作依赖。确认卡还依赖设计器实际安装的聊天产物包含 `shared.form-change-confirm`，旧 0.1.15 本地包不能消费当前协议。排查依据及更新要求见[标题与确认卡排查](../doc/ai-chat-property-edit-integration.md#2026-11-30-input-自定义标题拒绝与确认卡排查)。
+
+Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿主的 isUnique/uniqueMessage 配置；Agent 不再以查重服务接入作为配置前提，真实重复判定和提示展示由表单设计器项目负责。同批开关与提示保留依赖，目标可用已开启且非空的自定义标题唯一定位。配置应用仍需本轮目录、节点授权及最终草稿复验，详见[属性规则](./specs/properties.md)。
+
 本文采用用户已确认的单一 actions 草稿契约，保留模型输入 IR 和既有动作语义。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有属性处理器的最终草稿复验、原子应用和 appliedActionIds 回执；ai-chat 同步读取真实完成事件信封。**本地验证不代表三端已部署，也不扩展未实现的规则、联动、复制或查询/撤销卡片。** 不提供旧格式解析、迁移或结构版本分流。
 
 从真实设计器补充组件或属性时，先读仓库根目录的[组件与属性转换规范](../component-conversion.md)。后续会话提供目标组件／属性和设计器项目路径即可依此完成源码核验、规则复用、端与布局差异管理、实现、注册、测试及文档；该规范不自动开放宿主或 Agent 尚未实现的能力。
+
+## 组件与属性知识说明
+
+“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含九种基础字段，其中七种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
+
+说明使用已有 `{form_proposal: proposal}`、`form_agent_proposal.v1`、`status=no_change`，内容在 summary，无 actions、presentation 或新增卡片；不改画布、不要求空表确认、不读取属性当前值或 resolvedProperties。属性规则不是宿主写入授权，也不保证覆盖设计器全部组件或面板项。当前值查询仍用 `property_query + form.property.query`，保留 readable/query、节点策略、revision 与 PC Flow 校验。详情见[说明查询契约](./specs/properties.md#组件与属性知识说明2026-11-30)。新增模块为 `form_generation/reference.py`，回归入口为 `tests/test_component_reference.py`。
 
 ## 支持范围
 
@@ -148,7 +158,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 仓库运行时代码不读取或注入 README/specs 的 Markdown 全文：`generate_form_proposal()` 向 Native Capability 提供用户输入、当前宿主上下文、固定 prompt_rules 和示例。Markdown 打包供维护参考，不代表自动进入模型上下文；平台内部是否另行加载文件不由本仓库证明。manifest 人设与 prompt_rules 有部分语义重合，但不是完整文档反复拼接。
 
-本轮名称补全直接增强已有宿主属性条目的 label/aliases/options，不新增全量名称表、不加载文档。`model_host_context()` 目前按端／布局过滤宿主目录，并非只裁到当前选中组件；完整快照与宿主已发送的其他目录仍会进入模型上下文，因此包体积与每轮上下文成本需分别衡量。权威快照不被模型可见名称覆盖。
+本轮名称补全直接增强已有宿主属性条目的 label/aliases/options，不新增全量名称表、不加载文档。组件知识说明只额外提供简短 `component_reference` 索引供模型路由；选定组件后由 Python 从同一注册表生成说明，不在每轮上下文注入全量属性表。`model_host_context()` 目前按端／布局过滤宿主目录，并非只裁到当前选中组件；完整快照与宿主已发送的其他目录仍会进入模型上下文，因此包体积与每轮上下文成本需分别衡量。权威快照不被模型可见名称覆盖。
 
 `design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_preparation`（内部生成并冻结提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、原 `form.proposal.generate` 最终步骤（交付或根据答案重新编译）。前两步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。具体步骤 key 以注册常量为准。
 

@@ -37,6 +37,27 @@ class PropertyLabelTests(unittest.TestCase):
                 self.assertEqual(set(action["display"]), {"selectedByDefault", "effects"})
                 self.assertEqual(context, before)
 
+    def test_custom_title_panel_names_compile_with_switch_dependency(self):
+        context = host()
+        context["currentSchema"]["fields"][0]["props"].update(enableCustomTitle=False, customTitle="")
+        original = deepcopy(context)
+        visible = model_host_context(context)["capabilities"]["components"]["Input"]["properties"]
+        self.assertEqual(visible["enableCustomTitle"]["label"], "自定义标题")
+        self.assertEqual(visible["customTitle"]["label"], "自定义标题文字")
+        result = self.compile([change("label", "姓名"), change("自定义标题", True), change("自定义标题内容", "男女")], context)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["presentation"]["kind"], "shared.form-change-confirm")
+        actions = result["actions"]
+        self.assertEqual([a["payload"]["property"] for a in actions], ["label", "enableCustomTitle", "customTitle"])
+        self.assertEqual(actions[2]["dependsOn"], [actions[1]["actionId"]])
+        self.assertEqual(actions[1]["preconditions"]["before"], {"exists": True, "value": False})
+        self.assertEqual(actions[2]["preconditions"]["before"], {"exists": True, "value": ""})
+        self.assertEqual(context, original)
+        del context["capabilities"]["components"]["Input"]["properties"]["customTitle"]
+        refused = self.compile([change("label", "姓名"), change("自定义标题", True), change("自定义标题文字", "男女")], context)
+        self.assertEqual(refused["status"], "unsupported", refused)
+        assert_non_executable(self, refused)
+
     def test_common_labels_and_existing_aliases_remain_component_scoped(self):
         for component in sorted(COMPONENTS.PROPERTY_COMPONENTS):
             for label in ("组件尺寸", "尺寸", "size"):
@@ -67,20 +88,42 @@ class PropertyLabelTests(unittest.TestCase):
                     self.assertIn(label, result["summary"])
                     assert_non_executable(self, result)
 
-    def test_unique_label_keeps_handler_and_real_service_requirements(self):
+    def test_unique_configuration_requires_a_handler_but_not_a_validation_service(self):
         context = host()
         result = self.compile([change("不允许重复值", True)], context)
         self.assertEqual(result["diagnostics"][0]["code"], "MISSING_COMPOUND_HANDLER", result)
         definition = context["capabilities"]["components"]["Input"]["properties"]["isUnique"]
-        definition.update(handlerId="input-unique.v1", valueSchema={"type": "boolean"})
-        result = self.compile([change("不允许重复值", True)], context)
-        self.assertEqual(result["diagnostics"][0]["code"], "MISSING_UNIQUENESS_SERVICE", result)
-        self.assertIn("不允许重复值", result["summary"])
-        assert_non_executable(self, result)
-        definition["serviceAvailable"] = True
-        result = self.compile([change("不允许重复值", True)], context)
+        definition.update(handlerId="scalar.v1", valueSchema={"type": "boolean"}, serviceAvailable=False)
+        result = self.compile([change("不允许重复值", True), change("重复提示", "值重复请重写")], context)
         self.assertEqual(result["status"], "ready", result)
-        self.assertEqual(result["actions"][0]["payload"]["property"], "isUnique")
+        self.assertEqual([action["payload"]["property"] for action in result["actions"]], ["isUnique", "uniqueMessage"])
+        self.assertEqual(result["actions"][1]["dependsOn"], [result["actions"][0]["actionId"]])
+        self.assertNotIn("请求已注册的唯一性检查服务", str(result))
+        visible = model_host_context(context)["capabilities"]["components"]["Input"]["properties"]
+        self.assertEqual(visible["uniqueMessage"]["label"], "提示内容（不允许重复值）")
+
+    def test_property_targets_accept_active_custom_titles_and_reject_ambiguity(self):
+        context = host()
+        node = context["currentSchema"]["fields"][0]
+        node["props"].update(label="姓名", enableCustomTitle=True, customTitle="男女")
+        item = {"capability": "form.property.change", "slots": {"node_label": "男女", "property": "placeholder", "operation": "set", "value": "新提示"}}
+        result = self.compile([item], context)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["actions"][0]["payload"]["nodeId"], node["id"])
+        context["currentSchema"]["fields"].append({"id": "b", "componentName": "Input", "props": {"label": "男女"}})
+        self.assertEqual(self.compile([item], context)["status"], "needs_clarification")
+        context["currentSchema"]["fields"].pop()
+        node["props"]["enableCustomTitle"] = False
+        self.assertEqual(self.compile([item], context)["status"], "needs_clarification")
+        item["slots"]["node_label"] = "姓名"
+        self.assertEqual(self.compile([item], context)["status"], "ready")
+        node["props"].update(enableCustomTitle=True, customTitle="   ")
+        self.assertEqual(self.compile([item], context)["status"], "ready")
+        item["slots"]["node_label"] = "   "
+        self.assertEqual(self.compile([item], context)["status"], "needs_clarification")
+        node["props"]["customTitle"] = "男女"
+        item["slots"].update(node_label="男女", node_id="missing")
+        self.assertEqual(self.compile([item], context)["status"], "needs_clarification")
 
     def test_database_field_name_alias_cannot_bypass_identity_protection(self):
         context = host()

@@ -10,8 +10,8 @@ from ._shared.choice import dependencies, effects, validate_compound
 
 PROPERTIES = {
     **choice.PROPERTIES,
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset")),
-    "selectionLimit": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset")),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), description="唯一字符串 value 数组，所有项必须对应真实且明确启用的选项；clear/reset 为空数组，并同步 activeKey；默认项数量不能超过最终选择数量上限"),
+    "selectionLimit": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), description="最多选择数与提示成组：{count:1至1000的整数,message?:最多200字}；clear/reset 为 null 关闭限制"),
     "selectAll": boolean(),
     "supportReverseSelect": boolean(reset=True, has_reset=True),
     "maxCountEnable": boolean(),

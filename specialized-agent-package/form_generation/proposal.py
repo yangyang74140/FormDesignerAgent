@@ -15,6 +15,7 @@ from .host import (
     require_component, target_node_id, validate_writable_props, writable_props,
 )
 from .modes import canonical_canvas, require_flow
+from .reference import DESCRIPTION_KIND, DESCRIPTION_CAPABILITY, reference_capabilities, compile_component_description
 from .properties import compile_property_request, property_capabilities
 from .drafts import set_action_draft
 from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
@@ -69,7 +70,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
                 "properties": {
                     "title": {"type": "string"},
                     "summary": {"type": "string"},
-                    "result_kind": {"type": "string", "enum": ["form_fields", "form_actions", "form_changes", "property_changes", "property_query", "property_undo"]},
+                    "result_kind": {"type": "string", "enum": ["form_fields", "form_actions", "form_changes", "property_changes", "property_query", "property_undo", DESCRIPTION_KIND]},
                     "mode": {"type": "string", "enum": ["replace_empty_form", "append"]},
                     "target": {
                         "type": "object",
@@ -199,7 +200,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
                 schema["required"].append("request_intent")
     if not components:
         capabilities = [entry for entry in capabilities if entry["capability"] != _FIELD_CAPABILITY]
-    return capabilities + action_capabilities() + property_capabilities()
+    return capabilities + action_capabilities() + property_capabilities() + reference_capabilities()
 
 
 def _host_context_source(step_context: Any) -> Any:
@@ -282,7 +283,7 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
         items = [ir_payload]
     if not items or any(not isinstance(item, Mapping) for item in items):
         raise ValueError("提案没有有效项目或包含非法项目")
-    known = _STATE_CAPABILITIES | {_FIELD_CAPABILITY, "form.property.rule", "form.property.linkage"} | set(ACTION_KINDS) | {
+    known = _STATE_CAPABILITIES | {_FIELD_CAPABILITY, DESCRIPTION_CAPABILITY, "form.property.rule", "form.property.linkage"} | set(ACTION_KINDS) | {
         entry["capability"] for entry in property_capabilities()
     }
     unknown = [item.get("capability") for item in items
@@ -309,6 +310,13 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     }
     if context.get("requestId"):
         base["requestId"] = context["requestId"]
+
+    if any(item.get("capability") == DESCRIPTION_CAPABILITY for item in items) and (state != "begin" or slots.get("result_kind") != DESCRIPTION_KIND):
+        raise ValueError("form.component.describe 必须使用 component_description，不得混入修改或当前值查询")
+    if state == "begin" and slots.get("result_kind") == DESCRIPTION_KIND:
+        if slots.get("request_intent", "other") != "other" or "mode" in slots or "target" in slots:
+            raise ValueError("组件说明只能介绍规则，不能同时请求字段操作或修改位置")
+        return _completed(compile_component_description(items, context, base))
 
     from .guidance import has_no_form, require_form_creation
 

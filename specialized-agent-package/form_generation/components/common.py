@@ -36,6 +36,7 @@ class PropertyRule:
     label: str | None = None
     aliases: tuple[str, ...] = ()
     options: tuple[tuple[Any, str], ...] = ()
+    description: str = ""
 
 
 def boolean(**kwargs: Any) -> PropertyRule:
@@ -55,22 +56,22 @@ def enum(values: list[str], **kwargs: Any) -> PropertyRule:
 
 
 COMMON_PROPERTIES = {
-    "label": PropertyRule({"type": "string", "maxLength": 50, "minLength": 1}),
-    "enableCustomTitle": boolean(),
-    "customTitle": PropertyRule({"type": "string", "maxLength": 50, "minLength": 0}, prerequisite="enableCustomTitle", reset="", has_reset=True),
-    "description": PropertyRule({"type": "string", "maxLength": 200}, reset="", has_reset=True),
-    "descriptionDisplay": enum(["text", "icon"], default="icon", has_default=True),
-    "required": boolean(),
-    "requiredMessage": string(prerequisite="required"),
-    "edit": boolean(),
-    "display": boolean(),
-    "disableManualEdit": boolean(),
-    "titleHidden": boolean(),
-    "readOnlyDisplay": boolean(label="只读显示", options=((False, "显示输入框"), (True, "显示文本"))),
-    "titleAlign": enum(["left", "right"], label="文字对齐方式", options=(("left", "左对齐"), ("right", "右对齐"))),
-    "titlePosition": enum(["top", "left"], label="字段标题位置", options=(("top", "上下"), ("left", "左右"))),
+    "label": PropertyRule({"type": "string", "maxLength": 50, "minLength": 1}, label="字段标题", description="字段显示名称，不能清空；reset 需要宿主明确默认值"),
+    "enableCustomTitle": boolean(label="自定义标题", aliases=("开启自定义标题",)),
+    "customTitle": PropertyRule({"type": "string", "maxLength": 50, "minLength": 0}, prerequisite="enableCustomTitle", reset="", has_reset=True, label="自定义标题文字", aliases=("自定义标题内容",)),
+    "description": PropertyRule({"type": "string", "maxLength": 200}, reset="", has_reset=True, label="描述信息", aliases=("描述", "说明")),
+    "descriptionDisplay": enum(["text", "icon"], default="icon", has_default=True, label="描述显示方式"),
+    "required": boolean(label="必填", description="权限默认 false；开启同时开启显示和编辑"),
+    "requiredMessage": string(prerequisite="required", label="必填提示内容"),
+    "edit": boolean(label="编辑", description="权限默认 true；关闭同时关闭必填和禁止手工编辑，不等于禁用"),
+    "display": boolean(label="显示", description="权限默认 true；关闭同时关闭编辑、必填和禁止手工编辑"),
+    "disableManualEdit": boolean(label="禁止手工编辑", description="权限默认 false；开启同时开启显示和编辑，不等于禁用"),
+    "titleHidden": boolean(label="隐藏标题", description="仅 Flow；隐藏字段标题，不隐藏字段本身"),
+    "readOnlyDisplay": boolean(label="只读显示", options=((False, "显示输入框"), (True, "显示文本")), description="仅改变只读态展示形式，默认 false，不改变编辑权限"),
+    "titleAlign": enum(["left", "right"], label="文字对齐方式", options=(("left", "左对齐"), ("right", "右对齐")), description="控制字段标题；未设置时继承表单，unset/reset 恢复继承，最终回退 left"),
+    "titlePosition": enum(["top", "left"], label="字段标题位置", options=(("top", "上下"), ("left", "左右")), description="未设置时继承表单，unset/reset 恢复继承，最终回退 left"),
     "size": enum(["small", "medium", "large"], default="medium", has_default=True, label="组件尺寸", options=(("medium", "默认"), ("large", "大"), ("small", "小"))),
-    "relatedField": PropertyRule(handler_required=True),
+    "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段", description="需要关联字段专用处理器、远程元数据及真实绑定同步；登记规则不表示已开放"),
 }
 
 

@@ -206,7 +206,7 @@
 专有语义：
 
 - 单行/多行：showLimitHint 开启后才将 textMaxLength 作为运行态输入长度限制，并显示计数器；默认 textMaxLength=200，但开关初始 false。多行不提供格式校验、不重复值和清除按钮面板项。快捷复制/解析超链接主要用于只读展示。
-- 单行格式枚举：none（无）、chinese（中文）、number（数字）、letter（字母）、letter_num（字母和数字）、phone（手机号码）、tel（电话号码）、postcode（邮编）、idcard（身份证）、email（邮箱）。isUnique 与 uniqueMessage 是面板配置；真实重复值验证依赖宿主/服务，不能仅凭属性存在宣称后端校验已接通。
+- 单行格式枚举：none（无）、chinese（中文）、number（数字）、letter（字母）、letter_num（字母和数字）、phone（手机号码）、tel（电话号码）、postcode（邮编）、idcard（身份证）、email（邮箱）。isUnique 与 uniqueMessage 是面板配置；Agent 配置这两项不要求查重服务，实际重复判定和提示展示由设计器项目负责。指定本地 AI 宿主已开放 Input PC Flow 配置，仍须真实目录和节点授权，不能仅凭属性存在宣称后端校验已接通。
 - 数字：precision=0、step=1、numberType=numeric。numberType 还有 permille（千分比）、percent（百分比）。运行时显示百分比/千分比分别乘 100/1000，写回除以同一倍率；如要表达 10%，存储值为 0.1。金额大写仅在 numeric 类型生效。min/max 要与 minEnable/maxEnable 成组设置，关闭开关并不等同自动删除原阈值。
 - 日期：format 改变会覆盖 placeholder；切到 YYYY 或 YYYY-MM 时还会清 disabledDays=null。保存后 format 锁定。默认值和固定边界按 format 写字符串。
 - 时间：面板 format 只有 HH:mm:ss、HH:mm，保存后锁定；minuteStep/secondStep 初始 1、面板范围 1–59。hourStep 初始 1，但没有面板编辑行，不应因为存在于 defaultProps 就自动暴露为 Agent 可修改属性。HH:mm 下 secondStep 不影响实际秒列。

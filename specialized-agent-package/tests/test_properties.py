@@ -171,10 +171,12 @@ class PropertyTests(unittest.TestCase):
         self.rejected(run([change("isUnique", True)], context), "MISSING_COMPOUND_HANDLER")
         self.rejected(run([change("isUnique", False)], context), "MISSING_COMPOUND_HANDLER")
         definition = context["capabilities"]["components"]["Input"]["properties"]["isUnique"]
-        definition.update(handlerId="input-unique.v1", valueSchema={"type": "boolean"})
-        self.rejected(run([change("isUnique", True)], context), "MISSING_UNIQUENESS_SERVICE")
+        definition.update(handlerId="scalar.v1", valueSchema={"type": "boolean"})
+        self.assertEqual(run([change("isUnique", True)], context)["status"], "ready")
         self.assertEqual(run([change("isUnique", False)], context)["status"], "ready")
-        definition["serviceAvailable"] = True
+        for value in ("true", 1, None, {}):
+            self.rejected(run([change("isUnique", value)], context), "INVALID_VALUE")
+        self.rejected(run([change("isUnique", True), change("uniqueMessage", 1)], context), "INVALID_VALUE")
         unique_change = change("isUnique", True)
         message_change = change("uniqueMessage", "该值已存在")
         result = run([message_change, unique_change], context)
@@ -276,11 +278,10 @@ class PropertyTests(unittest.TestCase):
                     self.rejected(run([change("formatValidation", {"format": "email"}, operation)], context), "FORMAT_VALIDATION_SHADOWED", "needs_clarification")
         context = host()
         context["capabilities"]["components"]["Input"]["properties"]["isUnique"].update(
-            handlerId="input-unique.v1", valueSchema={"type": "boolean"}, serviceAvailable=True)
+            handlerId="scalar.v1", valueSchema={"type": "boolean"})
         self.rejected(run([change("isUnique", True, selected=False), change("uniqueMessage", "重复")], context), "SELECTION_DEPENDENCY", "needs_clarification")
         self.rejected(run([change("uniqueMessage", "重复")]), "PROPERTY_CONDITION_UNMET", "needs_clarification")
         context["currentSchema"]["fields"][0]["props"]["isUnique"] = True
-        context["capabilities"]["components"]["Input"]["properties"]["isUnique"].pop("serviceAvailable")
         for operation in ("clear", "reset"):
             action = self.property_action(run([change("isUnique", operation=operation)], context))
             self.assertIs(self.apply_property_action(context, action)["props"]["isUnique"], False)

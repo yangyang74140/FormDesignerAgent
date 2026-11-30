@@ -7,6 +7,7 @@
 | 问题 | 规范 | 运行时位置 |
 | --- | --- | --- |
 | 动作名称、payload、定位、顺序与失败 | [表单动作](./actions.md) | `form_generation/action_rules/` |
+| 组件列表、组件属性与单项规则知识说明 | [说明查询契约](./properties.md#组件与属性知识说明2026-11-30) | `form_generation/reference.py`、组件注册规则 |
 | 公共属性、面板标准中文名、语义值、授权、清空与依赖 | [属性规则](./properties.md) | `form_generation/components/common.py`、`registry.py`、`properties.py` |
 | 哪些组件支持生成或属性修改 | [组件目录](./components/README.md) | `form_generation/components/` |
 | 如何从真实设计器转换组件或属性到 Agent | [组件与属性转换规范](../../component-conversion.md) | `components/`、`host.py`、`modes.py` 与对应编译入口；按用户指定路径核验宿主 |
@@ -27,6 +28,7 @@ form_generation/
 ├── host.py              # 宿主目录和节点身份读取
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
 ├── model_context.py     # 模型可见的模式候选过滤
+├── reference.py         # 已登记组件／属性知识说明，不读取画布当前值
 ├── action_rules/
 │   ├── __init__.py      # 动作名称、能力声明与校验分派
 │   ├── component.py     # 新增、修改、选项、移动、删除、转换

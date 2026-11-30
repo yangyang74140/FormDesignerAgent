@@ -94,7 +94,12 @@ def _target(slots: Mapping[str, Any], nodes: list[dict[str, Any]], context: Mapp
         if slot in slots:
             if not isinstance(slots[slot], str) or not slots[slot]:
                 _reject("TARGET_REQUIRED", "目标不明确，请选择组件。", True)
-            selectors.append({n["id"] for n in nodes if (n.get(key) if key == "id" else n.get("props", {}).get(key)) == slots[slot]})
+            matches = {n["id"] for n in nodes if (n.get(key) if key == "id" else n.get("props", {}).get(key)) == slots[slot]}
+            if slot == "node_label":
+                matches.update(n["id"] for n in nodes if n.get("props", {}).get("enableCustomTitle") is True
+                               and isinstance(n["props"].get("customTitle"), str)
+                               and n["props"]["customTitle"].strip() and n["props"]["customTitle"] == slots[slot])
+            selectors.append(matches)
     if slots.get("use_selection"):
         selected = context.get("selection", {}).get("nodeId")
         selectors.append({n["id"] for n in nodes if n["id"] == selected})

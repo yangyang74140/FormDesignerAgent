@@ -163,7 +163,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Path, "read_text", side_effect=AssertionError("Runtime must not load Markdown")):
             await self.agent.generate_form_proposal(context)
         kwargs = context.native_capability.generate.await_args.kwargs
-        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "form_creation_confirmed"})
+        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "component_reference", "form_creation_confirmed"})
+        self.assertEqual(len(kwargs["input_data"]["component_reference"]), 9)
+        self.assertNotIn("properties", str(kwargs["input_data"]["component_reference"]))
         self.assertIs(kwargs["input_data"]["form_creation_confirmed"], False)
         properties = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]
         self.assertEqual(properties["size"]["label"], "组件尺寸")

@@ -9,10 +9,10 @@ from ...validation import reject, validate_schema
 
 PROPERTIES = {
     "placeholder": string(reset="请选择", has_reset=True),
-    "defaultValue": PropertyRule(),
+    "defaultValue": PropertyRule(description="单选使用字符串 value，多选使用唯一字符串数组；默认项必须对应真实且明确启用的选项，不能用标签或序号猜测 value"),
     "popupMatchSelectWidth": boolean(),
     "showSearch": boolean(),
-    "options": PropertyRule(saved_lock=True, handler_required=True),
+    "options": PropertyRule(saved_lock=True, handler_required=True, description="选项 dataSource 保留真实且唯一的 primaryKey/value，以及 disabled/activeKey 布尔；默认项不得禁用，单选最多一个；已有业务 value 和关联数据不改，删除需专用引用检查"),
 }
 def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
     if prop != "defaultValue":

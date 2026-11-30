@@ -40,6 +40,10 @@
 
 通用动作名称以 `form_generation/action_rules/` 注册表为准；共享字段与属性语义校验器继续复用。变更只接受 form_change_actions.v1，不协商旧字段动作版本交集。字段动作仍需逐项授权，宿主仍须复验。
 
+## 组件与属性说明（非执行）
+
+`proposal.begin.slots.result_kind=component_description` 后接单项 `form.component.describe`，是 Agent 内部知识说明 IR，不是新增宿主动作。输出沿用 `form_agent_proposal.v1` 的 `no_change/summary`，无 actions、presentation、mode 或 actionVersion，不改变表单，不需要宿主新增卡片、Apply 协议或事件。只使用已登记规则，不把说明能力当作可写授权；当前值查询仍保留独立授权。slots、前置条件、未知项和范围见[说明查询契约](./properties.md#组件与属性知识说明2026-11-30)。
+
 ## 组件动作
 
 | action | payload 与含义 | 能力与校验边界 |

@@ -144,8 +144,6 @@ class ComponentRules:
                 reject("MISSING_COMPOUND_HANDLER", f"{rule.label or '此属性'}依赖专用宿主校验与处理器。")
             if prop == "relatedField" and not definition.get("remoteMetadataAvailable"):
                 reject("MISSING_REMOTE_METADATA", "缺少关联字段远程元数据。")
-            if prop == "isUnique" and value and not definition.get("serviceAvailable"):
-                reject("MISSING_UNIQUENESS_SERVICE", "不允许重复值：未接入真实唯一性检查服务。")
 
     def validate_compound(self, node: dict[str, Any], prop: str, value: Any, definition: Mapping[str, Any], original: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
         validate = getattr(self._definition, "validate_compound", None)
@@ -187,8 +185,6 @@ class ComponentRules:
             return ["删除局部覆盖，有效值由表单布局继承决定"]
         if prop == "relatedField":
             return ["请求宿主专用处理器同步节点绑定及表单 relatedFields，并复核远程字段元数据"]
-        if prop == "isUnique" and value:
-            return ["请求已注册的唯一性检查服务；真实执行结果以宿主回执为准"]
         return []
 
     def validate_candidate(self, node: Mapping[str, Any], prop: str) -> None:

@@ -8,8 +8,8 @@ from ..validation import reject, validate_schema
 
 PROPERTIES = {
     "placeholder": string(reset="请输入数字", has_reset=True),
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset")),
-    "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset")),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), description='数字默认值为 {mode:"undefined"} 或 {mode:"custom",value:有限数字}；不接受字符串、布尔或 formula，静态值须满足最终数值范围'),
+    "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset"), description="最小值和最大值成组配置，每侧为 {value:有限数字,message?:最多200字}；省略边界表示关闭，最小值不得大于最大值"),
     "precision": number(0, 10, default=0, has_default=True, saved_lock=True),
     "numberType": enum(["numeric", "permille", "percent"], default="numeric", has_default=True, saved_lock=True),
     "showAmountInUppercase": boolean(),

@@ -24,6 +24,7 @@ from .form_generation.proposal import (
 )
 from .form_generation.contracts import change_enabled
 from .form_generation.model_context import model_host_context
+from .form_generation.reference import DESCRIPTION_KIND, component_reference_index
 
 def _step_result(result: Any) -> Any:
     if isinstance(result, Mapping):
@@ -69,7 +70,12 @@ def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_
         isinstance(item, Mapping) and isinstance(item.get("slots"), Mapping)
         and item["slots"].get("request_intent") == "field_change" for item in items
     )
-    if not pending_form_confirmation and isinstance(items, list) and any(
+    description_request = isinstance(items, list) and any(
+        isinstance(item, Mapping) and item.get("capability") == "proposal.begin"
+        and isinstance(item.get("slots"), Mapping) and item["slots"].get("result_kind") == DESCRIPTION_KIND
+        for item in items
+    )
+    if not pending_form_confirmation and not description_request and isinstance(items, list) and any(
         isinstance(item, dict) and item.get("capability") == "proposal.begin" for item in items
     ):
         property_request = any(
@@ -226,6 +232,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
         input_data={
             "user_input": step_context.inputs if user_input is None else user_input,
             "host_context": model_host_context(host_context),
+            "component_reference": component_reference_index(),
             "form_creation_confirmed": form_creation_confirmed,
         },
         allow_plan_items=True,
@@ -240,7 +247,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
         output_contract=FORM_PROPOSAL_CONTRACT,
         prompt_rules=[
             "只输出严格 JSON，不要输出 Markdown、代码围栏、解释文字或最终 form_proposal。",
-            "当前模式只读取 canvas.deviceMode(pc/mobile)、canvas.layoutMode(flow/grid)，空值或未提供默认 pc/flow；非法值或布局冲突必须 unsupported。不得从 schema.grid 推断布局。组件、create 与属性的 devices/layouts 都要满足，create.writableProps 独立授权；Grid 不支持，语义属性修改、查询、复制及撤销仅支持 PC Flow。任何用户要求被范围限制时整批拒绝，不得省略后 ready。",
+            "当前模式只读取 canvas.deviceMode(pc/mobile)、canvas.layoutMode(flow/grid)，空值或未提供默认 pc/flow；非法值或布局冲突必须 unsupported。不得从 schema.grid 推断布局。组件、create 与属性的 devices/layouts 都要满足，create.writableProps 独立授权；Grid 画布操作不支持，语义属性修改、当前值查询、复制及撤销仅支持 PC Flow。component_description 只解释已登记规则，可在 mobile/Grid 下使用，不授权画布操作。任何操作要求被范围限制时整批拒绝，不得省略后 ready。",
             "根对象必须且只能是 {plan_items:[{capability, slots}, ...]}，即使只有一个项目也必须放进 plan_items 数组。",
             "根对象除 plan_items 外不得包含其他字段；不要把 capability、slots、summary、status、fields、actions、presentation、result 或 form_proposal 直接放在根对象。",
             "每个 capability 项目必须同时包含 capability 字符串和 slots 对象，不得省略 slots。",
@@ -267,10 +274,12 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "用户要求修改已有字段的显示名称时更新 label，保留业务字段 name。新增类似「兴趣」的自由填写内容且未指定类型时，可使用宿主已授权的 Input。",
             "在 XX 后/前新增字段时，在 proposal.begin.slots.target 使用 kind=relative、position=after/before，并从 currentSchema 读取 anchorNodeId；也可传原样 anchorLabel 或 anchorName，由编译器唯一匹配。当前字段使用 useSelection=true。",
             "相同锚点的一批新字段按用户描述顺序定义，由编译器计算连续插入下标，不能重复定义已有字段。目标不存在、重名或选择为空时必须澄清，不默认改为末尾追加。",
-            "七类组件的属性编辑统一使用 proposal.begin result_kind=property_changes + form.property.change；查询用 property_query + form.property.query；撤销用 property_undo + form.property.undo。属性复制通过 change.operation=copy，不直接复制身份信息。新旧路径不得混用。",
+            "用户询问设计器有哪些组件、某类组件有什么属性、所有可配置项、属性类型/选项/默认值/规则/含义时，使用 proposal.begin result_kind=component_description、request_intent=other + form.component.describe。component_reference 是本地已登记的简短组件索引；component_name 使用对应组件键，property 可选，省略表示全部已登记属性；省略组件表示组件列表。Python 从注册规则生成说明，不需要宿主 query/readable、节点策略、revision 或当前表单；不得因宿主未开放当前值查询就拒绝知识说明，也不得要求截图或 Schema。未知组件或属性如实说明尚未登记。",
+            "组件说明仅介绍规则，不表示本轮可写能力或设计器面板全部能力。只有用户询问某字段当前是什么值时才使用 property_query + form.property.query；以 node_id/use_selection 定位。用户问当前组件的属性规则时，form.component.describe 可用 use_selection=true 或 node_id，仅定位组件类型；不读取属性当前值。说明查询不能混入修改或当前值读取。",
+            "七类组件的属性编辑统一使用 proposal.begin result_kind=property_changes + form.property.change；当前值查询用 property_query + form.property.query；撤销用 property_undo + form.property.undo。属性复制通过 change.operation=copy，不直接复制身份信息。新旧路径不得混用。",
             "每条属性 IR 使用 node_id 或 use_selection=true，也可用 node_label/node_name 唯一定位；property 必须来自宿主 properties 目录。operation=set/clear/unset/reset/copy，set 必须有 value；copy 使用 source_node_id/source_property。",
             "属性说明、澄清及拒绝使用目录 label 中与设计器面板一致的标准中文名；aliases 仅用于识别，不用简称替换标准名。options 提供已核验的选项中文名，但可用值仍受 valueSchema 与本轮授权限制。中文名不是额外能力；只读显示不等于只读权限，文字对齐方式控制字段标题，数据库字段名称 name 仅新增可生成、已有字段禁止改名。",
-            "必添/不能为空映射 required；提示文字映射 placeholder；长度上限映射 textLengthLimit，不是 maxLength；标签靠左映射 titleAlign，不是 labelAlign；Input 的内置格式校验可用 formatValidation 成组设置 format/formatMessage，不得创建任意 rules 数组。唯一性 isUnique=true 需要本轮宿主同时提供结构化 schema、handler 和真实服务，否则明确拒绝；默认值公式模式当前不支持生成或透传。",
+            "必添/不能为空映射 required；提示文字映射 placeholder；长度上限映射 textLengthLimit，不是 maxLength；标签靠左映射 titleAlign，不是 labelAlign；Input 的内置格式校验可用 formatValidation 成组设置 format/formatMessage，不得创建任意 rules 数组。Input 的不允许重复值 isUnique 和重复提示 uniqueMessage 只配置字段属性，需本轮目录、schema、handler 及节点授权，不要求查重服务；uniqueMessage 依赖最终 isUnique=true，同批启用时保留依赖。真实查重和提示展示由表单设计器项目负责，不能宣称已验证值唯一性；node_label 可匹配已开启且非空的自定义标题，不按标题文字猜测组件类型或选项范围；默认值公式模式当前不支持生成或透传。",
             "组件和属性能力缺失时必须明确返回 proposal.unsupported，summary 说明哪项需求暂不支持及缺少的目录、属性或处理器，不得根据常见组件经验猜属性。",
             "组件目录约束本轮请求的新增或修改，不是 currentSchema 所有既有组件的白名单。既有 DepartmentSelect 等组件不在目录时原样保留，不因此拒绝新增已授权的 Input 姓名字段，也不复制或新增部门字段；用户明确只列出姓名时只定义姓名，不擅自补充其他字段。",
             "用户要求禁用时，不能自行生成 disabled、readOnly、edit=false 或 access，也不能把禁止手工编辑当成禁用。没有明确注册且适用于本操作的禁用语义和写入规则，就说明：暂时还不支持禁用，当前没有已声明的禁用属性及写入规则。",
@@ -483,6 +492,27 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
                     }},
                 ]},
             },
+            {
+                "input": "现在将单行文本组件所有可以配置的属性告诉我",
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {"request_intent": "other", "result_kind": "component_description", "summary": "介绍单行文本属性规则。"}},
+                    {"capability": "form.component.describe", "slots": {"component_name": "Input"}},
+                ]},
+            },
+            {
+                "input": "表单设计器有哪些组件",
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {"request_intent": "other", "result_kind": "component_description", "summary": "介绍已登记组件。"}},
+                    {"capability": "form.component.describe", "slots": {}},
+                ]},
+            },
+            {
+                "input": "单行文本的只读显示是什么意思",
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {"request_intent": "other", "result_kind": "component_description", "summary": "说明只读显示。"}},
+                    {"capability": "form.component.describe", "slots": {"component_name": "Input", "property": "readOnlyDisplay"}},
+                ]},
+            },
         ],
     )
     context_diagnostics[0]["native_result_type"] = type(result).__name__
@@ -528,11 +558,13 @@ def register_agent(context: Any) -> None:
     design_intent = builder.intent(
         key="design_form",
         name="设计与修改表单",
-        description="识别属性修改/查询/复制/清空/重置/规则/撤销意图，生成七组件属性勾选提案或单层 Flow 表单字段及增量动作。",
+        description="回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取与知识说明，生成七组件属性提案或单层 Flow 字段及增量动作。",
         examples=[
             "创建一份员工入职登记表",
             "把当前字段改为必填，并在它后面插入备注字段",
             "将这个未保存的单选字段转换为多选",
+            "现在将单行文本组件所有可以配置的属性告诉我",
+            "表单设计器有哪些组件，单行文本的只读显示是什么意思",
         ],
         negative_examples=["直接保存表单", "修改已提交的业务记录", "绕过权限调用后端接口"],
         planner_hint=builder.planner_hint(
@@ -552,11 +584,11 @@ def register_agent(context: Any) -> None:
     form_family = builder.intent_family(
         key="form_design",
         name="表单设计",
-        description="识别单层 Flow 表单创建、字段编辑、插入、删除、移动、未保存字段转换和宿主已声明规则任务。",
+        description="回答已登记组件与属性规则问题，识别单层 Flow 表单创建、字段编辑、插入、删除、移动、未保存字段转换和宿主已声明规则任务。",
         fallback_intent="design_form",
-        boundary="只生成和解释表单设计提案；设计器负责应用、撤销、预览和保存，业务后端负责最终数据约束。",
+        boundary="介绍已登记的组件与属性规则，生成和解释表单设计提案；设计器负责应用、撤销、预览和保存，业务后端负责最终数据约束。",
         trigger_keywords=["表单", "字段", "组件", "入职登记表", "插入", "删除", "修改", "转换"],
-        out_of_scope=["容器嵌套或 Grid", "直接操作 DOM 或 React 状态", "直接保存表单", "修改业务记录", "任意 SQL 或 JavaScript 执行"],
+        out_of_scope=["容器嵌套或 Grid 画布操作", "直接操作 DOM 或 React 状态", "直接保存表单", "修改业务记录", "任意 SQL 或 JavaScript 执行"],
         intents=[design_intent],
     )
     (

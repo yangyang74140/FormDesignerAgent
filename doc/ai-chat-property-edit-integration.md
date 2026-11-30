@@ -24,7 +24,7 @@ Agent 支持默认追加字段 IR 与删除已有节点同批，由编译器按�
 
 Agent 的标准中文名、识别别名与能力限制见[属性规范](../specialized-agent-package/specs/properties.md#设计器标准中文名)。面向用户的说明、确认卡和选项文字须使用真实设计器面板原名；简称可以用于识别，但不能用“尺寸／标题位置／标题对齐”代替“组件尺寸／字段标题位置／文字对齐方式”。复合“显示计数器”须解释输入长度联动，不能与独立布尔写入混淆。
 
-2026-11-27 Agent 在模型可见的已有宿主目录中补标准 label/aliases/options，并归一化本次七项中文名；未增加 proposal、display 或 payload 字段。消费端仍以 actions 语义键及真实宿主目录派生展示。当时仅调整 Agent，不能据此宣称确认卡展示已同步；其他目录展示名仍需按面板逐项核验。只读显示的后续接入见下节；唯一性和已有字段改名继续按真实能力限制拒绝，中文名不能作为授权。
+2026-11-27 Agent 在模型可见的已有宿主目录中补标准 label/aliases/options，并归一化本次七项中文名；未增加 proposal、display 或 payload 字段。消费端仍以 actions 语义键及真实宿主目录派生展示。当时仅调整 Agent，不能据此宣称确认卡展示已同步；其他目录展示名仍需按面板逐项核验。只读显示与唯一性属性配置的后续接入见下节；已有字段改名以及真实目录未授权项继续拒绝，中文名不能作为授权。
 
 ## 2026-11-30 Input 只读显示接入
 
@@ -36,6 +36,35 @@ Agent 的标准中文名、识别别名与能力限制见[属性规范](../speci
 - 宿主对最终提案继续复验 revision、before、目录、节点授权和类型，原子应用、幂等和撤销沿用现有事务；应用与保存分离。属性查询仍需独立 readable/query 授权，此次没有接入新查询卡或扩大其他组件、移动端和 Grid 范围。
 
 当前 Agent 编译器无需新增执行逻辑，只读显示回归见 `tests/test_readonly_display.py`。相关 Python 回归 66/66、ai-chat 聚焦 11/11 与主入口／表单入口构建通过；宿主引擎／提案／context 105/105、只读渲染 12/12 通过。真实 `createDesignerProposalContext` 经 Python `form_changes` 编译，保留真实 revision、布尔值与 before，并保存为设计器自包含 fixture；基于该 fixture 重跑本地新 ai-chat 构建的双向 set/reset→确认表格→桥→成功回执→Store→单步撤销，3/3 通过。宿主相关组合 120 通过、2 个既有跳过，renderer／designer 类型检查和构建通过。ai-chat 全表单回归 116/117，唯一失败为既有统计标签空格断言；全量格式检查仍有两份未修改 JSON 问题。完整验收记录在本次 OpenSpec 第13节。未安装新聊天消费包、未发布或部署，真实 SDK 集成使用 `AI_CHAT_LOCAL=true` 本地构建。
+
+## 2026-11-30 Input 自定义标题拒绝与确认卡排查
+
+实际请求“将单行文本组件的 label 改为姓名，开启自定义标题，自定义标题填写为男女”曾返回 `unsupported/UNSUPPORTED_PROPERTY`，没有 actions/presentation。该结果表示生成被拒绝，尚未调用宿主 Apply；ai-chat 不应将它强制显示成可应用卡。宿主上下文存在并不代表目录包含每个面板属性。本地修复为 Input PC Flow 注册 `enableCustomTitle/customTitle`，复用标量处理器，并在整批最终候选上校验标题开关依赖；不扩大其他组件或布局。
+
+`enableCustomTitle` 默认 false，set/reset；`customTitle` 默认空串、最多 50 字符，set/clear/reset。关闭开关保留已有文字；修改文字必须满足最终开关 true，可同批启用。Agent 使用标准中文名“自定义标题／自定义标题文字”，从真实 resolvedProperties 保留 false／空串的 before，为文字动作生成依赖。最终输出仍是 `form_change_proposal.v1` / `form_change_actions.v1` / `shared.form-change-confirm` 的唯一动作草稿。
+
+本次还发现设计器依赖指向本地 `react-ai-chat-0.1.15-no-suggestion-column.tgz`，实际安装包没有注册 `shared.form-change-confirm`，因此即便生成 ready 也不能展示当前协议卡片。本地已从当前 ai-chat 0.1.21 源码构建主入口和表单入口，生成新的 `vendor/react-ai-chat-0.1.21.tgz` 并将设计器依赖切换到此包，保留旧 tarball。包内已核对新建／变更注册及标题中文名。仅更新 Agent、仅修改展示 kind 或查看新版聊天源码均不能替代安装和构建。保留非 ready 拒绝、依赖选择、revision/before 复验、独立 Apply 幂等和一次撤销。新请求必须携带修复后宿主上下文，旧 unsupported 输出不会变成可执行提案；本地回归不代表真实平台已部署或模型已完成验收。
+
+本次验证：Agent Python 全量 265/265；ai-chat 标题确认／事件解析聚焦 21/21，主入口／表单入口构建通过；设计器使用实际安装的新 tarball（无本地 alias）执行属性引擎、context、真实 Python、属性桥及聊天 SSE 集成，148 通过，1 项既有本地 alias 专用测试按环境跳过；标题运行时 7/7、设计器类型检查和构建通过。原请求从 SSE 到单张变更卡、三项原子应用、真实标题解析及一步撤销均已覆盖。ai-chat 全量格式检查仍报两份未修改 JSON 的既有格式问题，相关 TS/MJS 检查通过。运行中的开发服务需重启并刷新依赖预构建，再携最新 context 发起新请求。
+
+## Input 不允许重复值与提示内容配置修复
+
+请求“开启男女字段不允许重复值，重复提示写：值重复请重写”原先在生成阶段返回 `UNSUPPORTED_PROPERTY`。原因是宿主没有登记 `isUnique/uniqueMessage`，同时 Agent 错把配置开关绑定到了真实查重服务，即使补齐目录仍会因 `serviceAvailable` 缺失而拒绝。用户已确认：Agent 负责配置这两项属性，值是否重复以及重复提示展示由表单设计器项目负责；不在本次 Agent 修复中实现查重。
+
+- 指定本地宿主只为 Input PC Flow 登记 `isUnique` 布尔（默认 false，set/reset）与 `uniqueMessage` 字符串（默认有效值空串，set/clear/reset），均使用 `scalar.v1`。reset 开关写 false 并保留提示；清空／重置提示写空串；修改提示须满足最终 `isUnique=true`，可同批启用。
+- Agent 保留目录、schema/handler、节点策略、PC Flow、before 和依赖门禁，移除配置操作对查重服务的要求及“请求服务”的错误派生说明。模型提示明确配置／执行边界；提示内容用已核验父级限定名“提示内容（不允许重复值）”，支持“重复提示”等识别别名，不新增动作或输出协议。
+- 用户称字段为“男女”时，快照实际是 `label=姓名,enableCustomTitle=true,customTitle=男女`。属性目标现在可用启用且非空的自定义标题唯一匹配，仍保留原 label 定位；重复名称或选择器冲突继续澄清。最终动作只绑定真实 nodeId，不按标题猜测控件类型或修改 options。
+- 现有已安装 ai-chat 0.1.21 已支持这两项配置的中文行和依赖，无需为本次配置再改聊天源码或替换 tarball。仍输出单一 `shared.form-change-confirm`，用户提交最终草稿，宿主原子应用、幂等、撤销与保存分离。
+
+回归包含真实宿主 context → Python 编译 → 两种完成事件去重 → 实际安装的确认卡 → Apply 回执 → Store → 一步撤销；同时验证 false／未存储／空串、依赖缺选、编辑后类型与最终条件、before 错配和合法编辑后的提示。Agent 全量 266/266；设计器相关五组测试 155 通过、1 项既有 alias 专用测试跳过，类型检查与构建通过。实际重复值校验仍按设计器原有能力处理，配置成功不代表查重接口或后端约束已接通。需用更新后的 Agent 源码重新打包上传并加载更新后的设计器，再以最新 context 发起新请求；旧 ZIP 和旧 unsupported 结果不自动更新。本地测试不代表真实模型或平台部署已验收。
+
+## 2026-11-30 组件与属性知识说明
+
+请求“现在将单行文本组件所有可以配置的属性告诉我”曾误走当前值 property_query，在本地编译器因目录缺少 query/readable 授权产生 QUERY_UNSUPPORTED；SSE 的该诊断不是宿主服务实际读取调用的拒绝回执。Agent 现增加内部 `component_description + form.component.describe`，从本地注册规则生成组件列表、全部已登记属性或单项规则说明，不读属性当前值；明确组件类型时不依赖宿主快照或读取权限。简短组件索引用于模型路由，属性规则由 Python 按需展开，不将 Markdown 或完整属性表注入每轮模型输入。
+
+输出使用既有 `form_agent_proposal.v1` 的 `no_change/summary`，仍只有 `{form_proposal: proposal}`，没有 actions、presentation 或新卡片；平台 output／完成事件不变，消费端按非执行说明呈现，不调用 Apply。当前值查询卡及其 query/readable、节点策略、revision 和 PC Flow 校验保持原路径；不能放宽这些检查来修复知识问答。规则说明不代表宿主操作已授权，不声称覆盖全部面板，未知项如实说明。内部 IR 与错误语义见[说明查询契约](../specialized-agent-package/specs/properties.md#组件与属性知识说明2026-11-30)。
+
+本次仅修改 Agent 仓库，回归使用受控 Native Capability IR 验证编译、准备／引导／最终事件；真实模型路由和聊天端是否完整展示 summary 需上传更新插件后联调验收，不能据此宣称部署完成。
 
 ## 1. 目标和范围
 
@@ -232,7 +261,7 @@ answers 必须覆盖全部题目。自由文本仅在 input_enabled 允许时提
 - [ ] 明确规则新增/替换/删除、提示文案、组合关系、重复规则处理和后端校验边界。
 - [ ] 条件联动采用受控 AST 和真实字段引用，禁止执行模型生成的 JS/eval 字符串。
 - [ ] 定义严格大于/大于等于、小数精度/输入校验的差别；宿主无表达能力时返回不支持。
-- [ ] 唯一性检查接入真实服务后才宣告支持，不因 isUnique=true 就声称后端约束已生效。
+- [ ] 唯一性字段配置不依赖查重服务；真实唯一性检查接入后才宣告运行时校验支持，不因 isUnique=true 就声称后端约束已生效。
 - [ ] 复制校验源和目标快照、组件兼容性及引用迁移；跨表单能力未接通前明确拒绝。
 - [ ] 重置排除 ID、name、identifiers、业务绑定及受保存锁保护的属性，范围必须可预览。
 - [ ] 撤销基于真实事务历史；后续修改存在时使用宿主历史规则，不盲目执行旧反向补丁。
@@ -528,7 +557,7 @@ actualChanges 是宿主计算的实际差异；未改变的路径可以省略。
 - [ ] 一次应用可按宿主历史规则一次撤销；保存并重开后属性和运行效果一致。
 - [ ] 查询保持 component_property_query 的 readOnly/items，无 actions、不修改 Schema；撤销保持 component_property_undo 专用展示与顶层动作，不进入普通确认卡。
 - [ ] 不支持的规则、联动、转换处理器或布局明确返回不支持，编辑后草稿重新校验能力、before、依赖、引用、顺序和最终候选，不能借生成时校验绕过。
-- [ ] 唯一性、公式、关联字段等外部依赖能力只有联调通过后才出现在能力目录中。
+- [ ] 真实查重、公式执行、关联字段等外部依赖能力只有联调通过后才声明；isUnique/uniqueMessage 的字段配置能力由实际目录和处理器授权，不绑定查重服务。
 
 ## 13. 推荐交付顺序
 

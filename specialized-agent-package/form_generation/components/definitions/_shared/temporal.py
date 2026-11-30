@@ -8,10 +8,10 @@ from ...common import PropertyRule, boolean, default_snapshot, simulate_default,
 from ...validation import reject, validate_schema
 
 PROPERTIES = {
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset")),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), description="模式和值成组：undefined、custom，日期可用 systemDate、时间可用 systemTime；custom 为匹配最终 format 的真实日期或时间字符串；不支持 formula"),
     "allowClear": boolean(reset=True, has_reset=True),
-    "minTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset")),
-    "maxTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset")),
+    "minTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), description="最早时间范围；null 关闭，启用须 enabled=true，source 为 fixed/field/dynamic；固定值匹配格式，字段引用其他真实同类字段；最早不得晚于最晚"),
+    "maxTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), description="最晚时间范围；null 关闭，固定、同类字段引用或动态分支必须互斥且完整；时间仅支持动态 current，日期 before/after 使用非负偏移及 day/week/month/quarter/year 单位"),
 }
 
 

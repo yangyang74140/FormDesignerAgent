@@ -12,7 +12,7 @@ PROPERTIES = {
     **temporal.PROPERTIES,
     "placeholder": string(reset="年-月-日", has_reset=True),
     "format": enum(["YYYY", "YYYY-MM", "YYYY-MM-DD", "YYYY-MM-DD HH", "YYYY-MM-DD HH:mm", "YYYY-MM-DD HH:mm:ss"], reset="YYYY-MM-DD", has_reset=True, saved_lock=True),
-    "disabledDays": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset")),
+    "disabledDays": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), description="可选星期为 {enabled:布尔,days:唯一0至6字符串数组} 或 null；days 表示允许选择，启用时不能为空，年/月格式不支持；null 关闭限制"),
 }
 
 

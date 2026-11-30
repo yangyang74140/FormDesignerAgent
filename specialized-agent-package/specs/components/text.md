@@ -26,7 +26,7 @@
 | showLimitHint、textMaxLength | textLengthLimit 复合语义；本地另登记同名布尔／有限数值叶子 | 默认 false／200；面板阈值至少 1，无额外整数限制；叶子 textMaxLength 依赖 showLimitHint=true。实际宿主只开放复合语义且阈值须正整数 |
 | enableQuickCopy、enableLinkParser | 同名布尔 | 默认 false；clear/reset 关闭；复制／链接解析只在相应只读、查看路径消费，不改变编辑输入值 |
 | relatedField | 宿主有界结构 | 需要专用 handler、远程元数据及节点绑定／表单 relatedFields 同步；当前 AI 宿主未注册，不开放 |
-| isUnique、uniqueMessage | 布尔／字符串，单行专有 | 默认 false／提示未存储；isUnique 所有写入要求 schema 和 handler，开启另需真实查重服务；clear/reset 关闭。uniqueMessage 依赖最终 isUnique=true |
+| isUnique、uniqueMessage | 布尔／字符串，单行专有 | 模板 false／提示未存储；配置不要求查重服务。指定本地宿主 isUnique 支持 set/reset，reset 写 false 并保留提示；uniqueMessage 支持 set/clear/reset，清空／重置写空串，修改依赖最终 isUnique=true。同批启用时生成动作依赖，仍需本轮目录及节点授权 |
 | format、formatMessage | 枚举／字符串，单行专有；实际宿主通过 formatValidation 成组修改 | 默认 none／提示未存储；format clear/reset 为 none；单独 formatMessage 依赖最终 format!=none，面板未声明提示长度上限 |
 
 ### 默认值、长度与复合格式
@@ -36,7 +36,7 @@
 - 格式枚举：`none/chinese/number/letter/letter_num/phone/tel/postcode/idcard/email`。数字格式允许负数和小数；内置手机、电话、邮编、身份证、邮箱规则来自共享运行时，不冒充完整业务身份认证；空值跳过格式校验，必填另行判断。
 - `formatValidation` 是已有 AI 目录的复合语义，不是普通面板键。set/copy 使用 `{format,message?}`，message 最多 200 字符，未知键拒绝；缺少 message 时删除旧 formatMessage，不能自动复制旧提示。`format=none` 可保留显式 message 作为不生效的存储配置，与宿主 schema 一致。clear/reset 写 none 并删除提示；unset 拒绝。所有写入需要有界 schema 和专用 handler，不创建任意 rules 数组。
 - 共享运行时优先使用 `validation.pattern`，缺省再取 `props.pattern`，已有自定义正则会遮蔽内置 format。当前宿主格式处理器对 pattern 冲突整体拒绝，clear/reset 也不绕过；本地复合格式路径同样拒绝非空 pattern。单独 format/formatMessage 的本地候选校验也阻止启用被遮蔽的内置格式。
-- 唯一性目前只是 Schema 配置，PC／移动共享运行时没有执行查重。没有本轮服务授权时不能承诺校验生效；也不能用客户端数组扫描替代服务。关联字段、公式、独立规则和联动同样不能因面板存在而获得 Agent 授权。
+- 唯一性属性配置与运行时校验分离。Agent 仅配置 isUnique 和 uniqueMessage，不要求 serviceAvailable，不调用查重接口；重复判定和提示展示由表单设计器项目负责。当前 PC／移动共享运行时没有执行查重，不能声称配置应用后已验证值唯一性或后端约束生效，也不在 Agent 中用客户端数组扫描替代服务。关联字段、公式、独立规则和联动仍不能因面板存在而获得 Agent 授权。
 
 ## 端、布局和运行时差异
 
@@ -51,7 +51,7 @@
 
 ## 本地规则与真实宿主目录
 
-当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。2026-11-30 补入仅 Input PC Flow 的 readOnlyDisplay（布尔、default=false、scalar.v1、set/reset），context 从真实目录自动导出节点 allowedProperties 和 resolvedProperties。它仍未开放 enableCustomTitle/customTitle、relatedField、isUnique/uniqueMessage，也未单独开放 showLimitHint/textMaxLength、format/formatMessage。缺少本轮目录或节点授权时必须返回 unsupported，不合成授权、不输出部分成功。
+当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。2026-11-30 补入仅 Input PC Flow 的 readOnlyDisplay（布尔、default=false、scalar.v1、set/reset），context 从真实目录自动导出节点 allowedProperties 和 resolvedProperties。同日修复 Input PC Flow 的自定义标题接入：enableCustomTitle 为布尔，默认 false，支持 set/reset；customTitle 为最多 50 字符的字符串，默认空串，支持 set/clear/reset。两者复用 scalar.v1，文字修改须满足最终 enableCustomTitle=true，允许同批开启并填写；关闭开关保留已有文字。context 导出真实存储状态和节点授权，Agent 为同批文字动作生成开关依赖。其他组件、布局和端不因此开放。同次按用户确认的职责边界补入 Input PC Flow 的 isUnique/uniqueMessage 配置，复用 scalar.v1；开关与提示操作、最终条件见上表，配置无需查重服务。仍未开放 relatedField，也未单独开放 showLimitHint/textMaxLength、format/formatMessage。缺少本轮目录或节点授权时必须返回 unsupported，不合成授权、不输出部分成功。
 
 ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnlyDisplay 的布尔值显示“显示输入框／显示文本”，未存储仍显示“未设置”，reset 等操作沿用操作文字；执行值保持布尔，不增加编辑器或展示专用 payload。此次不扩展其他组件的宿主能力、查询卡或新增字段七槽位。Agent 的属性查询仍需额外 readable/query 授权，不能因宿主存在有效快照就推定可输出查询卡。本地集成与发布状态见[三端接入说明](../../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。
 
@@ -68,7 +68,7 @@ ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnly
 - `packages/mobile-renderer/src/components/input/MobileInputField.tsx`、`fields.tsx`、`MobileGridRenderer.tsx`：移动控件适配、公共查看分支与独立 Grid 入口。
 - `packages/form-designer/src/modules/left-panel/ai/property-engine-catalog.ts`、`property-engine.ts`：真实 AI 属性目录、结构、操作、复合处理器与未开放项。
 
-本仓库 `tests/test_properties.py` 覆盖全量登记、类型、默认值／长度、格式清理／复制／查询／无变化、handler/schema、依赖缺选、pattern 和唯一性服务；`test_host_property_compatibility.py` 覆盖复合长度等宿主兼容；`test_readonly_display.py` 覆盖只读显示的双向布尔、reset、缺失与显式 false、只读查询授权、模型选项及不改变权限；`test_modes.py` 覆盖四种端／布局及直接编译门禁。测试 fixture 是最小授权样例，不表示宿主已部署测试中声明的能力。
+本仓库 `tests/test_properties.py` 覆盖全量登记、类型、默认值／长度、格式清理／复制／查询／无变化、handler/schema、依赖缺选、pattern 和无需查重服务的唯一性属性配置；`test_host_property_compatibility.py` 覆盖复合长度等宿主兼容；`test_readonly_display.py` 覆盖只读显示的双向布尔、reset、缺失与显式 false、只读查询授权、模型选项及不改变权限；`test_modes.py` 覆盖四种端／布局及直接编译门禁。测试 fixture 是最小授权样例，不表示宿主已部署测试中声明的能力。
 
 ## Input.TextArea 差异
 
