@@ -20,6 +20,12 @@ UI 按同一节点聚合多个 actionId，分组按需显示；编辑、选择�
 
 Agent 支持默认追加字段 IR 与删除已有节点同批，由编译器按顺序计算追加位置及动作依赖。其他无法确定位置的结构混合、同节点生命周期与修改重叠、重复语义属性和不安全的跨字段交叉仍会被拒绝。完整限制见[动作规范](../specialized-agent-package/specs/actions.md)。真实编译样例：[混合提案](./form-change-proposal.example.json)、[对应上下文](./form-change-context.example.json)、[对应 IR](./form-change-ir.example.json)、[新建提案](./form-create-proposal.example.json)。纯属性样例为 [上下文](./property-context.example.json)、[IR](./property-ir.example.json)、[提案](./property-proposal.example.json)；新建对应 [上下文](./form-create-context.example.json) 和 [IR](./form-create-ir.example.json)。三组提案均由当前编译器复现验证，不解析旧 result 嵌套结构。
 
+## 属性中文名接入要求（2026-11-27）
+
+Agent 的标准中文名、识别别名与能力限制见[属性规范](../specialized-agent-package/specs/properties.md#设计器标准中文名)。面向用户的说明、确认卡和选项文字须使用真实设计器面板原名；简称可以用于识别，但不能用“尺寸／标题位置／标题对齐”代替“组件尺寸／字段标题位置／文字对齐方式”。复合“显示计数器”须解释输入长度联动，不能与独立布尔写入混淆。
+
+本次 Agent 在模型可见的已有宿主目录中补标准 label/aliases/options，并归一化本次七项中文名；未增加 proposal、display 或 payload 字段。消费端仍以 actions 语义键及真实宿主目录派生展示。当前指定宿主目录的 label 由 aliases 第一项生成，与面板有不一致，需在外部项目按其规范另行对齐；本次未修改宿主或 ai-chat，不能宣称确认卡展示已经同步完成。只读显示、唯一性和已有字段改名继续按真实能力限制拒绝，中文名不能作为授权。
+
 ## 1. 目标和范围
 
 让用户用自然语言查询或调整组件配置，由 Agent 生成可勾选的属性建议卡片，用户选择后，设计器将对应修改事务性应用到画布 Schema。

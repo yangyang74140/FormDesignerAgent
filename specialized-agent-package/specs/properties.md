@@ -23,6 +23,26 @@
 
 公共语义当前只对七种属性组件成立，不表示九种生成组件均支持属性修改。实际可写范围还必须与宿主属性目录和节点策略一致。name、identifiers、id 及任意点路径、数组路径、原型键不允许作为可修改属性。
 
+## 设计器标准中文名
+
+面向用户的属性名称须与指定设计器属性面板一致；常用简称只用于识别，不作为替代展示名。内部语义键、Schema 存储键和动作协议保持不变。2026-11-27 按指定 `ts-ui-ai-form-frontend` 的 `sharedProperties.ts` 与 `input.meta.ts` 核验本次七项（“显示计数器”重复列出时只维护一份）：
+
+| 面板标准中文名 | Agent 语义／存储映射 | 值与当前边界 |
+| --- | --- | --- |
+| 显示计数器 | `textLengthLimit` 成组处理 `showLimitHint/textMaxLength` | set 正整数开启并设置输入长度上限；关闭用 clear，重置用 reset。仅要求开启时取真实快照已有有效阈值，不能确定则澄清，不猜数值。本地叶子登记不等于宿主开放独立布尔写入 |
+| 组件尺寸 | `size` | 面板“默认／大／小”对应 `medium/large/small`；简称“尺寸”只作别名 |
+| 字段标题位置 | `titlePosition` → `labelPosition` | 面板“上下／左右”对应 `top/left`；简称“标题位置”只作别名；unset/reset 恢复继承 |
+| 文字对齐方式 | `titleAlign` → `textAlign` | 面板“左对齐／右对齐”对应 `left/right`；简称“标题对齐”只作别名；当前控制字段标题，不是输入内容 |
+| 只读显示 | `readOnlyDisplay` | 面板“显示输入框／显示文本”对应 `false/true`；只改变只读展示形式，不设置只读权限。当前指定宿主目录未开放 |
+| 不允许重复值 | `isUnique`，仅 Input | 本地已有规则；当前指定宿主目录未开放。操作仍需有界 schema、handler，开启另需真实查重服务，不能承诺仅改配置就生效 |
+| 数据库字段名称 | `name` | 新增可按命名规则生成；不是普通可写属性，已有字段改名明确拒绝；不能用中文别名绕过身份保护 |
+
+标准名、补充识别别名和已核验选项通过 `PropertyRule.label/aliases/options` 随公共、族或组件规则维护，由注册表统一归一化和返回脱离原数据的元数据；不另建整份重复组件规则。`数据库字段名称` 只作受保护身份名的识别映射，不加入可写属性注册表。
+
+`model_host_context()` 仅为本轮经过范围过滤且已存在的宿主属性条目补标准 label、合并 aliases、提供选项中文名；选项同时按宿主 valueSchema/schema 收窄。名称不合成目录、operations、handler、schema、服务或节点授权，不改变权威宿主快照。模型使用真实目录键生成 IR，编译器也接受本次标准中文名及已有别名，最终 payload.property 始终是既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
+
+名称元数据只是模型输入，不新增最终 proposal/display/payload 字段或第二份执行清单。确认卡仍从唯一 actions 与真实目录投影；消费端及宿主目录的展示名也须对齐面板。本次只调整 Agent，未修改外部项目，不能据此宣称确认卡中文名已全链路修复。其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。
+
 ## 宿主目录与策略
 
 宿主提供 `capabilities.catalogVersion` 和 `components.<componentName>.properties`。每个语义定义可声明 operations、valueSchema、handlerId、default、clearValue、reset、conditions、布局和设备限制；supported=false 明确关闭。

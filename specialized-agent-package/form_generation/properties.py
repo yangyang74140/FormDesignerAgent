@@ -104,10 +104,13 @@ def _target(slots: Mapping[str, Any], nodes: list[dict[str, Any]], context: Mapp
     return next(n for n in nodes if n["id"] == node_id)
 
 
-def _canonical(prop: Any) -> str:
+def _canonical(prop: Any, component: str | None = None) -> str:
     if not isinstance(prop, str) or not prop or prop in _FORBIDDEN or "." in prop or "[" in prop:
         _reject("FORBIDDEN_PROPERTY", "禁止修改身份、路径或未知属性。")
-    return _ALIASES.get(prop, prop)
+    canonical = get_component_rules(component).canonical_property(prop) if component in COMPONENTS else _ALIASES.get(prop, prop)
+    if canonical in _FORBIDDEN:
+        _reject("FORBIDDEN_PROPERTY", "数据库字段名称属于字段身份；仅新增时可生成，暂不支持修改已有字段。")
+    return canonical
 
 
 def _definition(node: dict[str, Any], prop: str, caps: Mapping[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
@@ -124,11 +127,14 @@ def _definition(node: dict[str, Any], prop: str, caps: Mapping[str, Any], contex
     definitions = caps.get("components", {}).get(component, {}).get("properties")
     if not isinstance(definitions, dict):
         _reject("MISSING_PROPERTY_CATALOG", "宿主未提供组件属性目录。")
-    matches = [v for k, v in definitions.items() if _ALIASES.get(k, k) == prop or isinstance(v, dict) and prop in v.get("aliases", [])]
+    rules = get_component_rules(component)
+    label = rules.property_metadata(prop).get("label")
+    display_name = f"{label}（{prop}）" if label else prop
+    matches = [v for k, v in definitions.items() if rules.canonical_property(k) == prop or isinstance(v, dict) and prop in v.get("aliases", [])]
     if len(matches) != 1 or not isinstance(matches[0], dict):
-        _reject("UNSUPPORTED_PROPERTY", f"宿主未唯一注册语义属性 {prop}。")
+        _reject("UNSUPPORTED_PROPERTY", f"宿主未唯一注册语义属性 {display_name}。")
     if matches[0].get("supported") is False:
-        _reject("UNSUPPORTED_PROPERTY", f"宿主不支持属性 {prop}。")
+        _reject("UNSUPPORTED_PROPERTY", f"宿主不支持属性 {display_name}。")
     validate_scope(matches[0], context, f"{component}.{prop}")
     return matches[0]
 
@@ -347,7 +353,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                     _reject("INVALID_QUERY", "查询不能混入修改。")
                 slots = item["slots"]
                 node = _target(slots, nodes, context)
-                prop = _canonical(slots.get("property"))
+                prop = _canonical(slots.get("property"), node.get("componentName"))
                 definition = _definition(node, prop, caps, context)
                 _read_policy(node, prop, context)
                 if definition.get("readable") is False or definition.get("readable") is not True and "query" not in definition.get("operations", []):
@@ -368,7 +374,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             next_node = next(n for n in candidate if n["id"] == node["id"])
             capability = item.get("capability")
             if capability == "form.property.change":
-                prop = _canonical(slots.get("property"))
+                prop = _canonical(slots.get("property"), node.get("componentName"))
                 definition = _definition(node, prop, caps, context)
                 op = slots.get("operation")
                 _operation_allowed(definition, op)
@@ -381,7 +387,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                     if "value" in slots or not isinstance(slots.get("source_node_id"), str):
                         _reject("INVALID_COPY", "复制必须指定真实来源，不携带 value。", True)
                     source_node = _target({"node_id": slots["source_node_id"]}, nodes, context)
-                    source_prop = _canonical(slots.get("source_property", prop))
+                    source_prop = _canonical(slots.get("source_property", prop), source_node.get("componentName"))
                     source_def = _definition(source_node, source_prop, caps, context)
                     _read_policy(source_node, source_prop, context)
                     if source_def.get("readable") is False:
@@ -434,7 +440,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             if prerequisite:
                 requirements.setdefault(prerequisite, True)
             for required_prop, expected in requirements.items():
-                normalized = _canonical(required_prop)
+                normalized = _canonical(required_prop, node.get("componentName"))
                 actual = _snapshot(node, normalized)
                 if not actual["exists"] or actual.get("value") != expected:
                     _reject("PROPERTY_CONDITION_UNMET", f"{prop} 需要 {normalized}={expected}。", True)

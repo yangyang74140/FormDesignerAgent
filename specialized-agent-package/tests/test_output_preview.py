@@ -153,6 +153,25 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
             "block_id": "form_proposal", "title": "表单设计提案", "status": "no_change", "proposal": proposal,
         })
 
+    async def test_generator_gets_compact_labels_without_reading_document_files(self):
+        from test_properties import host
+
+        context = SimpleNamespace(inputs="将组件尺寸设置为大", context=host())
+        context.native_capability = SimpleNamespace(generate=AsyncMock(return_value={
+            "status": "completed", "output": {"form_proposal": {"status": "no_change"}},
+        }))
+        with patch.object(Path, "read_text", side_effect=AssertionError("Runtime must not load Markdown")):
+            await self.agent.generate_form_proposal(context)
+        kwargs = context.native_capability.generate.await_args.kwargs
+        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "form_creation_confirmed"})
+        self.assertIs(kwargs["input_data"]["form_creation_confirmed"], False)
+        properties = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]
+        self.assertEqual(properties["size"]["label"], "组件尺寸")
+        self.assertEqual(properties["textLengthLimit"]["label"], "显示计数器")
+        self.assertIn("标准中文名", " ".join(kwargs["prompt_rules"]))
+        self.assertNotIn("# 属性规则与宿主授权", str(kwargs))
+        self.assertNotIn("## Input 全量属性映射", str(kwargs))
+
     async def test_generation_executes_compiler_with_keyword_context(self):
         from test_form_field_list import blank_context
 

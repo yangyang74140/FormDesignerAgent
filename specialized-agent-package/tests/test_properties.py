@@ -153,6 +153,157 @@ class PropertyTests(unittest.TestCase):
         for value in ({"mode": "custom", "value": "0"}, {"mode": "custom", "value": True}, {"mode": "formula", "value": "1+1"}):
             self.rejected(run([change("defaultValue", value)], context))
 
+    def test_input_component_registers_and_validates_all_text_rules(self):
+        rules = COMPONENT_RULES.get_component_rules("Input")
+        names = COMPONENT_RULES.property_names("Input")
+        for prop in ("label", "enableCustomTitle", "customTitle", "description", "descriptionDisplay",
+                     "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",
+                     "readOnlyDisplay", "titleAlign", "titlePosition", "size", "relatedField", "placeholder",
+                     "defaultValue", "textLengthLimit", "showLimitHint", "textMaxLength", "enableQuickCopy",
+                     "enableLinkParser", "allowClear", "isUnique", "uniqueMessage", "format", "formatMessage",
+                     "formatValidation"):
+            self.assertIn(prop, names)
+        self.assertNotIn("formatValidation", COMPONENT_RULES.property_names("Input.TextArea"))
+        self.assertNotIn("isUnique", COMPONENT_RULES.property_names("Input.TextArea"))
+        self.assertEqual(rules.intrinsic_schema("format")["enum"], ["none", "chinese", "number", "letter", "letter_num", "phone", "tel", "postcode", "idcard", "email"])
+
+        context = host()
+        self.rejected(run([change("isUnique", True)], context), "MISSING_COMPOUND_HANDLER")
+        self.rejected(run([change("isUnique", False)], context), "MISSING_COMPOUND_HANDLER")
+        definition = context["capabilities"]["components"]["Input"]["properties"]["isUnique"]
+        definition.update(handlerId="input-unique.v1", valueSchema={"type": "boolean"})
+        self.rejected(run([change("isUnique", True)], context), "MISSING_UNIQUENESS_SERVICE")
+        self.assertEqual(run([change("isUnique", False)], context)["status"], "ready")
+        definition["serviceAvailable"] = True
+        unique_change = change("isUnique", True)
+        message_change = change("uniqueMessage", "该值已存在")
+        result = run([message_change, unique_change], context)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["actions"][0]["dependsOn"], [result["actions"][1]["actionId"]])
+
+        self.rejected(run([change("formatMessage", "提示")]), "PROPERTY_CONDITION_UNMET", "needs_clarification")
+        format_action = change("format", "email")
+        message_action = change("formatMessage", "邮箱格式不正确")
+        result = run([format_action, message_action])
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["actions"][1]["dependsOn"], [result["actions"][0]["actionId"]])
+        self.rejected(run([change("format", "unknown")]), "INVALID_VALUE")
+        context = host()
+        context["currentSchema"]["fields"][0]["props"].update(pattern="^x+$")
+        self.rejected(run([change("format", "email")], context), "FORMAT_VALIDATION_SHADOWED", "needs_clarification")
+
+        context = host()
+        context["capabilities"]["components"]["Input"]["properties"]["formatValidation"].update(
+            handlerId="format-validation.v1",
+            valueSchema={"type": "object", "properties": {
+                "format": {"type": "string", "enum": ["none", "chinese", "number", "letter", "letter_num", "phone", "tel", "postcode", "idcard", "email"]},
+                "message": {"type": "string", "maxLength": 200},
+            }, "required": ["format"], "additionalProperties": False},
+        )
+        context["currentSchema"]["fields"][0]["props"].update(format="email", formatMessage="旧提示")
+        result = run([change("formatValidation", {"format": "phone", "message": "手机号格式错误"})], context)
+        self.assertEqual(result["status"], "ready", result)
+        action = self.property_action(result)
+        self.assertEqual(action["payload"]["value"], {"format": "phone", "message": "手机号格式错误"})
+        for operation in ("clear", "reset"):
+            with self.subTest(operation=operation):
+                context["currentSchema"]["fields"][0]["props"].update(format="email", formatMessage="旧提示")
+                action = self.property_action(run([change("formatValidation", operation=operation)], context))
+                self.assertNotIn("value", action["payload"])
+                applied = self.apply_property_action(context, action)
+                self.assertEqual(applied["props"]["format"], "none")
+                self.assertNotIn("formatMessage", applied["props"])
+        result = run([change("formatValidation", {"format": "none", "message": "备用提示"})], context)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(self.apply_property_action(context, self.property_action(result))["props"]["formatMessage"], "备用提示")
+
+    def test_input_format_group_requires_host_authorization(self):
+        schema = {"type": "object", "properties": {"format": {"type": "string"}}, "required": ["format"], "additionalProperties": False}
+        for operation in ("set", "clear", "reset"):
+            for metadata in ({}, {"handlerId": "format-validation.v1"}, {"valueSchema": schema}):
+                with self.subTest(operation=operation, metadata=metadata):
+                    context = host()
+                    context["capabilities"]["components"]["Input"]["properties"]["formatValidation"].update(metadata)
+                    self.rejected(run([change("formatValidation", {"format": "email"}, operation)], context), "MISSING_COMPOUND_HANDLER")
+
+    def test_input_format_group_cleanup_copy_query_and_no_change(self):
+        context = host()
+        definition = context["capabilities"]["components"]["Input"]["properties"]["formatValidation"]
+        definition.update(handlerId="format-validation.v1", valueSchema={"type": "object", "properties": {
+            "format": {"type": "string"}, "message": {"type": "string", "maxLength": 200},
+        }, "required": ["format"], "additionalProperties": False})
+        props = context["currentSchema"]["fields"][0]["props"]
+        props.update(format="email", formatMessage="旧提示")
+        before = deepcopy(context)
+        result = run([change("formatValidation", {"format": "phone"})], context)
+        action = self.property_action(result)
+        self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": {"format": "email", "message": "旧提示"}})
+        self.assertEqual(action["payload"]["value"], {"format": "phone"})
+        applied = self.apply_property_action(context, action)
+        self.assertEqual(applied["props"]["format"], "phone")
+        self.assertNotIn("formatMessage", applied["props"])
+        self.assertEqual(context, before)
+        for value in ({"format": "unknown"}, {"format": "phone", "message": "x" * 201}, {"format": "phone", "rules": []}):
+            self.rejected(run([change("formatValidation", value)], context), "INVALID_VALUE")
+        self.rejected(run([change("formatValidation", operation="unset")], context), "UNSET_UNSUPPORTED")
+
+        source = deepcopy(context["currentSchema"]["fields"][0])
+        source["id"] = "b"
+        source["props"]["format"] = "phone"
+        source["props"].pop("formatMessage")
+        context["currentSchema"]["fields"].append(source)
+        context["nodePolicies"]["b"] = deepcopy(context["nodePolicies"]["a"])
+        action = self.property_action(run([change("formatValidation", operation="copy", source_node_id="b")], context))
+        self.assertEqual(action["payload"]["value"], {"format": "phone"})
+        self.assertNotIn("formatMessage", self.apply_property_action(context, action)["props"])
+        query = {"capability": "form.property.query", "slots": {"node_id": "a", "property": "formatValidation"}}
+        queried = run([query], context, "property_query")
+        self.assertEqual(queried["presentation"]["items"][0]["stored"], {"exists": True, "value": {"format": "email", "message": "旧提示"}})
+        props.pop("formatMessage")
+        unchanged = run([change("formatValidation", {"format": "email"})], context)
+        self.assertEqual(unchanged["status"], "no_change", unchanged)
+        assert_non_executable(self, unchanged)
+
+    def test_input_format_conflicts_and_selection_dependencies(self):
+        self.rejected(run([change("format", "email", selected=False), change("formatMessage", "邮箱格式错误")]), "SELECTION_DEPENDENCY", "needs_clarification")
+        for pattern_props in ({"pattern": "^x+$"}, {"validation": {"pattern": "^x+$"}}):
+            for operation in ("set", "clear", "reset"):
+                context = host()
+                context["capabilities"]["components"]["Input"]["properties"]["formatValidation"].update(
+                    handlerId="format-validation.v1", valueSchema={"type": "object", "properties": {"format": {"type": "string"}}, "required": ["format"], "additionalProperties": False})
+                context["currentSchema"]["fields"][0]["props"].update(**pattern_props)
+                with self.subTest(pattern_props=pattern_props, operation=operation):
+                    self.rejected(run([change("formatValidation", {"format": "email"}, operation)], context), "FORMAT_VALIDATION_SHADOWED", "needs_clarification")
+        context = host()
+        context["capabilities"]["components"]["Input"]["properties"]["isUnique"].update(
+            handlerId="input-unique.v1", valueSchema={"type": "boolean"}, serviceAvailable=True)
+        self.rejected(run([change("isUnique", True, selected=False), change("uniqueMessage", "重复")], context), "SELECTION_DEPENDENCY", "needs_clarification")
+        self.rejected(run([change("uniqueMessage", "重复")]), "PROPERTY_CONDITION_UNMET", "needs_clarification")
+        context["currentSchema"]["fields"][0]["props"]["isUnique"] = True
+        context["capabilities"]["components"]["Input"]["properties"]["isUnique"].pop("serviceAvailable")
+        for operation in ("clear", "reset"):
+            action = self.property_action(run([change("isUnique", operation=operation)], context))
+            self.assertIs(self.apply_property_action(context, action)["props"]["isUnique"], False)
+
+    def test_input_plain_values_and_default_length_conditions(self):
+        for prop in ("allowClear", "showLimitHint", "enableQuickCopy", "enableLinkParser"):
+            context = host()
+            context["currentSchema"]["fields"][0]["props"][prop] = True
+            for operation in ("clear", "reset"):
+                with self.subTest(prop=prop, operation=operation):
+                    action = self.property_action(run([change(prop, operation=operation)], context))
+                    self.assertIs(self.apply_property_action(context, action)["props"][prop], False)
+            self.rejected(run([change(prop, "true")]), "INVALID_VALUE")
+        self.rejected(run([change("textMaxLength", 20)]), "PROPERTY_CONDITION_UNMET", "needs_clarification")
+        self.assertEqual(run([change("showLimitHint", True), change("textMaxLength", 20)])["status"], "ready")
+        for value in (True, "20", 0):
+            self.rejected(run([change("showLimitHint", True), change("textMaxLength", value)]), "INVALID_VALUE")
+        self.rejected(run([change("showLimitHint", True), change("textMaxLength", float("inf"))]), "INVALID_INPUT")
+        for value in (0, True, {}, {"mode": "formula", "value": {"formulaContent": "x"}}):
+            self.rejected(run([change("defaultValue", value)]))
+        self.assertEqual(run([change("defaultValue", {"mode": "custom", "value": ""})])["status"], "ready")
+        self.rejected(run([change("textLengthLimit", 2), change("defaultValue", {"mode": "custom", "value": "abc"})]), "INVALID_DEFAULT_RANGE")
+
     def test_date_format_and_default_validation(self):
         context = host("DatePicker")
         context["currentSchema"]["fields"][0]["props"]["format"] = "YYYY-MM-DD"

@@ -17,6 +17,7 @@ ALIASES = {
     "占位提示": "placeholder", "占位符": "placeholder", "默认值": "defaultValue",
     "隐藏标题": "titleHidden", "标题对齐": "titleAlign", "标题位置": "titlePosition", "尺寸": "size",
     "可编辑": "edit", "显示": "display", "禁止手工编辑": "disableManualEdit",
+    "数据库字段名称": "name",
 }
 STORAGE = {"description": "extra", "descriptionDisplay": "extraType", "titleHidden": "hideTitle", "titleAlign": "textAlign", "titlePosition": "labelPosition"}
 
@@ -32,6 +33,9 @@ class PropertyRule:
     saved_lock: bool = False
     handler_required: bool = False
     unvalidated_operations: tuple[str, ...] = ()
+    label: str | None = None
+    aliases: tuple[str, ...] = ()
+    options: tuple[tuple[Any, str], ...] = ()
 
 
 def boolean(**kwargs: Any) -> PropertyRule:
@@ -62,10 +66,10 @@ COMMON_PROPERTIES = {
     "display": boolean(),
     "disableManualEdit": boolean(),
     "titleHidden": boolean(),
-    "readOnlyDisplay": boolean(),
-    "titleAlign": enum(["left", "right"]),
-    "titlePosition": enum(["top", "left"]),
-    "size": enum(["small", "medium", "large"], default="medium", has_default=True),
+    "readOnlyDisplay": boolean(label="只读显示", options=((False, "显示输入框"), (True, "显示文本"))),
+    "titleAlign": enum(["left", "right"], label="文字对齐方式", options=(("left", "左对齐"), ("right", "右对齐"))),
+    "titlePosition": enum(["top", "left"], label="字段标题位置", options=(("top", "上下"), ("left", "左右"))),
+    "size": enum(["small", "medium", "large"], default="medium", has_default=True, label="组件尺寸", options=(("medium", "默认"), ("large", "大"), ("small", "小"))),
     "relatedField": PropertyRule(handler_required=True),
 }
 

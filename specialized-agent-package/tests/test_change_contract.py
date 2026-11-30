@@ -115,6 +115,38 @@ class ChangeContractTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(result["actions"][2]["dependsOn"], [result["actions"][0]["actionId"]])
 
+    def test_input_format_rules_use_the_main_compiler_and_mode_gates(self):
+        ctx = context()
+        ctx["capabilities"]["components"]["Input"]["properties"]["formatValidation"].update(
+            handlerId="format-validation.v1", valueSchema={"type": "object", "properties": {
+                "format": {"type": "string"}, "message": {"type": "string", "maxLength": 200},
+            }, "required": ["format"], "additionalProperties": False})
+        ctx["currentSchema"]["fields"][0]["props"].update(format="phone", formatMessage="旧提示")
+        original = deepcopy(ctx)
+        for device in ("pc", "mobile"):
+            for layout in ("flow", "grid"):
+                with self.subTest(device=device, layout=layout):
+                    scoped = deepcopy(ctx)
+                    scoped["canvas"].update(deviceMode=device, layoutMode=layout)
+                    result = compile_work([change("formatValidation", {"format": "email"})], scoped)
+                    if (device, layout) == ("pc", "flow"):
+                        self.assertEqual(result["status"], "ready", result)
+                        self.assertEqual(result["actions"][0]["payload"]["value"], {"format": "email"})
+                        self.assertEqual(result["actions"][0]["preconditions"]["before"], {"exists": True, "value": {"format": "phone", "message": "旧提示"}})
+                    else:
+                        self.assertEqual(result["status"], "unsupported", result)
+                        self.assertNotIn("actions", result)
+        self.assertEqual(ctx, original)
+        ctx["currentSchema"]["fields"][0]["props"]["validation"] = {"pattern": "^x+$"}
+        result = compile_work([change("formatValidation", {"format": "email"})], ctx)
+        self.assertEqual(result["status"], "needs_clarification", result)
+        self.assertNotIn("actions", result)
+        ctx["currentSchema"]["fields"][0]["props"].pop("validation")
+        ctx["capabilities"]["components"]["Input"]["properties"].pop("formatValidation")
+        result = compile_work([change("placeholder", "新提示"), change("formatValidation", {"format": "email"})], ctx)
+        self.assertEqual(result["status"], "unsupported", result)
+        self.assertNotIn("actions", result)
+
     def test_legacy_result_kind_mixed_request_is_negotiated_or_refused(self):
         result = compile_work([add(), change()], kind="form_actions")
         self.assertEqual(result["contractVersion"], "form_change_proposal.v1")

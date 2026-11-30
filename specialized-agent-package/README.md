@@ -16,7 +16,7 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 - `form_generation/field_guidance.py`：既有表单的字段槽位冻结、原生分组回答、补丁整体复验、候选换组和回退。
 - `form_generation/field_clarification.py`：无表单确认后的部分字段、逐题循环、模糊回答重问、暂停恢复与整体编译。
 - `form_generation/action_rules/`：表单动作注册表与组件动作、规则/公式动作校验。
-- `form_generation/components/`：公共属性定义与统一注册；`definitions/` 按组件名维护属性文件，`definitions/_shared/` 维护实际复用的族处理。
+- `form_generation/components/`：公共属性定义与统一注册；`definitions/` 按组件名维护属性文件，`definitions/_shared/` 维护实际复用的族处理。单行文本 `Input` 的公共／专有属性、条件、复合格式校验与未开放能力见 [文本组件规则](./specs/components/text.md)。
 - `form_generation/properties.py`：属性提案编排、宿主授权与批次依赖校验。
 - `form_generation/host.py`：宿主组件目录和节点身份读取。
 - `specs/`：本 Agent 的动作、属性和组件业务规范。
@@ -24,6 +24,8 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 ## 业务规范与维护入口
 
 先读 [规范入口](./specs/README.md)，再按改动阅读 [动作规范](./specs/actions.md)、[公共属性规则](./specs/properties.md) 或 [组件目录](./specs/components/README.md)。组件属性与专有处理放在 `components/definitions/` 下的同名文件，如 `NumberPicker.py`；`Input.TextArea` 使用 `InputTextArea.py`。新增组件复用公共属性，仅将多个组件实际共享的规则和处理提取到 `_shared/`，由 `registry.py` 统一注册，不继续集中到提案编译器。
+
+属性标准中文名与设计器面板一致，简称仅用于识别；本次补充“显示计数器、组件尺寸、字段标题位置、文字对齐方式、只读显示、不允许重复值、数据库字段名称”的映射与能力边界，见[标准中文名](./specs/properties.md#设计器标准中文名)。名称按公共／族／组件规则复用，不改变内部键或新增宿主授权；外部确认卡与宿主目录仍须同步展示规范。
 
 本文采用用户已确认的单一 actions 草稿契约，保留模型输入 IR 和既有动作语义。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有属性处理器的最终草稿复验、原子应用和 appliedActionIds 回执；ai-chat 同步读取真实完成事件信封。**本地验证不代表三端已部署，也不扩展未实现的规则、联动、复制或查询/撤销卡片。** 不提供旧格式解析、迁移或结构版本分流。
 
@@ -143,6 +145,10 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 本仓库负责 Agent 生成、确定性编译和返回协议。ai-chat 已交付真实 context 的 formDraftCapabilities 支持；属性前端直接调用 `bridge.apply({proposal, applyRequestId})`，按 appliedActionIds 读取回执，无 register 步骤。applyRequestId 独立于 proposal，生成校验不授权编辑后的载荷。指定本地设计器已接入 PC Flow 既有属性处理器的新解析、草稿复验、原子应用和回执；保存仍走独立链路，其他能力不因本次接入自动开放，不能将本地验证视为三端已部署证明。
 
 ## 运行编排
+
+仓库运行时代码不读取或注入 README/specs 的 Markdown 全文：`generate_form_proposal()` 向 Native Capability 提供用户输入、当前宿主上下文、固定 prompt_rules 和示例。Markdown 打包供维护参考，不代表自动进入模型上下文；平台内部是否另行加载文件不由本仓库证明。manifest 人设与 prompt_rules 有部分语义重合，但不是完整文档反复拼接。
+
+本轮名称补全直接增强已有宿主属性条目的 label/aliases/options，不新增全量名称表、不加载文档。`model_host_context()` 目前按端／布局过滤宿主目录，并非只裁到当前选中组件；完整快照与宿主已发送的其他目录仍会进入模型上下文，因此包体积与每轮上下文成本需分别衡量。权威快照不被模型可见名称覆盖。
 
 `design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_preparation`（内部生成并冻结提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、原 `form.proposal.generate` 最终步骤（交付或根据答案重新编译）。前两步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。具体步骤 key 以注册常量为准。
 

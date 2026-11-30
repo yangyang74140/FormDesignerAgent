@@ -10,7 +10,7 @@ _LENGTH_SCHEMA = {"type": "number", "minimum": 1}
 PROPERTIES = {
     "placeholder": string(reset="", has_reset=True),
     "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset")),
-    "textLengthLimit": number(1, reset={"enabled": False, "maxLength": 200}, has_reset=True, unvalidated_operations=("clear", "reset")),
+    "textLengthLimit": number(1, reset={"enabled": False, "maxLength": 200}, has_reset=True, unvalidated_operations=("clear", "reset"), label="显示计数器", aliases=("长度限制", "最多字数")),
     "showLimitHint": boolean(),
     "textMaxLength": number(1, default=200, has_default=True, prerequisite="showLimitHint"),
     "enableQuickCopy": boolean(),

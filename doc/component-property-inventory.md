@@ -15,6 +15,8 @@
 
 属性表和现状说明以整理时核验的源码为依据；文中标为“建议”“需要接入”的执行和清空规则不能视作宿主已部署。Agent 当前规则及实现分层见包内[属性规范](../specialized-agent-package/specs/properties.md)和[组件目录](../specialized-agent-package/specs/components/README.md)；后续实现进展以这些规范、源码与测试为准，不把本清单的历史缺口描述当作最新状态。声明 writableProps 本身不代表对应能力已实现。
 
+2026-11-27 名称一致性补充：本次七项属性的面板标准中文名、内部映射与当前宿主限制统一维护在[属性规范](../specialized-agent-package/specs/properties.md#设计器标准中文名)，不以简称“尺寸／标题位置／标题对齐”替换正式面板名。本清单“中文含义”也含解释性名称，不能都视作面板原文：例如 `textMaxLength` 在当前面板 label 是空白，`uniqueMessage` 是“不允许重复值”下的“提示内容”；解释语义须附父级位置，不能虚构新面板名。后续转换按[转换规范](../component-conversion.md#53-属性中文名与设计器一致)核验。
+
 ## 2. 组件标识与初始数据
 
 | 用户名称 | componentName | 代码显示名称 | placeholder 初始值 | 默认值初始结构 |
@@ -72,6 +74,8 @@
 ## 5. 各组件专有属性
 
 ### 单行文本：`Input`
+
+后续已按用户指定的 `ts-ui-ai-form-frontend` 当前源码复核单行公共／专有属性、四种端／布局、格式处理器与 AI 目录。完整转换结果见[文本组件规则](../specialized-agent-package/specs/components/text.md)：本地规则不代表宿主全量开放；当前 AI 目录以 `textLengthLimit`、`formatValidation` 成组写入，公式、关联和唯一性等仍有明确边界。以下表格保留原始属性盘点，历史绝对路径不是本次调查对象。
 
 来源：[input.meta.ts](/Users/demo_user/Desktop/work/form-refactor/ts-ui-ai-form-frontend-refactor/packages/form-designer/src/configs/component-metas/basic/input.meta.ts)
 

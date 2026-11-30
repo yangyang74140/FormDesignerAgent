@@ -3,6 +3,8 @@
 from copy import deepcopy
 from typing import Any, Mapping
 
+from .components import PROPERTY_COMPONENTS, get_component_rules
+from .components.validation import Rejected, validate_schema
 from .host import component_catalog
 from .modes import CapabilityUnavailable, canonical_canvas, require_flow, validate_scope
 
@@ -44,6 +46,25 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
                     if not isinstance(definition, Mapping) or definition.get("supported") is False:
                         continue
                     validate_scope(definition, context, f"{name}.{prop}")
+                    if name in PROPERTY_COMPONENTS:
+                        display = get_component_rules(name).property_metadata(prop)
+                        if display:
+                            aliases = definition.get("aliases", [])
+                            display["aliases"] = list(dict.fromkeys([
+                                *display["aliases"],
+                                *([alias for alias in aliases if isinstance(alias, str)] if isinstance(aliases, list) else []),
+                            ]))
+                            schema = definition.get("valueSchema", definition.get("schema"))
+                            if schema and "options" in display:
+                                options = []
+                                for option in display["options"]:
+                                    try:
+                                        validate_schema(option["value"], schema)
+                                        options.append(option)
+                                    except Rejected:
+                                        continue
+                                display["options"] = options
+                            definition = {**definition, **display}
                     allowed[prop] = definition
                 except CapabilityUnavailable:
                     continue

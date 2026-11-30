@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Mapping
 
-from .common import ACCESS, ACCESS_DEFAULTS, COMMON_PROPERTIES, STORAGE, PropertyRule
+from .common import ACCESS, ACCESS_DEFAULTS, ALIASES, COMMON_PROPERTIES, STORAGE, PropertyRule
 from .definitions import DatePicker, Input, InputTextArea, NumberPicker, SelectMulti, SelectSingle, TimePicker
 from .validation import reject, validate_schema
 
@@ -25,6 +25,24 @@ class ComponentRules:
     @property
     def properties(self) -> dict[str, PropertyRule]:
         return deepcopy(dict(self._properties))
+
+    def canonical_property(self, prop: str) -> str:
+        canonical = ALIASES.get(prop, prop)
+        if canonical != prop or prop in self._properties:
+            return canonical
+        matches = [name for name, rule in self._properties.items() if prop == rule.label or prop in rule.aliases]
+        if len(matches) > 1:
+            reject("AMBIGUOUS_PROPERTY", "属性名称对应多个语义，请明确所需配置。", True)
+        return matches[0] if matches else prop
+
+    def property_metadata(self, prop: str) -> dict[str, Any]:
+        rule = self._properties.get(self.canonical_property(prop))
+        if not rule or not rule.label:
+            return {}
+        metadata = {"label": rule.label, "aliases": [rule.label, *rule.aliases]}
+        if rule.options:
+            metadata["options"] = [{"value": deepcopy(value), "label": label} for value, label in rule.options]
+        return metadata
 
     def intrinsic_schema(self, prop: str) -> dict[str, Any] | None:
         rule = self._properties.get(prop)
@@ -123,11 +141,11 @@ class ComponentRules:
             reject("MISSING_COMPOUND_HANDLER", "复合属性必须声明结构化 schema 和处理器。")
         if rule and rule.handler_required:
             if not definition.get("handlerId") or not schema:
-                reject("MISSING_COMPOUND_HANDLER", "此属性依赖专用宿主校验与处理器。")
+                reject("MISSING_COMPOUND_HANDLER", f"{rule.label or '此属性'}依赖专用宿主校验与处理器。")
             if prop == "relatedField" and not definition.get("remoteMetadataAvailable"):
                 reject("MISSING_REMOTE_METADATA", "缺少关联字段远程元数据。")
             if prop == "isUnique" and value and not definition.get("serviceAvailable"):
-                reject("MISSING_UNIQUENESS_SERVICE", "未接入真实唯一性检查服务。")
+                reject("MISSING_UNIQUENESS_SERVICE", "不允许重复值：未接入真实唯一性检查服务。")
 
     def validate_compound(self, node: dict[str, Any], prop: str, value: Any, definition: Mapping[str, Any], original: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
         validate = getattr(self._definition, "validate_compound", None)
