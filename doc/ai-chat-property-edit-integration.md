@@ -24,7 +24,18 @@ Agent 支持默认追加字段 IR 与删除已有节点同批，由编译器按�
 
 Agent 的标准中文名、识别别名与能力限制见[属性规范](../specialized-agent-package/specs/properties.md#设计器标准中文名)。面向用户的说明、确认卡和选项文字须使用真实设计器面板原名；简称可以用于识别，但不能用“尺寸／标题位置／标题对齐”代替“组件尺寸／字段标题位置／文字对齐方式”。复合“显示计数器”须解释输入长度联动，不能与独立布尔写入混淆。
 
-本次 Agent 在模型可见的已有宿主目录中补标准 label/aliases/options，并归一化本次七项中文名；未增加 proposal、display 或 payload 字段。消费端仍以 actions 语义键及真实宿主目录派生展示。当前指定宿主目录的 label 由 aliases 第一项生成，与面板有不一致，需在外部项目按其规范另行对齐；本次未修改宿主或 ai-chat，不能宣称确认卡展示已经同步完成。只读显示、唯一性和已有字段改名继续按真实能力限制拒绝，中文名不能作为授权。
+2026-11-27 Agent 在模型可见的已有宿主目录中补标准 label/aliases/options，并归一化本次七项中文名；未增加 proposal、display 或 payload 字段。消费端仍以 actions 语义键及真实宿主目录派生展示。当时仅调整 Agent，不能据此宣称确认卡展示已同步；其他目录展示名仍需按面板逐项核验。只读显示的后续接入见下节；唯一性和已有字段改名继续按真实能力限制拒绝，中文名不能作为授权。
+
+## 2026-11-30 Input 只读显示接入
+
+用户指定的本地设计器与 ai-chat 接入已有顶层 PC Flow 单行文本的 `readOnlyDisplay`。标准名称为“只读显示”，`false` 表示“显示输入框”，`true` 表示“显示文本”，未存储时有效默认值为 false。该配置仅改变只读态的呈现；编辑权限、access、required 和独立查看态保持原有语义。
+
+- 设计器在 Input 语义目录新增 `valueSchema:{type:"boolean"}`、`handlerId:"scalar.v1"`、`operations:["set","reset"]`、`default:false`，沿用 `component-properties.v1`。context 自动导出节点授权和实际存储／有效快照；reset 写 false，clear/unset/copy 不开放。既有 InputField 已消费此属性，无需修改 Renderer。
+- Agent 复用已有公共布尔规则、标准中文名和选项元数据。set 值必须是布尔，reset 不携带 value；未存储 before 为 `{exists:false}`，显式 false 为 `{exists:true,value:false}`。仍需真实目录、节点策略和 PC Flow 门禁，不因本地登记授权其他组件或新增字段七槽位。
+- ai-chat 复用 `shared.form-change-confirm` 的三列只读表格，每个实际属性动作一行。仅 Input.readOnlyDisplay 的布尔值显示“显示输入框／显示文本”；未存储显示“未设置”，非法类型及 clear/reset/unset 保留既有通用展示。提交仍保留布尔值及唯一 actions 草稿，不增加编辑器或协议字段。
+- 宿主对最终提案继续复验 revision、before、目录、节点授权和类型，原子应用、幂等和撤销沿用现有事务；应用与保存分离。属性查询仍需独立 readable/query 授权，此次没有接入新查询卡或扩大其他组件、移动端和 Grid 范围。
+
+当前 Agent 编译器无需新增执行逻辑，只读显示回归见 `tests/test_readonly_display.py`。相关 Python 回归 66/66、ai-chat 聚焦 11/11 与主入口／表单入口构建通过；宿主引擎／提案／context 105/105、只读渲染 12/12 通过。真实 `createDesignerProposalContext` 经 Python `form_changes` 编译，保留真实 revision、布尔值与 before，并保存为设计器自包含 fixture；基于该 fixture 重跑本地新 ai-chat 构建的双向 set/reset→确认表格→桥→成功回执→Store→单步撤销，3/3 通过。宿主相关组合 120 通过、2 个既有跳过，renderer／designer 类型检查和构建通过。ai-chat 全表单回归 116/117，唯一失败为既有统计标签空格断言；全量格式检查仍有两份未修改 JSON 问题。完整验收记录在本次 OpenSpec 第13节。未安装新聊天消费包、未发布或部署，真实 SDK 集成使用 `AI_CHAT_LOCAL=true` 本地构建。
 
 ## 1. 目标和范围
 

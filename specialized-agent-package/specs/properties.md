@@ -33,7 +33,7 @@
 | 组件尺寸 | `size` | 面板“默认／大／小”对应 `medium/large/small`；简称“尺寸”只作别名 |
 | 字段标题位置 | `titlePosition` → `labelPosition` | 面板“上下／左右”对应 `top/left`；简称“标题位置”只作别名；unset/reset 恢复继承 |
 | 文字对齐方式 | `titleAlign` → `textAlign` | 面板“左对齐／右对齐”对应 `left/right`；简称“标题对齐”只作别名；当前控制字段标题，不是输入内容 |
-| 只读显示 | `readOnlyDisplay` | 面板“显示输入框／显示文本”对应 `false/true`；只改变只读展示形式，不设置只读权限。当前指定宿主目录未开放 |
+| 只读显示 | `readOnlyDisplay` | 面板“显示输入框／显示文本”对应 `false/true`，缺省 false；只改变只读展示形式，不设置只读权限。2026-11-30 指定本地宿主仅 Input PC Flow 开放 scalar.v1 的 set/reset，reset 恢复 false；仍需本轮目录及节点授权 |
 | 不允许重复值 | `isUnique`，仅 Input | 本地已有规则；当前指定宿主目录未开放。操作仍需有界 schema、handler，开启另需真实查重服务，不能承诺仅改配置就生效 |
 | 数据库字段名称 | `name` | 新增可按命名规则生成；不是普通可写属性，已有字段改名明确拒绝；不能用中文别名绕过身份保护 |
 
@@ -41,7 +41,7 @@
 
 `model_host_context()` 仅为本轮经过范围过滤且已存在的宿主属性条目补标准 label、合并 aliases、提供选项中文名；选项同时按宿主 valueSchema/schema 收窄。名称不合成目录、operations、handler、schema、服务或节点授权，不改变权威宿主快照。模型使用真实目录键生成 IR，编译器也接受本次标准中文名及已有别名，最终 payload.property 始终是既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
-名称元数据只是模型输入，不新增最终 proposal/display/payload 字段或第二份执行清单。确认卡仍从唯一 actions 与真实目录投影；消费端及宿主目录的展示名也须对齐面板。本次只调整 Agent，未修改外部项目，不能据此宣称确认卡中文名已全链路修复。其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。
+名称元数据只是模型输入，不新增最终 proposal/display/payload 字段或第二份执行清单。确认卡仍从唯一 actions 与真实目录投影；消费端及宿主目录的展示名也须对齐面板。2026-11-30 单行文本只读显示的本地三端接入见[接入说明](../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)，其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。
 
 ## 宿主目录与策略
 

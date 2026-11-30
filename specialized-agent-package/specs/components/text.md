@@ -2,7 +2,7 @@
 
 两者组合[公共属性规则](../properties.md)，共享占位、字符串默认值、长度、快捷复制、链接解析及受限关联语义。公共定义放在 `components/common.py`，文本族处理放在 `definitions/_shared/text.py`，单行专有规则放在 `definitions/Input.py`；本地登记不授予宿主写入能力。
 
-“显示计数器”“只读显示”“不允许重复值”等名称、选项与边界见[设计器标准中文名](../properties.md#设计器标准中文名)。名称识别不授予当前目录未开放的 readOnlyDisplay、isUnique 或独立 showLimitHint/textMaxLength 操作；计数器中文名通过既有 textLengthLimit 复合语义编译，不把开关与输入长度联动拆开。
+“显示计数器”“只读显示”“不允许重复值”等名称、选项与边界见[设计器标准中文名](../properties.md#设计器标准中文名)。Input 的 readOnlyDisplay 已按下文接入本地 PC Flow 宿主；目录缺失时仍拒绝，isUnique 和独立 showLimitHint/textMaxLength 也不会因名称识别而获得操作授权；计数器中文名通过既有 textLengthLimit 复合语义编译，不把开关与输入长度联动拆开。
 
 ## Input 全量属性映射
 
@@ -17,7 +17,7 @@
 | required、requiredMessage | required：布尔；requiredMessage：字符串 | 权威权限为 access.required，默认 false；提示依赖 required；宿主语义目录提示最多 200 字符，面板未单独设限 |
 | edit、display、disableManualEdit | 布尔，映射 access.editable/visible/forbidManualInput | 默认 true/true/false；权限 helper 原子联动并同步兼容 required；不是 disabled/readOnly 的别名 |
 | hideTitle | titleHidden：布尔 | 默认 false；Flow 标题隐藏，不表示字段不可见 |
-| readOnlyDisplay | 同名布尔 | 默认 false；PC false 显示只读输入框，true 显示文本；查看态仍为纯文本 |
+| readOnlyDisplay | 同名布尔 | 默认 false；PC false 显示只读输入框，true 显示文本；查看态仍为纯文本。指定本地宿主仅 Input PC Flow 授权 scalar.v1 的 set/reset；reset 写 false，不开放 clear/unset/copy，不改变 access 或其他编辑权限 |
 | textAlign、labelPosition | titleAlign：left/right；titlePosition：top/left | 未存储时继承表单，最终回退 left；unset/reset 删除局部覆盖，clear 不猜值；Grid 隐藏这两项及 hideTitle |
 | size | small/medium/large | 默认 medium；移动端不采用 PC 控件尺寸 |
 | placeholder | 字符串 | 模板空串；clear/reset 为空串；实际宿主语义目录另限制最多 4096 字符 |
@@ -51,13 +51,15 @@
 
 ## 本地规则与真实宿主目录
 
-当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。它未开放 enableCustomTitle/customTitle、readOnlyDisplay、relatedField、isUnique/uniqueMessage，也未单独开放 showLimitHint/textMaxLength、format/formatMessage。这些本地登记仅用于对应语义的理解与校验；缺少本轮目录时必须返回 unsupported，不合成授权、不输出部分成功。
+当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。2026-11-30 补入仅 Input PC Flow 的 readOnlyDisplay（布尔、default=false、scalar.v1、set/reset），context 从真实目录自动导出节点 allowedProperties 和 resolvedProperties。它仍未开放 enableCustomTitle/customTitle、relatedField、isUnique/uniqueMessage，也未单独开放 showLimitHint/textMaxLength、format/formatMessage。缺少本轮目录或节点授权时必须返回 unsupported，不合成授权、不输出部分成功。
+
+ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnlyDisplay 的布尔值显示“显示输入框／显示文本”，未存储仍显示“未设置”，reset 等操作沿用操作文字；执行值保持布尔，不增加编辑器或展示专用 payload。此次不扩展其他组件的宿主能力、查询卡或新增字段七槽位。Agent 的属性查询仍需额外 readable/query 授权，不能因宿主存在有效快照就推定可输出查询卡。本地集成与发布状态见[三端接入说明](../../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。
 
 `form.field.define` 仍只接收 client_ref、component_name、label、name、required、placeholder、options；本次没有扩展 IR。高级属性不能塞进未知槽位；新节点只能由实际获授权的新增 props 表达，不通过属性 change 引用本批新节点。原始动作的既有校验深度与语义属性编译不同，最终草稿仍由宿主真实处理器复验；本地测试不是三端部署证明。
 
 ## 源码与回归入口
 
-下列路径均相对用户指定设计器仓库；核验的是当前源码，未修改或执行外部项目测试：
+下列路径均相对用户指定设计器仓库；2026-11-30 只读显示接入修改 AI 目录并验证既有渲染、上下文和应用链，其他项仍按已核验源码记录：
 
 - `packages/form-designer/src/configs/component-metas/basic/input.meta.ts`：身份、默认模板、单行属性与 Flow/Grid 注册。
 - `packages/form-designer/src/modules/property-panel/sharedProperties.ts`、`gridLayoutPropertyRules.ts`、`PropertyPanel.tsx`：公共属性、枚举、条件、access 绑定及端／布局显隐。
@@ -66,7 +68,7 @@
 - `packages/mobile-renderer/src/components/input/MobileInputField.tsx`、`fields.tsx`、`MobileGridRenderer.tsx`：移动控件适配、公共查看分支与独立 Grid 入口。
 - `packages/form-designer/src/modules/left-panel/ai/property-engine-catalog.ts`、`property-engine.ts`：真实 AI 属性目录、结构、操作、复合处理器与未开放项。
 
-本仓库 `tests/test_properties.py` 覆盖全量登记、类型、默认值／长度、格式清理／复制／查询／无变化、handler/schema、依赖缺选、pattern 和唯一性服务；`test_host_property_compatibility.py` 覆盖复合长度等宿主兼容；`test_modes.py` 覆盖四种端／布局及直接编译门禁。测试 fixture 是最小授权样例，不表示宿主已部署测试中声明的能力。
+本仓库 `tests/test_properties.py` 覆盖全量登记、类型、默认值／长度、格式清理／复制／查询／无变化、handler/schema、依赖缺选、pattern 和唯一性服务；`test_host_property_compatibility.py` 覆盖复合长度等宿主兼容；`test_readonly_display.py` 覆盖只读显示的双向布尔、reset、缺失与显式 false、只读查询授权、模型选项及不改变权限；`test_modes.py` 覆盖四种端／布局及直接编译门禁。测试 fixture 是最小授权样例，不表示宿主已部署测试中声明的能力。
 
 ## Input.TextArea 差异
 
