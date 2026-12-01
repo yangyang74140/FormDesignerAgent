@@ -8,13 +8,13 @@ from ...validation import reject, validate_schema
 
 _LENGTH_SCHEMA = {"type": "number", "minimum": 1}
 PROPERTIES = {
-    "placeholder": string(reset="", has_reset=True, label="占位符"),
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", description='模式和值成组：{mode:"undefined"} 或 {mode:"custom",value:"字符串"}；不接受数字、布尔或 formula 公式模式；clear/reset 成对清理模式和静态值'),
-    "textLengthLimit": number(1, reset={"enabled": False, "maxLength": 200}, has_reset=True, unvalidated_operations=("clear", "reset"), label="显示计数器", aliases=("长度限制", "最多字数"), description="计数器和输入长度上限的复合语义；正数 set 开启，宿主可收窄为正整数；clear 关闭并保留阈值，reset 关闭并恢复 200；启用时默认文本不能超长"),
-    "showLimitHint": boolean(description="显示计数器的面板开关存储键；宿主可仅授权 textLengthLimit 复合语义，不可据此拆开写入"),
-    "textMaxLength": number(1, default=200, has_default=True, prerequisite="showLimitHint", description="计数器与输入长度上限，面板无独立标签；可写范围由宿主决定，不等于独立写入授权"),
-    "enableQuickCopy": boolean(label="快捷复制", description="只读或查看路径中的复制功能，不改变输入值；具体入口以宿主实现为准"),
-    "enableLinkParser": boolean(label="解析超链接", description="控制相应只读或查看路径的链接解析，不改变编辑输入值"),
+    "placeholder": string(default="", has_default=True, reset="", has_reset=True, label="占位符", description="默认空字符串；未填写时的输入提示，clear/reset 清空；不作为字段值"),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", description='模式和值成组：无={mode:"undefined"}，自定义={mode:"custom",value:"字符串"}，允许空串和多行内容；面板公式编辑器=formula 依赖公式接口，当前暂不支持通过 Agent 配置；不接受数字、布尔或公式对象；clear/reset 成对清理模式和静态值'),
+    "textLengthLimit": number(1, reset={"enabled": False, "maxLength": 200}, has_reset=True, unvalidated_operations=("clear", "reset"), label="显示计数器", aliases=("长度限制", "最多字数"), description="showLimitHint/textMaxLength 的复合语义，默认 false/200；正数 set 开启，真实 AI 目录要求正整数；clear 关闭并保留阈值，reset 关闭并恢复 200；关闭时不施加该输入长度限制；按 UTF-16 计数，最终静态默认文本不能超长；不创建独立运行时长度校验规则"),
+    "showLimitHint": boolean(default=False, has_default=True, label="显示计数器开关（存储项）", aliases=("计数器开关",), description="面板标准名为显示计数器，但用户请求该标准名固定走 textLengthLimit 复合语义；此处仅解释底层布尔存储，默认 false，clear/reset 关闭并保留阈值；当前真实目录未开放独立写入"),
+    "textMaxLength": number(1, default=200, has_default=True, prerequisite="showLimitHint", label="长度上限（显示计数器）", aliases=("计数器长度上限",), description="面板在显示计数器下无独立标签；有限数值至少 1，面板无整数声明，默认 200；仅开关开启时用于计数和输入限制，reset 恢复 200；真实 AI 目录只通过正整数 textLengthLimit 成组写入，不单独授权此叶子"),
+    "enableQuickCopy": boolean(default=False, has_default=True, label="快捷复制", description="默认 false；clear/reset 关闭；PC 只读控件可复制原始文本，PC 纯查看无按钮；移动查看开启时字段壳保留 Renderer 提供复制，只读按钮还受 mode 限制；不改变输入值或编辑权限"),
+    "enableLinkParser": boolean(default=False, has_default=True, label="解析超链接", description="默认 false；clear/reset 关闭；PC 和移动的只读/查看路径解析 http(s) 链接，编辑态保持普通文本，不改变输入值"),
 }
 
 
@@ -79,7 +79,16 @@ def matches(prop: str, actual: Mapping[str, Any], after: Mapping[str, Any]) -> b
 
 def validate_candidate(node: Mapping[str, Any], prop: str) -> None:
     props = node.get("props", {})
-    if prop in {"textLengthLimit", "defaultValue"} and props.get("defaultValueConfig") == "custom" and props.get("showLimitHint") is True:
-        default, maximum = props.get("defaultValue"), props.get("textMaxLength", 200)
-        if isinstance(default, str) and type(maximum) in (int, float) and len(default) > maximum:
+    if prop not in {"textLengthLimit", "showLimitHint", "textMaxLength", "defaultValue"} or props.get("showLimitHint") is not True:
+        return
+    maximum = props.get("textMaxLength", 200)
+    validate_schema(maximum, _LENGTH_SCHEMA)
+    default = default_snapshot(props).get("value", {})
+    if default.get("mode") == "custom" and isinstance(default.get("value"), str):
+        length = len(default["value"].encode("utf-16-le", errors="surrogatepass")) // 2
+        if length > maximum:
             reject("INVALID_DEFAULT_RANGE", "默认文本超过输入长度限制。")
+
+
+def dependencies(prop: str) -> tuple[str, ...]:
+    return ("textLengthLimit", "showLimitHint", "textMaxLength") if prop == "defaultValue" else ()

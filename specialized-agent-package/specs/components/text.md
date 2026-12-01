@@ -32,7 +32,7 @@
 ### 默认值、长度与复合格式
 
 - 默认值是模式与内容的一个原子操作，不单独开放 defaultValueConfig。设计器面板还提供 formula 模式；本地 Agent 未开放公式默认值，不能透传对象、字符串化公式或改用其他动作绕过限制。
-- `textLengthLimit` 设置正数开启计数器及输入长度限制；本地关闭语义为 `{enabled:false,maxLength?:正数}`，clear 关闭并保留历史阈值，reset 关闭并恢复 200。快照带 maxLength，缺省 200。宿主本轮 schema 可进一步收窄输入；当前真实目录只接受正整数 set，不接受关闭对象，关闭应使用 clear/reset。最终静态默认文本不得超过启用的长度限制。
+- `textLengthLimit` 设置正数开启计数器及输入长度限制；本地关闭语义为 `{enabled:false,maxLength?:正数}`，clear 关闭并保留历史阈值，reset 关闭并恢复 200。快照带 maxLength，缺省 200。宿主本轮 schema 可进一步收窄输入；当前真实目录只接受正整数 set，不接受关闭对象，关闭应使用 clear/reset。最终静态默认文本按 JavaScript UTF-16 长度不得超过启用的长度限制，独立 showLimitHint/textMaxLength 叶子在明确授权时也执行相同候选校验。
 - 格式枚举：`none/chinese/number/letter/letter_num/phone/tel/postcode/idcard/email`。数字格式允许负数和小数；内置手机、电话、邮编、身份证、邮箱规则来自共享运行时，不冒充完整业务身份认证；空值跳过格式校验，必填另行判断。
 - `formatValidation` 是已有 AI 目录的复合语义，不是普通面板键。set/copy 使用 `{format,message?}`，message 最多 200 字符，未知键拒绝；缺少 message 时删除旧 formatMessage，不能自动复制旧提示。`format=none` 可保留显式 message 作为不生效的存储配置，与宿主 schema 一致。clear/reset 写 none 并删除提示；unset 拒绝。所有写入需要有界 schema 和专用 handler，不创建任意 rules 数组。
 - 共享运行时优先使用 `validation.pattern`，缺省再取 `props.pattern`，已有自定义正则会遮蔽内置 format。当前宿主格式处理器对 pattern 冲突整体拒绝，clear/reset 也不绕过；本地复合格式路径同样拒绝非空 pattern。单独 format/formatMessage 的本地候选校验也阻止启用被遮蔽的内置格式。
@@ -47,7 +47,7 @@
 | 移动 Flow | 相同 Input 身份，clearable 适配清除；长度与计数共同开关；面板隐藏 size/readOnlyDisplay，公共字段壳处理权限、标题和查看分发 | Flow 字段生成仍可按 create 独立授权；属性修改、查询、复制、撤销均拒绝移动端 |
 | 移动 Grid | 独立 MobileGridRenderer 通过公共 MobileField 分发 Input，不能因 Flow 投影拒绝 Grid 就说移动 Grid 不存在；面板仍隐藏 PC 专属属性和 Grid 标题布局项 | 所有 Grid 操作拒绝；不扩张语义属性处理器范围 |
 
-移动 `MobileInputField` 当前将复制限制在 view/readonly，但公共字段壳的查看分支直接输出文本，不一定挂载它；不能仅凭组件内部按钮声明公共查看入口具备复制。`size` 在移动端被忽略，`readOnlyDisplay` 没有对应 PC 双展示策略。稳定映射文档中关于复制出现模式、移动 Grid 和公式的历史说明须以当前实际入口复核，不能直接当作 Agent 能力。公式及关联运行链即使在设计器其他入口实现，也不改变本地 Agent 和 AI 宿主的拒绝边界。
+移动文本组件将复制限制在 view/readonly；当前公共字段壳 `fieldAccess.ts` 的 keepsQuickCopyRenderer 在 mode=view 且 enableQuickCopy=true 时保留 Input／TextArea Renderer，因此该查看入口可显示复制。mode=edit 的字段只读不自动满足复制按钮的 mode 条件，不能把所有只读来源视为同一入口。`size` 在移动端被忽略，`readOnlyDisplay` 没有对应 PC 双展示策略。稳定映射文档中关于复制出现模式、移动 Grid 和公式的历史说明须以当前实际入口复核，不能直接当作 Agent 能力。公式及关联运行链即使在设计器其他入口实现，也不改变本地 Agent 和 AI 宿主的拒绝边界。
 
 ## 本地规则与真实宿主目录
 
@@ -72,4 +72,45 @@ ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnly
 
 ## Input.TextArea 差异
 
-多行文本专有 rows 为 3–10 的有限数值，默认 3；disableAutoHeight、showEmptyLines 为布尔。不继承单行 allowClear、唯一性或格式属性。本次不扩张多行文本能力；公共族组合不得泄漏单行专有规则。两者 placeholder 默认均为空字符串，权限与继承规则共用公共定义。
+2026-11-30 按指定设计器 `input-textarea.meta.ts`、公共面板、setter、PC／移动 Renderer、共享 runtime 和真实 AI 目录重新对账。面板过滤前共有 **27 个不同属性键**：16 个公共面板键、11 个组件配置键；实际是 **28 条 setter 行**，`defaultValue` 的 custom/formula 两个条件入口产生 1 条重复键行。另追踪 **49 个运行时／隐藏独立键**，连同条件 setter 共 **77 个来源条目，已处理 77、未处理 0**，分组排除和按约定暂缓均保留具体证据，不表示配置完成。扣除受保护的 `name`、把默认值模式与值合并，再加计数复合投影后，Agent 共 **26 条语义规则**；这两个计数口径不可互换。额外的运行时兼容键、身份、派生布局及内部状态分组排除，不混作面板键或可写语义。
+
+### 多行文本字段配置
+
+| 面板标准名／来源键 | Agent 语义、默认与操作 | 条件、效果及真实宿主差异 |
+| --- | --- | --- |
+| 占位符／placeholder | 同名字符串，默认空串；set/clear/reset | 不作为默认值；真实目录最多 4096 字符 |
+| 默认值／defaultValueConfig + defaultValue | `defaultValue` 成组配置；无=`{mode:"undefined"}`，自定义=`{mode:"custom",value:"字符串"}`；clear/reset 写 undefined 模式并删除静态值 | 允许空串与多行文本；面板模板模式为 undefined、静态值空串。面板“公式编辑器”=formula，配置依赖公式目录／详情接口，按当前约定暂缓；现有公式对象不能透传或字符串化 |
+| 行数／rows | 整数 3–10，默认 3；set/reset；无清空语义 | 面板 NumberSetter 仅 min=3/max=10，未设 precision，实际 AI catalog 明确 integer；Agent 采用真实操作目录的整数限制。PC 自动撑高 maxRows=9999，移动为 max(rows,8)；禁止高度自撑时两端 minRows=maxRows=rows |
+| 禁止高度自撑／disableAutoHeight | 布尔，默认 false；本地 clear/reset 为 false；识别别名“禁止自撑高” | true 固定为 rows 行、超出滚动；false 随内容撑高；实际目录仅 set/reset，不改变编辑权限或内容 |
+| 显示空行／showEmptyLines | 布尔，默认 false；本地 clear/reset 为 false | false 把连续 `\\n` 折叠为单换行，true 保留；PC 和移动的编辑、只读、查看均消费。渲染归一化本身不直接写存储；后续输入事件仍由宿主提交控件值。实际目录仅 set/reset |
+| 显示计数器／showLimitHint + textMaxLength | `textLengthLimit` 为唯一面板名对应的复合语义；默认 false／200；set 正整数开启，clear 关闭且保留阈值，reset 关闭并恢复 200 | 关闭后不施加该输入限制。计数采用 JavaScript UTF-16 长度；显示空行关闭时 PC 计原始文本、移动计折叠后文本，不能保证计数相同。不新增 `validation.maxLength` 规则 |
+| 显示计数器下空白标签／textMaxLength | 本地叶子名称“长度上限（显示计数器）”，别名“计数器长度上限”；有限数值至少 1、默认 200，reset 恢复 200，clear 无语义 | 叶子依赖最终 showLimitHint=true；面板没有整数限制；真实目录只授权正整数 textLengthLimit，不授权叶子。内部 showLimitHint 以“显示计数器开关（存储项）”消歧，标准名“显示计数器”始终走复合语义 |
+| 快捷复制／enableQuickCopy | 布尔，默认 false；本地 clear/reset 关闭 | PC 只读复制原始文本，PC InputTextAreaFieldView 无复制按钮。移动 `fieldAccess.ts` 在查看且开启复制时保留 Renderer，可展示复制；mode=edit 的字段只读状态不因此自动获得复制。实际目录仅 set/reset |
+| 解析超链接／enableLinkParser | 布尔，默认 false；本地 clear/reset 关闭 | PC 和移动只读／查看解析 http(s)；编辑保持普通文本，不改值；实际目录仅 set/reset |
+| 选择关联表单字段／relatedField | 复用原有条件规则说明；本次不新增配置实现 | setter 按 `type=Input.TextArea` 取远程来源字段，原子同步节点 relatedField 与表单 relatedFields；用户已要求暂缓。真实 AI 目录未注册，不合成 ID 或授权 |
+
+公共的 16 个来源键为 label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage；名称、默认、access 联动、描述继承、必填提示和标题规则复用[公共属性](../properties.md)。多行文本没有行数／高度／空行的保存锁，宿主通用锁仍生效；字段身份始终保护。实际 TextArea AI 目录缺 enableCustomTitle/customTitle/readOnlyDisplay，Agent 本地登记只支持说明与有实际授权时的校验，不证明这些项已接入。当前目录也没有 query/copy 操作；最小授权 fixture 的查询／复制回归不代表真实宿主开放。
+
+### 最终候选、模式和新增边界
+
+文本族对 `defaultValue`、`textLengthLimit` 及其两个叶子均检查最终候选：启用时阈值须为至少 1 的有限数值，静态默认文本按 UTF-16 计数不得超长；旧快照缺模式但有静态值时沿既有默认值解析复核。默认值与长度同批修改按最终状态判断，多行文本默认值动作依赖同批长度调整，缺选依赖阻止。不同叶子与复合动作不能互相覆盖显式意图。关闭计数后允许长默认文本，不添加另一套运行时校验。
+
+| 模式 | 面板与运行时事实 | Agent 操作 |
+| --- | --- | --- |
+| PC Flow | 全量公共／专有面板；PC 编辑、只读使用 TextArea，查看使用独立 InputTextAreaFieldView | 已有语义仅逐项按目录与策略授权；行数、高度、空行真实目录可 set/reset |
+| PC Grid | meta supportedCanvasModes 含 grid，公共标题布局 hideTitle/textAlign/labelPosition 被隐藏；控件消费 Grid 派生样式 | Grid 新增、原始动作、语义修改／查询／复制／撤销拒绝 |
+| 移动 Flow | mobile meta 与组件注册、Flow projection 均保留 Input.TextArea；size/readOnlyDisplay 面板隐藏；移动 TextArea 适配高度、计数、链接、复制，公共壳处理权限与查看 | 字段生成按 create 独立授权；语义修改／查询／复制／撤销拒绝移动端 |
+| 移动 Grid | 独立 MobileGridRenderer 通过 MobileField 分发，不能用 Flow projection 拒绝 Grid 推断不存在；同样隐藏 PC 专属项和 Grid 标题布局项 | 全部 Grid 操作拒绝，不扩张当前处理器范围 |
+
+`form.field.define` 仍只有七槽位，实际 TextArea create 仅 label/name/required/placeholder；rows、高度、空行、计数、默认值、复制、链接等高级新建配置均不可表达。原始动作同样检查真实 create/writableProps；本次不借原始动作授权或属性 change 引用本批新节点绕行。旧通用动作的校验深度与语义路径不同，不宣称两者已经全面等价。
+
+### 来源中排除和暂缓的额外配置
+
+- 单行专有 allowClear/isUnique/uniqueMessage/format/formatMessage 不进入多行规则。公共面板明确把唯一性、内置格式限制为 Input；移动 TextArea 虽兼容读取 allowClear，PC meta／Renderer 没有该多行配置，不据单个消费者新增跨端写权限。
+- 共享 runtime 可读取既有 `validation` 或历史顶层 minLength/maxLength/pattern 及相应 Message；面板相关入口全部注释、AI 目录未注册，当前作为兼容数据保留，非可写多行属性。PC 计数开启且 textMaxLength 无有效值时还回退 maxLength；移动不使用该回退。不能把这些兼容键提升为新规则或任意点路径写入。
+- `functionFormula`、`monitoredFields/monitoredType` 在 PC 默认值运行链中被通用读取；TextArea meta 没有相应面板入口，已核验的默认值公式入口使用 PublicFormulaSelector。新增函数公式／监控配置按当前接口暂缓决定处理，不把运行时通用消费冒充 TextArea 面板属性或已接入能力。
+- id/name/identifiers、disabledName、access 权威态与 required 兼容、Schema title 回退、运行时 value/onChange/disabled/readOnly/readonly、mode/error/validationName、labelWidth、align、Grid cell/style/presentation、内部 `__printTemplatePreview` 和表单派生标题／样式标记分别是身份、锁、权限派生、运行时参数或布局状态，按其现有入口管理，不作为普通可写组件属性。仍可通过公共说明解释身份与权限边界。
+
+证据入口：`input-textarea.meta.ts`、`sharedProperties.ts`、`number-setter.tsx`、`default-value-helpers.ts`、`custom-text-default-setter.tsx`、`public-formula-selector.tsx`、`custom-related-fields-setter.tsx`、`InputTextAreaField.tsx`、`InputTextAreaFieldView.tsx`、`readonly-view-utils.tsx`、`mobile-renderer/src/components/input-textarea/{meta.ts,MobileInputTextAreaField.tsx}`、`fields.tsx`、`fieldAccess.ts`、`projection.ts`、`MobileGridRenderer.tsx`、`form-runtime/src/validation.ts`、`form-renderer/src/default-values.ts` 和 AI `designer-capabilities.ts`／`property-engine-catalog.ts`／`property-engine.ts`。移动稳定映射文档关于 Grid 不支持、公式无执行链和查看复制的历史结论与当前运行入口存在差异，本次以当前源码记录，不修改外部项目。
+
+独立来源侧断言及公开编译、知识说明、模型目录、四模式、叶子与复合最终候选、UTF-16、默认值清理、权限和新增 IR 回归见 `tests/test_textarea_conversion.py`。其真实目录 fixture 手工转录 20 条 TextArea 目录语义；额外叶子／query/copy 的 fixture 明确是本地测试授权，不表示外部已接入或已部署。

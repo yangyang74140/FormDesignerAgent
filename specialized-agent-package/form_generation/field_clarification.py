@@ -13,11 +13,12 @@ MAX_QUESTIONS = 120
 FIELD_KEYS = {"client_ref", "name", "label", "component_name", "required", "placeholder", "options"}
 COMPONENT_LABELS = {
     "Input": "单行输入框", "Input.TextArea": "多行输入框", "DatePicker": "日期",
-    "TimePicker": "时间", "NumberPicker": "数字", "SelectSingle": "下拉单选",
-    "SelectMulti": "下拉多选", "CheckboxGroup": "复选框组", "Switch": "开关",
+    "TimePicker": "时间", "NumberPicker": "数字", "Radio.Group": "单选框", "SelectSingle": "下拉单选",
+    "SelectMulti": "下拉复选", "CheckboxGroup": "复选框", "Switch": "开关",
 }
 ALIASES = {**{v: k for k, v in COMPONENT_LABELS.items()}, **{k: k for k in FLOW_COMPONENTS},
-           "输入框": "Input", "文本框": "Input", "单选": "SelectSingle", "多选": "SelectMulti"}
+           "输入框": "Input", "文本框": "Input",
+           "下拉多选": "SelectMulti", "复选框组": "CheckboxGroup"}
 VAGUE = {"随便", "随便一个框", "普通的", "就普通的", "都行", "不知道", "字段", "一个字段", "生成一个字段", "新增一个字段"}
 LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我后面在设计器改", "后面我自己改"}
 PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
@@ -119,6 +120,8 @@ def _parse(slot, text, components):
     if text in VAGUE or not text:
         raise ValueError("还不能确定具体值，请填写明确内容或选择候选。")
     if slot == "component_name":
+        if text in {"单选", "多选"}:
+            raise ValueError("请明确选择单选框／下拉单选，或复选框／下拉复选。")
         if text in {"上传", "上传组件", "文件上传", "日期时间", "日期时间选择器", "Upload", "DateTimePicker"}:
             raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "当前新增字段契约暂不支持该组件：" + text)
         component = ALIASES.get(text)

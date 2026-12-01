@@ -63,6 +63,10 @@ class PropertyLabelTests(unittest.TestCase):
             for label in ("组件尺寸", "尺寸", "size"):
                 with self.subTest(component=component, label=label):
                     result = self.compile([change(label, "large")], host(component))
+                    if "size" not in COMPONENTS.property_names(component):
+                        self.assertEqual(result["status"], "unsupported", result)
+                        assert_non_executable(self, result)
+                        continue
                     self.assertEqual(result["status"], "ready", result)
                     self.assertEqual(result["actions"][0]["payload"]["property"], "size")
         result = self.compile([change("不允许重复值", True)], host("Input.TextArea"))

@@ -9,10 +9,17 @@ from ...validation import reject, validate_schema
 
 PROPERTIES = {
     "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), description="模式和值成组：undefined、custom，日期可用 systemDate、时间可用 systemTime；custom 为匹配最终 format 的真实日期或时间字符串；不支持 formula"),
-    "allowClear": boolean(reset=True, has_reset=True),
-    "minTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), description="最早时间范围；null 关闭，启用须 enabled=true，source 为 fixed/field/dynamic；固定值匹配格式，字段引用其他真实同类字段；最早不得晚于最晚"),
-    "maxTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), description="最晚时间范围；null 关闭，固定、同类字段引用或动态分支必须互斥且完整；时间仅支持动态 current，日期 before/after 使用非负偏移及 day/week/month/quarter/year 单位"),
+    "allowClear": boolean(default=True, has_default=True, reset=True, has_reset=True, label="清除按钮", description="默认开启；控制控件清除按钮，不清空字段默认值，也不改变编辑权限"),
+    "minTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), label="最早时间", description="限制可选范围；null 关闭，启用须 enabled=true，source 为固定值 fixed、字段值 field、动态值 dynamic；固定值匹配最终格式，字段值引用当前表单其他唯一同类字段，无需远程目录；最早不得晚于最晚；仍需宿主有界 schema 和专用处理器"),
+    "maxTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), label="最晚时间", description="限制可选范围；null 关闭，固定值、当前表单同类字段值或动态值分支必须互斥且完整；时间仅支持填写时 current（today），日期 before/after 使用非负偏移及 day/week/month/quarter/year 单位；仍需宿主有界 schema 和专用处理器"),
 }
+
+
+def effective_format(node: Mapping[str, Any]) -> str:
+    value = node.get("props", {}).get("format")
+    if isinstance(value, str) and value.strip():
+        return value
+    return "YYYY-MM-DD" if node["componentName"] == "DatePicker" else "HH:mm:ss"
 
 
 def validate_date(value: Any, fmt: str) -> None:
@@ -30,6 +37,11 @@ def validate_date(value: Any, fmt: str) -> None:
 def validate_compound(node: dict[str, Any], prop: str, value: Any, original: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
     component = node["componentName"]
     props = node.get("props", {})
+    if prop in ("format", "defaultValue"):
+        for bound in ("minTimeCondition", "maxTimeCondition"):
+            condition = props.get(bound)
+            if isinstance(condition, dict) and condition.get("enabled") is True:
+                validate_compound(node, bound, condition, original, candidate)
     if prop in ("minTimeCondition", "maxTimeCondition") and value is not None:
         if not isinstance(value, dict) or value.get("enabled") is not True:
             reject("INVALID_TIME_CONDITION", "时间范围必须启用或显式置 null。")
@@ -38,11 +50,15 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
         if source == "fixed":
             if set(value) != common | {"fixedValue"}:
                 reject("INVALID_TIME_CONDITION", "固定时间范围不能残留其他 source 分支。")
-            validate_date(value["fixedValue"], props.get("format"))
+            validate_date(value["fixedValue"], effective_format(node))
         elif source == "field":
             if set(value) != common | {"fieldName"}:
                 reject("INVALID_TIME_CONDITION", "字段时间范围不能残留其他分支。")
-            matches = [n for n in candidate if n.get("props", {}).get("name") == value["fieldName"]]
+            field_name = value["fieldName"]
+            if not isinstance(field_name, str) or not field_name.strip():
+                reject("INVALID_REFERENCE", "时间范围必须指定真实字段名称。")
+            nested_ids = {child.get("id") for parent in candidate for child in parent.get("children", [])}
+            matches = [n for n in candidate if n.get("props", {}).get("name") == field_name and n["id"] not in nested_ids]
             if len(matches) != 1 or matches[0]["id"] == node["id"] or matches[0]["componentName"] != component:
                 reject("INVALID_REFERENCE", "时间范围必须引用其他真实同类字段。")
         elif source == "dynamic":
@@ -60,13 +76,18 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
                 reject("INVALID_TIME_CONDITION", "时间仅支持 current；日期偏移需要完整参数。")
         else:
             reject("INVALID_TIME_CONDITION", "时间范围 source 未注册。")
-        low, high = props.get("minTimeCondition"), props.get("maxTimeCondition")
-        if isinstance(low, dict) and isinstance(high, dict) and low.get("source") == high.get("source") == "fixed" and low.get("enabled") and high.get("enabled") and low.get("fixedValue", "") > high.get("fixedValue", ""):
-            reject("INVALID_RANGE", "最早时间不能晚于最晚时间。")
 
 
 def snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
-    return default_snapshot(node.get("props", {})) if prop == "defaultValue" else None
+    if prop != "defaultValue":
+        return None
+    props = node.get("props", {})
+    state = default_snapshot(props)
+    if "defaultValueConfig" not in props and "defaultValue" in props:
+        value = props["defaultValue"]
+        if value is None or isinstance(value, str) and not value.strip():
+            state["value"] = {"mode": "undefined"}
+    return state
 
 
 def clear(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
@@ -80,9 +101,11 @@ def clear(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
 def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
     if prop != "defaultValue":
         return False
+    if isinstance(value, dict) and value.get("mode") == "formula":
+        reject("UNSUPPORTED_DEFAULT_MODE", "默认值的公式编辑器依赖接口，当前暂不支持通过 Agent 配置。")
     validate_default(value, "string", "systemDate" if node["componentName"] == "DatePicker" else "systemTime")
     if value["mode"] == "custom":
-        validate_date(value["value"], node.get("props", {}).get("format"))
+        validate_date(value["value"], effective_format(node))
     return True
 
 
@@ -103,15 +126,20 @@ def validate_candidate(node: Mapping[str, Any], prop: str) -> None:
     props = node.get("props", {})
     if prop not in {"defaultValue", "format", "minTimeCondition", "maxTimeCondition"}:
         return
+    fixed_bounds = {}
+    for bound in ("minTimeCondition", "maxTimeCondition"):
+        condition = props.get(bound)
+        if isinstance(condition, dict) and condition.get("enabled") is True and condition.get("source") == "fixed":
+            validate_date(condition.get("fixedValue"), effective_format(node))
+            fixed_bounds[bound] = condition["fixedValue"]
+    if fixed_bounds.get("minTimeCondition", "") > fixed_bounds.get("maxTimeCondition", "\uffff"):
+        reject("INVALID_RANGE", "最早时间不能晚于最晚时间。")
     default = props.get("defaultValue")
-    if props.get("defaultValueConfig") == "custom" and isinstance(default, str):
-        validate_date(default, props.get("format"))
-        for bound in ("minTimeCondition", "maxTimeCondition"):
-            condition = props.get(bound)
-            if isinstance(condition, dict) and condition.get("enabled") is True and condition.get("source") == "fixed":
-                fixed = condition.get("fixedValue")
-                if isinstance(fixed, str) and (default < fixed if bound == "minTimeCondition" else default > fixed):
-                    reject("INVALID_DEFAULT_RANGE", "默认日期或时间超出固定范围。")
+    if snapshot(node, "defaultValue").get("value", {}).get("mode") == "custom":
+        validate_date(default, effective_format(node))
+        for bound, fixed in fixed_bounds.items():
+            if (default < fixed if bound == "minTimeCondition" else default > fixed):
+                reject("INVALID_DEFAULT_RANGE", "默认日期或时间超出固定范围。")
 
 
 def dependencies(prop: str) -> tuple[str, ...]:

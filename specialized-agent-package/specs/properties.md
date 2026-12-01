@@ -1,10 +1,10 @@
 # 属性规则与宿主授权
 
-本规范保留七类组件已定义的属性语义，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。
+本规范维护二十类已登记组件的属性语义（含日期区间、级联选择、附件，以及文本 CustomText、按钮 CustomButton、分割线 Divider、图片上传 ImageUpload、开关 Switch、描述文本 CustomParagraph、轮播图 CustomSlider、评分 Rating），并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。
 
 ## 规则的组织方式
 
-组件规则按公共定义、实际复用的族定义和具体组件定义组合。每个组件在 `form_generation/components/definitions/` 下有同名属性文件，例如 `NumberPicker.py`；`Input.TextArea` 映射为 `InputTextArea.py`。运行时注册表提供单个组件的完整属性定义；编译器无需维护一份汇总七类组件的巨型属性字典。值校验、默认值和清空、预览联动应使用同一条规则链。
+组件规则按公共定义、实际复用的族定义和具体组件定义组合。每个组件在 `form_generation/components/definitions/` 下有同名属性文件，例如 `NumberPicker.py`；`Input.TextArea` 映射为 `InputTextArea.py`。运行时注册表提供单个组件的完整属性定义；编译器无需维护一份汇总各组件的巨型属性字典。值校验、默认值和清空、预览联动应使用同一条规则链。
 
 通用编排保留在 `form_generation/properties.py`：定位节点、宿主目录与策略、提案状态、动作生成、复制来源、批次依赖及最终候选校验。组件专有规则和处理放在对应组件文件，文本、日期时间、选项实际共享的处理放在 `definitions/_shared/`。公共属性 `common.py`、结构化 schema 校验 `validation.py` 和统一注册 `registry.py` 保留在 `components/` 根层。
 
@@ -13,15 +13,15 @@
 | 语义 | 类型或存储映射 | 特殊约束 |
 | --- | --- | --- |
 | label、enableCustomTitle、customTitle | 标题、标题开关、自定义标题 | 标题不得为空；label/customTitle 最多 50 字符；customTitle 依赖开关 |
-| description、descriptionDisplay | extra、extraType | 标准名称“描述信息”，描述／说明为识别别名；最多 200 字符；展示方式 text/icon |
+| description、descriptionDisplay | extra、extraType | 标准名称“描述信息”，描述／说明为识别别名；最多 200 字符；展示方式平铺 text／问号 icon，表单显式 extraType 优先 |
 | required、edit、display、disableManualEdit | access.required/editable/visible/forbidManualInput | 通过权限联动；不是任意设置四个独立布尔值 |
-| requiredMessage | 必填提示字符串 | 依赖 required |
+| requiredMessage | 提示内容（父级：必填），字符串最多 200 字符 | 非空提示依赖最终 required；clear/reset 写空串，不要求开启必填 |
 | titleHidden、titleAlign、titlePosition | hideTitle、textAlign、labelPosition | 仅 Flow（缺省 flow）；对齐 left/right；位置 top/left；对齐与位置可删除局部覆盖恢复继承 |
 | size、readOnlyDisplay | 尺寸 small/medium/large、只读显示布尔 | 使用规范 canvas.deviceMode，当前处理器仅支持 PC Flow（缺省 pc/flow） |
 | placeholder | 字符串 | 默认值由具体组件确定 |
 | defaultValue | 组件决定的语义类型 | 文本、数字、日期时间与选项不能统一用同一种值结构 |
 
-公共语义当前只对七种属性组件成立，不表示九种生成组件均支持属性修改。实际可写范围还必须与宿主属性目录和节点策略一致。name、identifiers、id 及任意点路径、数组路径、原型键不允许作为可修改属性。
+公共语义由二十种属性组件按真实来源组合并排除不适用项；十种生成组件已登记属性路径，但新增授权与已有属性授权独立，也不表示各组件都有 placeholder 等族专用项。实际可写范围还必须与宿主属性目录和节点策略一致。name、identifiers、id 及任意点路径、数组路径、原型键不允许作为可修改属性。`COMMON_PROPERTY_NAMES` 按真实来源选择公共项；同名不同义由组件优先归一化、快照／模拟和存储说明处理，不能只改label。组件`resolve`仅按已核验规则解析主题等有效值，返回值与真实stored分开并校验来源，宿主resolvedProperties始终优先。模型上下文的已有属性目录会滤除本地未登记项，但独立create/writableProps授权不因此改变。
 
 ## 设计器标准中文名
 
@@ -51,7 +51,7 @@
 
 节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format、选项配置不开放修改。宿主额外的 lockedProperties/readOnlyProperties 继续生效。
 
-最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；关联字段需要远程元数据。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
+最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”需要远程元数据并按约定暂缓，自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 
 “禁用”没有已注册语义及写入规则时，必须说明“暂时还不支持禁用”，不能猜 disabled/readOnly 或擅自映射 edit=false、access、disableManualEdit。edit、display、disableManualEdit 只用于对应已确认的权限语义，并继续要求本轮属性目录与节点授权。无法表达的用户要求不能静默省略；含不支持项的修改批次不交付任何动作。拒绝原因同时出现在 summary 与 diagnostics.message，避免摘要仍显示请求已完成。
 
@@ -86,24 +86,26 @@
 ]}
 ```
 
-- `component_name` 可用本地组件键或已登记中文组件名；省略时列出九种基础字段及七种属性规则范围。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
+- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；省略时列出二十种已登记组件、十种基础字段及二十种属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
 - `use_selection=true` 或 `node_id` 仅从真实快照定位组件类型；无选择、目标不存在或与指定类型冲突返回 needs_clarification。明确组件类型无需节点、revision、catalogVersion、capabilities 或 resolvedProperties；空画布不触发表单创建引导。
 - 编译器复用组件注册表的类型、枚举、默认、重置、prerequisite、保存锁、专用处理器需求和描述元数据。描述放在公共／族／组件同名规则中，不另建重复属性表，不读取 Markdown。模型每轮只得到简短 component_reference 索引，按语义选择该路径，由 Python 确定性生成说明。
 - 说明沿用 `{form_proposal: proposal}`、`protocol=form-agent.v1`、`contractVersion=form_agent_proposal.v1`、`status=no_change`，文字在 summary；没有 actions、presentation、mode、actionVersion 或新输出结构。此处 no_change 表示只回答知识，最终用户回答须根据 summary 展开属性与规则，不能仅显示“无需修改”。平台最终 output 和 form.proposal.completed 不变，无新增宿主动作、确认卡或平台事件。
-- 只介绍 Agent 已登记规则，不宣称列全设计器全部面板项，不把本地登记当作宿主操作授权。复选框组和开关可介绍其基础字段生成范围，但请求其未登记属性时明确 unsupported。未知组件或属性也明确拒绝，不猜测；非法 slots 或混入修改／当前值查询整批拒绝。
+- 只介绍 Agent 已登记规则，不宣称列全设计器全部面板项，不把本地登记当作宿主操作授权。开关按真实公共子集排除必填／必填提示；辅助组件不继承不适用的全部字段属性，请求未登记属性时明确 unsupported。未知组件或属性也明确拒绝，不猜测；非法 slots 或混入修改／当前值查询整批拒绝。
 - 说明不读取属性当前值，宿主 canRead=false、readable=false 或未提供 query 操作不会拦截规则说明；当前值查询、修改、复制、撤销继续走原授权与 PC Flow 门禁。说明可在 mobile/Grid 下解释既有规则，并明确当前操作范围；不授权这些模式下的属性操作。模式值本身仍按统一输入规范校验。
 
-回归覆盖原始用户问题穿过准备→引导→最终输出路径、无宿主上下文、空表、明确禁止读取、全部七类属性与组件隔离、标准中文名单项查询、选中类型歧义、未知项、混入操作拒绝及当前值读取门禁。真实模型能否准确选择该 IR 仍需上传更新插件后用真实平台验收；本地测试不代表已部署。
+回归覆盖原始用户问题穿过准备→引导→最终输出路径、无宿主上下文、空表、明确禁止读取、全部二十类已登记属性与组件隔离、标准中文名单项查询、选中类型歧义、未知项、混入操作拒绝及当前值读取门禁。真实模型能否准确选择该 IR 仍需上传更新插件后用真实平台验收；本地测试不代表已部署。
 
 ## 设置、清空、删除、重置与复制
 
 - set：使用该组件的语义类型校验，有限数字不接受 NaN/Infinity，不将 0 当成缺失。
-- clear：清空内容或关闭配置。字符串可为空；日期范围可为 null；默认值按各组件处理。不能统一写 null、0 或 false。
+- clear：清空内容或关闭配置。字符串可为空；日期范围可为 null；默认值按各组件处理。不能统一写 null、0 或 false。复合 clear/reset 可跳过 set 值 schema 校验，但仍必须校验已登记规则要求的真实 handlerId/schema，不能借清空或重置绕过处理器授权。
 - unset：删除明确允许的局部覆盖；标题、权限及复合语义不能用任意删键代替 helper。
 - reset：恢复明确的默认值或继承；优先使用宿主声明的默认值，再采用已实现的组件规则；没有重置语义时拒绝。
 - copy：读取生成时的真实来源及有效值，校验来源权限和目标类型；语义不同需要宿主声明兼容组，不能复制身份或猜引用迁移。
 
-权限联动：开启 required 或 disableManualEdit 同时开启显示与编辑；关闭显示会关闭编辑、必填和禁止手工编辑；关闭编辑会关闭后两项。兼容 required 同步到 access.required。
+权限联动：开启 edit 同时开启显示；开启 required 或 disableManualEdit 同时开启显示与编辑；关闭显示会关闭编辑、必填和禁止手工编辑；关闭编辑会关闭后两项。兼容 required 同步到 access.required。
+
+2026-11-30 按指定设计器的 `sharedProperties.ts`、`form-schema/src/access.ts` 与 `property-engine.ts` 复核三种组件继承的公共规则：自定义标题开关、隐藏标题与只读显示默认 false，自定义标题文字、描述和必填提示默认空串（提示默认来自真实语义目录，不把 meta 的缺失当作已存储空串）。描述显示方式的标准选项为“平铺=text／问号=icon”；表单 `props.extraType` 显式为 text/icon 时覆盖字段，读取保留局部 stored 和 inherited 有效值，局部修改明确澄清，不交付无效动作。必填提示使用“提示内容（必填）”消歧，保留“提示内容／必填提示内容／必填提示”识别。标题仅含空白拒绝。来源独立对账与三组件外部差异见[核验清单](../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
 
 ## 批次、依赖与失败
 

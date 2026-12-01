@@ -17,6 +17,40 @@
 
 2026-11-27 名称一致性补充：本次七项属性的面板标准中文名、内部映射与当前宿主限制统一维护在[属性规范](../specialized-agent-package/specs/properties.md#设计器标准中文名)，不以简称“尺寸／标题位置／标题对齐”替换正式面板名。本清单“中文含义”也含解释性名称，不能都视作面板原文：例如 `textMaxLength` 在当前面板 label 是空白，`uniqueMessage` 是“不允许重复值”下的“提示内容”；解释语义须附父级位置，不能虚构新面板名。后续转换按[转换规范](../component-conversion.md#53-属性中文名与设计器一致)核验。
 
+## 2026-11-30 八类组件全部属性转换复核
+
+本次继续按同一指定设计器、HEAD和只读范围，核验文本、按钮、分割线、图片、开关、描述文本、轮播图、评分。真实“图片”身份为 `ImageUpload`，面板名“图片上传”；文本是辅助组件 `CustomText`，与单行文本 `Input` 分开。来源清单按meta公共筛选、setter与条件、隐藏运行时、PC／移动及独立Grid入口建立，不从Agent注册表反推全集。
+
+| 本次范围 | 来源条目 | 本地语义条数 | 逐项说明 |
+| --- | --- | --- | --- |
+| 文本CustomText／分割线Divider／描述文本CustomParagraph | 103，处理103、未处理0 | 合计24 | [静态内容](../specialized-agent-package/specs/components/static-content.md)：真实公共子集、受控富文本、内容对齐、分割线类型／颜色与段落主题副作用 |
+| 按钮CustomButton | 72，处理72、未处理0 | 11 | [按钮](../specialized-agent-package/specs/components/button.md)：外观、状态及静态HTTP(S)外链事件，四种打开方式、参数、尺寸、名称、启停和排序有界校验；接口配置暂缓，JS及未实现运行时分支明确拒绝 |
+| 图片上传ImageUpload／轮播图CustomSlider | 66，处理66、未处理0 | 23／8 | [图片／轮播图](../specialized-agent-package/specs/components/media.md)：静态配置、图集身份与真实图片来源分别处理，不伪造上传或目录资料 |
+| 开关Switch／评分Rating | 117，处理117、未处理0 | 18／20 | [开关／评分](../specialized-agent-package/specs/components/switch-rating.md)：开关排除必填，布尔默认；评分保留面板小数，由运行时夹紧取整，不重写业务值 |
+
+八类来源合计358条、已处理358、未处理0；登记104条组件语义（含复用公共规则及明确暂缓说明），不等于104项都可通过真实宿主操作。每项详细处置在会话 `static-content/button/media/switch-rating-conversion-audit.json`；数字包含子项／条件记录而非全局唯一属性键。当前Agent知识／属性组件共20种、基础字段仍10种；PC Flow属性门禁、唯一actions、节点策略及协议不变。公共候选过滤前项也有记录，不能为追求相同条数给辅助组件补不适用属性。
+
+宿主真实目录仍只有原七类；本次未修改外部项目或消费端，未提升版本或重新打包。知识说明不要求读取当前值；查询／复制／撤销及可执行修改分别要求真实授权。完整来源盘点、Agent本地规则与外部接入分别报告；当前接口配置暂缓项及不支持事件边界保留在[待办](../component-property-backlog.md)，不得从“已盘点”推断“全部可写”。
+
+最终执行 `python3 -B -m unittest discover -s specialized-agent-package/tests -q`，509项全部通过，包含前一批日期／日期区间／级联／附件回归、本批八类专项、公开编译与模拟Pipeline、模式／权限／原始动作隔离、源码收集和相对导入完整性。按钮专项19项、静态内容15项、媒体12项、开关／评分10项；专项是全量的子集，不重复相加。评分历史缺失默认分数不从模板0推断，描述文本按主题与兼容颜色解析有效值，宿主resolvedProperties优先。模拟模型仅证明本地编排与元数据；未运行外部设计器构建、执行按钮事件、上传文件或验收真实部署。
+
+## 2026-11-30 日期、日期区间、级联选择、附件转换复核
+
+本次事实来源为用户指定的 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，HEAD `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`。按当前磁盘核验，外部仅 `packages/form-designer/package.json` 有既有改动，本次未修改外部项目。第2–12节继续保留2026-11-18历史资料，不将其旧缺口当作本次结论。
+
+| 组件 | 本次转换与来源证据 | 当前层次 |
+| --- | --- | --- |
+| 日期 DatePicker | [完整日期核验](../specialized-agent-package/specs/components/temporal.md#datepicker-完整来源复核2026-11-30)：16个公共面板键＋9个组件唯一键，共25键／26条setter行；对应23条本地语义；41条来源记录均有处置，未处理0 | 中文名、枚举、默认、星期／范围、联动和知识说明已验证；自定义标题及只读显示真实目录待接，关联／公式／监控暂缓 |
+| 日期区间 RangePicker | [日期区间来源与逐项对账](../specialized-agent-package/specs/components/date-range.md)：60条来源记录，24面板唯一键／25条setter行，22条语义；未处理0 | 新增本地属性及知识规则；当前真实宿主未有该组件属性目录，新增字段IR未扩展 |
+| 级联选择 CascaderSelect | [级联选择来源与逐项对账](../specialized-agent-package/specs/components/cascader.md)：47条来源记录，23项合成面板，25条语义含隐藏知识；未处理0 | 按真实树结构处理，不能混同平面选项；本地属性及知识规则与真实目录授权独立 |
+| 附件 Upload | [附件来源与逐项对账](../specialized-agent-package/specs/components/attachment.md)：60条来源记录，30项面板，29条语义；未处理0 | 静态配置与上传执行分别核验；本地规则不表示文件服务、真实应用或后端限制已生效 |
+
+公共规则复用 `common.py`，具体组件的复合行为位于同名定义；date/range只复用实际一致的日期工具，级联和附件不继承无依据的平面选项／静态默认值协议。接口依赖配置的具体处置持续维护在[属性待办](../component-property-backlog.md)。字段生成仍为十种及既有七槽位，新增三类属性组件不得借原始props update绕行语义校验。属性修改、当前值读取、复制及撤销只限PC Flow，知识说明可跨模式且不读取当前值。
+
+四类共208条来源记录已处理、0未处理，对应99条组件语义（含复用公共规则与暂缓／只读知识）；全量Agent回归452项通过，包含包源码收集和相对导入完整性校验，未生成新ZIP。
+
+本次自动验证覆盖公开编译入口、标准名和模型可见目录、无读取授权的知识说明、合规／非法配置、复合快照／清空／重置、依赖与最终候选、四模式拒绝、生成范围及包源码收集。模拟生成器只证明编排和模型输入，不等于真实模型已识别自然语言。真实宿主新组件目录、实际确认卡安装产物、外部应用与部署不在本次只读转换验收范围；逐组件具体计数和处置以链接规范及会话审计JSON为准。
+
 ## 2. 组件标识与初始数据
 
 | 用户名称 | componentName | 代码显示名称 | placeholder 初始值 | 默认值初始结构 |
@@ -498,3 +532,96 @@ type RelatedFieldValue = {
 | 当前提案类型 | [form-proposal-types.ts](/Users/demo_user/Desktop/work/form-refactor/ts-ui-ai-form-frontend-refactor/packages/form-designer/src/modules/left-panel/ai/form-proposal-types.ts) |
 
 既有 docs/input-default-value-chain.md 描述了旧宿主结构，不能替代这次以当前 meta 与 setter 为依据的清单。没有改动该文档。
+
+## 2026-11-30 三组件全量转换复核
+
+本次来源是用户指定的 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49` 的当前磁盘源码；核验开始时已有 `packages/form-designer/package.json` 修改，未改动外部项目。上面的 2026-11-18 数量、绝对路径和验证结果保留为历史，不作为本次全量或部署证据。
+
+### 公共来源对账
+
+三个组件均展开 `sharedProperties.ts` 的基础 6 项、校验 2 项、布局 8 项，共 **16 个公共面板键／组件，48 个组件＋公共键**。此数不含组件专有项、重复 defaultValue setter、运行时兼容键和派生内部状态；下表 16 项均有处置，不从 Agent 已登记规则反推来源全集。
+
+| 来源键／面板名 | Agent 目标与处置 | 条件及外部差异 |
+| --- | --- | --- |
+| label／字段标题 | `label`，已有并复核；最多 50 字符，不能空白 | 不改数据库字段名；真实目录按组件默认标题重置 |
+| enableCustomTitle／自定义标题 | 同名，默认 false，关闭保留文字 | 本地规则完成；这三个组件的真实属性目录尚未登记 |
+| customTitle／自定义标题文字 | 同名，默认空串，最多 50 字符 | 依赖最终开关；真实目录同上 |
+| name／数据库字段名称 | 受保护身份；新增沿既有命名规则，已有禁改 | 有意排除普通属性修改，不伪装为待补标量 |
+| extra／描述信息 | `description`，默认空串，最多 200 字符 | 保留原 stored，不读取或泄露当前值来回答知识 |
+| extraType／描述显示方式 | `descriptionDisplay`，问号 icon／平铺 text | 默认 icon；表单显式 extraType 优先，读取区分 stored/inherited，局部写入被覆盖时澄清 |
+| required／必填 | `required`，access.required 权威，兼容 required 同步 | 开启同时开启显示和编辑 |
+| requiredMessage／提示内容（父级：必填） | `requiredMessage`，展示“提示内容（必填）”，保留旧别名 | 真实目录最多 200 字符、默认空串；非空需必填，clear/reset 清空不要求必填 |
+| edit／编辑 | `edit` → access.editable | 开启同步显示，关闭必填和禁止手工编辑；不是任意 disabled |
+| display／显示 | `display` → access.visible | 关闭同步关闭其余权限 |
+| disableManualEdit／禁止手工编辑 | 同名 → access.forbidManualInput | 开启同步显示和编辑；不替代未注册的禁用需求 |
+| hideTitle／隐藏标题 | `titleHidden`，默认 false | Flow；Grid 标题由单元格入口承载 |
+| readOnlyDisplay／只读显示 | 同名，默认 false；显示输入框=false／显示文本=true | 本地规则完成；三个组件真实属性目录未登记；移动权限壳不保证同义消费 |
+| textAlign／文字对齐方式 | `titleAlign`，左对齐 left／右对齐 right | 字段标题对齐，unset/reset 继承表单；Grid 面板隐藏 |
+| labelPosition／字段标题位置 | `titlePosition`，上下 top／左右 left | unset/reset 继承表单；Grid 面板隐藏 |
+| size／组件尺寸 | `size`，默认 medium／大 large／小 small | PC 控件 medium→middle；移动面板和运行时适用性见对应组件规范 |
+
+共同依据（路径相对本次设计器根目录）：`packages/form-designer/src/modules/property-panel/sharedProperties.ts` 的 BASE_PROPERTY_FIELDS、LAYOUT_PROPERTY_FIELDS、buildValidationFields；`packages/form-designer/src/registry/propertyFields.ts` 的 normalizePropertyGroups；`gridLayoutPropertyRules.ts`；`packages/form-schema/src/access.ts` 的 resolveFieldAccess/applyAccessToggle；`packages/form-schema/src/field-title.ts` 的 resolveFieldTitle/applyFormTitleAffixesToProps；`packages/form-renderer/src/fieldLayout.ts`；`packages/mobile-renderer/src/fields.tsx`、`fieldAccess.ts`、`MobileGridRenderer.tsx`；真实 `property-engine-catalog.ts` 和 `property-engine.ts`。
+
+公共运行时／隐藏配置另外交代：`access` 四项通过权限 helper 成组处理，不开放任意对象；兼容 `required` 不作为第二权威态。`id/identifiers/name/disabledName` 是身份和保存元数据；`__titlePrefix/__titleSuffix` 是表单标题装饰的渲染副本，`labelWidth` 属表单／布局继承，Grid 的 `align/style` 和 `__hideLabel/__canvasLayoutMode/__printTemplatePreview` 属单元格样式或内部呈现输入。这些不作为三组件普通属性写入，保留原快照。动态 `value/onChange` 和运行时 `disabled/readOnly/readonly` 不因此变成面板可写项。
+
+四种模式分别核验：PC Flow 有共享面板、编辑与查看消费者，但写入仍需真实目录；PC Grid 有独立标题／内容格，隐藏三个 Flow 标题布局项；移动 Flow 由公共字段壳和组件 meta 分派，权限及交互有适配；移动 Grid 使用独立 Grid Renderer／标题格，不能以 Flow 投影拒绝 Grid 推断没有渲染能力。Agent 的语义修改、当前值查询、复制和撤销仍仅 PC Flow；知识说明可独立解释规则，不授权其他模式操作。
+
+本地 `form.field.define` 保留七槽位，专有默认值、行数、数值范围、格式、步长及布局属性不在新增 IR 中；这条缺口保留在[待办](../component-property-backlog.md)，不能把已有属性可改或原始动作目录放行当成新增全量可表达。原始动作的既有可写键校验浅于语义处理器，本次不将其宣传为绕行通道。查询／复制依赖真实读取策略，撤销引用真实事务；本次没有外部应用、安装、真实模型调用或部署证据。
+
+### 专有来源与完成对账
+
+| 组件 | 面板唯一键（含公共16项） | 条件 setter 行数 | 额外来源口径 | 来源记录处理／未处理 | Agent 语义／真实目录 |
+| --- | --- | --- | --- | --- | --- |
+| 多行文本 Input.TextArea | 27 | 28 | 49 个运行时／隐藏键、子路径及参数，按12类证据归组 | 77／0 | 26／20 |
+| 数字 NumberPicker | 33 | 34 | 12 组运行时／隐藏项 | 46／0 | 32／22 |
+| 时间 TimePicker | 26 | 27 | 3 个独立时间运行时键、6 个动态 setter 子项、8 组相关运行时／身份项 | 44／0 | 25／20 |
+
+面板合计 **86 个组件＋唯一键，89 条条件 setter 行**；3 条重复来自各组件默认值的 custom/formula 条件入口，不能删除重复后漏掉公式暂缓分支。来源记录的“键／组／条件入口”口径分别列出，不能把 77／46／44 当作各组件可写属性数；已处理包含已有复核、本地补齐、接口暂缓、身份／内部状态排除和外部未接入。当前没有影响来源全集的待核验项，也没有本次应做却未完成的本地规则项；接口暂缓及外部应用限制单独保留。
+
+时间 `hourStep` 依据默认模板与 PC／移动消费者登记有界规则，真实目录无授权；历史 `timeFormat/hasClear` 只作兼容来源，前者遮蔽格式时明确澄清，后者的实际有效值须真实 resolvedProperties，均不升格为独立可写键。数字 `functionFormula/monitoredFields/monitoredType` 等隐藏入口按源码归组记录，未因此开放接口配置。多行文本的运行时／隐藏项包含权限、validation 子路径、渲染参数及内部样式，不是49个额外面板属性。
+
+本次收尾同时补齐复合属性的处理器前置检查：clear/reset 跳过 set 值校验时，仍须真实 handlerId 和有界 schema；缺项不交付动作。文本默认值对同批计数器／长度配置的依赖同时接入 Input 与 TextArea，缺选依赖阻止提交；不增加循环依赖，不用生成时校验替代最终宿主复验。
+
+专有来源、默认值模式、接口暂缓项、条件／副作用与独立来源测试分别见[文本](../specialized-agent-package/specs/components/text.md)、[数字](../specialized-agent-package/specs/components/number.md)、[时间](../specialized-agent-package/specs/components/temporal.md)。共享公开入口回归在 `tests/test_shared_component_conversion.py`：面板名称及选项、默认、权限联动／冲突、提示的空与非空条件、描述继承、身份保护、目录缺项和四模式拒绝；实际 handler 的模拟模型输入、知识与属性编译分别验证。模拟平台流水线只证明模型可见输入与受控 IR 编排，不能宣称真实自然语言识别验收通过。
+
+本次最终执行 `python3 -B -m unittest discover -s specialized-agent-package/tests -q`，**341 项通过**；其中多行文本独立15项、数字独立16项、时间独立18项、公共转换12项，其他既有回归涵盖共用规则引用者与动作／事件／导入。打包源码收集检查覆盖本次所有规则模块；未生成 ZIP、升级版本、安装或部署。外部设计器未修改、未运行其构建；第三方指南及用户 `canvas.json/aa.json` 未改。
+
+
+## 2026-11-30 四选项组件全量转换复核
+
+继续依据同一指定设计器目录与当前磁盘源码（提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`），全量转换单选框、复选框、下拉单选、下拉复选。外部项目仍只保留原有 `packages/form-designer/package.json` 修改；未写入、构建、调用接口、应用或保存。本文前述七类历史范围和三组件审计记录保留，不用历史计数代替本批来源全集。
+
+### 来源对账与实际处置
+
+| 真实组件名 | 面板唯一键（含公共16项） | 动态 setter／额外来源口径 | 来源记录已处理／未处理 | 本地语义数（含静态父关系） | 真实宿主目录 |
+| --- | --- | --- | --- | --- | --- |
+| 单选框 Radio.Group | 19 | 公共16＋专有3；动态子项及9组运行时／隐藏来源另列 | 41／0 | 21 | create 白名单与语义属性目录均未接入 |
+| 复选框 CheckboxGroup | 20 | 公共16＋专有4；动态子项及9组运行时／隐藏来源另列 | 42／0 | 22 | create 白名单与语义属性目录均未接入 |
+| 下拉单选 SelectSingle | 22 | 公共16＋专有6；8组动态 setter、12组运行时／隐藏来源 | 42／0 | 24 | 已有 create／属性目录；颜色开关、静态父关系和部分公共项未接入 |
+| 下拉复选 SelectMulti | 26 | 公共16＋专有7＋数量限制的3个条件键；7组动态 setter、13组运行时／隐藏来源 | 46／0 | 29 | 已有 create／属性目录；另缺独立数量叶子与部分运行时模式行为 |
+
+合计 **87 个组件＋面板唯一键、171 条来源记录**。本批各 meta 面板键无上一批默认值公式双 setter 的重复；动态 setter 的颜色、默认项、关联目录、父字段关系等另计，不能只取面板键就宣称全部。记录“已处理”包括来源核验、本地规则、身份／内部状态有意排除、接口暂缓和外部未接入，不表示171项都可写。来源全集从真实 meta、normalizePropertyGroups、sharedProperties、setter、运行时、移动注册／投影和真实 AI 目录展开，没有从本地 property_names 倒推。
+
+四组件均复用上节公共16项的实际来源与身份、权限、描述继承规则。单／复选框的专有为“自定义选项”“排列方式”，复选框另有“反选”；没有凭下拉经验添加搜索、占位提示、数量上限或卡片样式。排列横向 horizontal／纵向 vertical，反选默认 true，历史别名遮蔽时按实际消费者限制处理。下拉专有名、默认、宽度／搜索、全选／反选、选择数量及条件“提示内容”见[下拉规范](../specialized-agent-package/specs/components/dropdown.md)。meta 的 options 标签为空白，实际 setter 标题为“自定义选项”，`选项`／`选项文字`只作识别别名；面板父级名不能由目录别名第一项猜测。
+
+来源入口（均相对指定设计器根）：`packages/form-designer/src/configs/component-metas/basic/{radio-group,checkbox-group,select-single,select-multi}.meta.ts`；`configs/setters/custom-complex-option-setter.tsx` 及 `custom-complex-option-utils.ts`；`registry/propertyFields.ts`；`modules/property-panel/sharedProperties.ts` 与 `gridLayoutPropertyRules.ts`；`modules/left-panel/ai/designer-capabilities.ts`、`property-engine-catalog.ts`、`property-engine.ts`；`packages/form-renderer/src/fields/{RadioGroupField,CheckboxGroupField,SelectSingleField,SelectMultiField}.tsx` 及 optionUtils／related-parent-field／共享标签；`packages/mobile-renderer/src/{fields,projection,fieldAccess,MobileGridRenderer}.tsx/ts` 和各组件 meta；移动预览独立 Grid 入口。逐项源码锚点、类型／默认、四模式和排除／暂缓记录在会话来源审计，稳定业务规则见[选项族](../specialized-agent-package/specs/components/choice.md)、[单／复选框](../specialized-agent-package/specs/components/choice-groups.md)与[下拉](../specialized-agent-package/specs/components/dropdown.md)。
+
+### 共享选项、默认项与父关系
+
+真实下拉 `option-patches.v1` 的 `options` 是非空补丁数组，每项引用已有 primaryKey，仅可改 label／disabled／color；并非整份 dataSource 对象。本地补齐该结构及原快照形态保留：before 为真实完整存储态，唯一目标新值仍只在 payload.value。补丁不增删、改 value、重排或改关联，保留未知字段和 nextValueSeed。完整对象仅在宿主额外明确 schema／handler 时接受，仍拒绝身份、关系与未知数据丢失。相同补丁无实际变化返回 no_change；默认项与显式停用的矛盾整批拒绝。旧通用 form.update_component_options 的检查浅于此语义处理器，不能当作已完成删除／引用检查。
+
+单选默认值接受真实业务字符串及空串无默认，多选为唯一字符串数组；按真实 handler 同步 activeKey 并自动启用默认项，已有 defaultValueConfig 同步 custom／undefined。多选默认项不能超过最终数量上限，显示清空、重置和 null 的区别见组件规范。默认项依赖同批选项修改，缺选依赖明确阻止；copy／query 仍分别要求来源与目标真实读取授权，不能继承 fixture 的扩展 operations。
+
+颜色是“自定义选项”中的子配置。本地成组语义同步 options.isColor、enableColor、activeKey 对应默认值／模式，关闭清空各项色值；开启缺色时澄清，不自动生成随机数据。真实下拉支持单项 color 补丁，但未登记独立颜色开关 handler；历史数组到复杂颜色对象迁移未开放。保存锁、schema、handler 与最终候选始终分别校验。
+
+“关联父字段”从当前 Schema 收集同表单字段和选项，**无需远程接口，不属于接口暂缓项**。本地独立 relatedParentField 语义维护 options 内的真实父组件、父字段名、父选项与子选项关系，保留外层未知配置；按当前 Schema 复验身份、真实业务值、目标范围与循环，清空／重置原子解除关系；依赖另一节点先解关系才能安全建立的新关系保守拒绝，避免勾选子集成环。它仍需专用有界 schema／宿主 handler，真实目录尚未开放，不能用普通 options 补丁手填关系绕行。“选择关联表单字段”和单选选项的“关联知识库目录”配置本身需要接口，继续按约定暂缓；隐藏公式／监控保持说明和待办，不虚构额外可写键。
+
+### 模式、公开路径与外部限制
+
+PC Flow 的面板、编辑与查看有真实消费者；PC Grid 使用独立标题／内容格，三个 Flow 标题布局项隐藏。移动 Flow 有各组件注册、投影和字段分发；移动 Grid 有独立 Renderer 与预览入口，旧映射文档的“不支持 Grid”不能代替当前源码。移动与 PC 的默认回退、颜色标签、尺寸／只读显示消费和数量限制校验有差异，详见各组件规范；能渲染不授予 Agent 操作能力。语义修改／查询／复制／撤销仍仅 PC Flow，字段与原始动作仅单层 Flow，知识说明无需当前值读取授权。
+
+本地新登记 Radio.Group 的生成、选项目录、澄清候选、原始动作组件范围和属性路径，CheckboxGroup 补属性路径；组件索引当前十种基础字段、九类属性规则。真实宿主 create 白名单和语义目录仍只有原七类，因而单／复选框请求在真实目录缺失时明确拒绝；两种下拉缺自定义标题／文字／只读显示、颜色开关与静态父关系等真实授权。模型元数据补标准名只作用于本轮已有目录项；确认卡仍从真实目录投影，不能用模型副本修名冒充消费端同步。
+
+字段 IR／无表单引导仍是七槽位，只能表达已授权的名称、类型、必填、适用占位提示及简化真实选项。排列、默认项、颜色、数量、父关系等高级新增配置没有新槽位，不能绕行后补修改本批新节点。当前值 query、copy、撤销和统一混合变更沿既有授权与协议；没有真实模型调用、外部 handler／确认卡安装、原子应用或部署验收证据。具体后续缺口维护在[属性待办](../component-property-backlog.md)，不能把本地完整转换等同端到端全部可写。
+
+本批最终执行 `python3 -B -m unittest discover -s specialized-agent-package/tests -q`，**394 项全部通过**。其中单／复选框15项、下拉12项、共享选项及类型澄清13项、静态父关系13项；覆盖公开编译、模型元数据、知识说明、生成和模式门禁、身份保留、保存锁、读／复制授权、clear/reset/unset 差异、同批依赖及跨节点勾选子集成环拒绝。49个插件源码／规范文件通过收集、AST／JSON、相对导入与内存归档完整性检查；133项当前文档文件链接有效，保留26项历史外部绝对链接，新增无缺失。差异空白检查通过，未生成 ZIP、升级版本、提交、推送、安装或部署；外部设计器及只读第三方指南、用户 canvas.json／aa.json 未改。

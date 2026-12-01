@@ -226,9 +226,19 @@ def _resolved(node: dict[str, Any], prop: str, definition: dict[str, Any], conte
         if host["source"] == "local" and not stored["exists"]:
             _reject("INVALID_RESOLVED_PROPERTY", "宿主来源与局部存储状态不一致。")
         return {"stored": stored, "source": host["source"], "resolvedValue": deepcopy(host["resolvedValue"])}
+    specialized = get_component_rules(node["componentName"]).resolve(node, prop, context)
+    if specialized is not None:
+        if not isinstance(specialized, Mapping) or specialized.get("source") not in ("local", "inherited", "default") or "resolvedValue" not in specialized or not _json_safe(specialized["resolvedValue"]):
+            _reject("INVALID_RESOLVED_PROPERTY", "组件有效属性规则返回无效来源。")
+        if specialized["source"] == "local" and not stored["exists"]:
+            _reject("INVALID_RESOLVED_PROPERTY", "组件有效来源与局部存储状态不一致。")
+        return {"stored": stored, "source": specialized["source"], "resolvedValue": deepcopy(specialized["resolvedValue"])}
+    form_props = context.get("currentSchema", {}).get("props", {})
+    if prop == "descriptionDisplay" and isinstance(form_props, Mapping) and form_props.get("extraType") in ("text", "icon"):
+        return {"stored": stored, "source": "inherited", "resolvedValue": form_props["extraType"]}
     if stored["exists"]:
         return {"stored": stored, "source": "local", "resolvedValue": deepcopy(stored["value"])}
-    if prop in _ACCESS:
+    if prop in _ACCESS and get_component_rules(node["componentName"]).property_storage(prop).startswith("access."):
         value = _ACCESS_DEFAULTS[_ACCESS[prop]]
     elif "default" in definition:
         value = definition["default"]
@@ -384,6 +394,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 op = slots.get("operation")
                 _operation_allowed(definition, op)
                 _policy(node, prop, definition, context)
+                get_component_rules(node["componentName"]).validate_handler(prop, definition)
                 _version(context, "form.apply_property_change")
                 action_name = "form.apply_property_change"
                 before = _stored(node, prop, context)
@@ -442,8 +453,11 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             node = next(n for n in candidate if n["id"] == node_id)
             prerequisite = get_component_rules(node["componentName"]).properties[prop].prerequisite
             requirements = dict(definition.get("conditions", {}))
-            if prerequisite:
+            if prerequisite and not (prop == "requiredMessage" and not node.get("props", {}).get("requiredMessage")):
                 requirements.setdefault(prerequisite, True)
+            form_props = context.get("currentSchema", {}).get("props", {})
+            if prop == "descriptionDisplay" and isinstance(form_props, Mapping) and form_props.get("extraType") in ("text", "icon"):
+                _reject("PROPERTY_CONDITION_UNMET", "描述显示方式由表单级配置覆盖，当前不能修改局部配置。", True)
             for required_prop, expected in requirements.items():
                 normalized = _canonical(required_prop, node.get("componentName"))
                 actual = _snapshot(node, normalized)
@@ -475,7 +489,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             if not valid:
                 _reject("SEMANTIC_CONFLICT", "权限或复合处理器的派生影响与另一项请求冲突。")
         # A missing local override differs from an explicitly stored default.
-        if all(row["before"] == row["after"] for row in rows) and candidate == nodes:
+        if candidate == nodes and all(get_component_rules(row["componentName"]).matches(
+                row["property"], row["before"], row["after"]) for row in rows):
             proposal["status"] = "no_change"
             return proposal
         set_action_draft(proposal, actions, mode="append", action_version=CHANGE_VERSION,

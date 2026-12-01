@@ -6,8 +6,10 @@
 
 ## 1. 当前范围和使用方式
 
-- 本次初始记录依据当前 Agent 源码、包内规范和既有[属性核验清单](./doc/component-property-inventory.md)，没有重新遍历设计器全部组件或调用外部接口，因此不是“所有不支持属性”的完整审计结论。历史盘点与当前外部实现有时点差异，后续实施必须按实际项目源码复核。
-- 已核验的七种属性组件是 `Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`SelectSingle`、`SelectMulti`；另有 `CheckboxGroup`、`Switch` 的基础字段生成登记。未列出的组件或属性不表示已支持，也不根据名称猜测其配置。
+- 初始记录依据 Agent 源码、包内规范和既有[属性核验清单](./doc/component-property-inventory.md)；2026-11-30 后续按指定设计器源码先全量复核多行文本、数字、时间，再复核单选框、复选框、下拉单选、下拉复选并补充下方具体差异。尚未重新遍历设计器全部组件，也未调用外部接口，因此不是“所有不支持属性”的完整审计结论。历史盘点与当前外部实现有时点差异，后续实施必须按实际项目源码复核。
+- 历史基线本地已登记九类属性组件：`Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`Radio.Group`、`CheckboxGroup`、`SelectSingle`、`SelectMulti`；十种基础字段中仅 `Switch` 暂无属性规则。2026-11-30 四选项组件全量复核新增本地单选框／复选框属性路径，真实宿主仍只有原七类属性目录。未列出的组件或属性不表示已支持，也不根据名称猜测其配置。
+- 2026-11-30 本次补入日期区间 `RangePicker`、级联选择 `CascaderSelect`、附件 `Upload`，属性登记增至十二类；日期 `DatePicker` 补齐名称、默认、联动与动态上下界校验。新三类仅属性／知识路径，真实宿主目录未接入，基础字段生成仍为十种，不能借原始 props 动作绕过语义规则。
+- 2026-11-30 继续全量复核文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，本地属性登记增至二十类、基础字段仍十种；真实宿主原七类目录未自动扩大。辅助组件不继承无依据的全部公共项，开关必填排除、文本内容对齐与评分图标大小分别维护。
 - 已有属性修改、字段新增、知识说明、当前值查询、复制／撤销分别记录。某属性在新增时不能表达，不代表已有节点一定不能修改；反过来也一样。
 - 用户当前决定：选择关联表单字段、监控字段、函数公式等**配置本身需要接口资料或远程校验的属性，暂不实现 Agent 配置**。它们仍需被盘点、解释已知限制并保留待办；一般全量转换不会自动解除暂缓。
 - 本文中的“监控字段”“函数公式”为用户原称呼；未在当前资料中唯一核验的面板标准名、组件、键名和接口明确保留待核验，不伪造别名或协议。
@@ -31,17 +33,25 @@
 
 ### 3.1 选择关联表单字段
 
-已知面板名为“选择关联表单字段”，存储语义为 `relatedField`，还涉及表单 `relatedFields` 同步。当前七类属性规则共用该条件定义，但不表示已实现完整配置或真实宿主已开放。每个组件分别记账，公共依赖可复用，不复制七份实现。
+已知面板名为“选择关联表单字段”，存储语义为 `relatedField`，还涉及表单 `relatedFields` 同步。历史九类本地属性规则组合该说明；新组件按实际面板分别组合或排除，详见各组件规范；新增单／复选框路径明确拒绝关联配置，历史七类仍保留既有条件入口，不表示完整配置已接入。每个组件分别记账，公共依赖可复用，不复制实现。
 
 | ID | 组件 | 属性／存储键 | 当前状态与缺口 | 后续补齐目标 |
 | --- | --- | --- | --- | --- |
 | related-input | 单行文本 `Input` | 选择关联表单字段／`relatedField` | 按约定暂缓；已有条件规则，文本规范明确当前目录未开放 | 核验真实表单与字段目录、类型兼容、绑定同步及宿主处理器 |
-| related-textarea | 多行文本 `Input.TextArea` | 选择关联表单字段／`relatedField` | 按约定暂缓；有历史面板记录与公共条件规则，本次未复核外部目录 | 同上，独立验证多行文本的来源字段约束 |
-| related-number | 数字 `NumberPicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；有历史面板记录与本地条件规则 | 同上，独立验证数值类型及绑定语义 |
-| related-date | 日期 `DatePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；有历史面板记录与本地条件规则 | 同上，独立验证日期格式与类型约束 |
-| related-time | 时间 `TimePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；有历史面板记录与本地条件规则 | 同上，独立验证时间格式与类型约束 |
-| related-single | 下拉单选 `SelectSingle` | 选择关联表单字段／`relatedField` | 按约定暂缓；有历史面板记录与本地条件规则 | 同上，保留真实选项身份及关联引用 |
-| related-multi | 下拉多选 `SelectMulti` | 选择关联表单字段／`relatedField` | 按约定暂缓；有历史面板记录与本地条件规则 | 同上，独立验证多值类型及关联引用 |
+| related-textarea | 多行文本 `Input.TextArea` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量转换重新核验真实面板和关联 setter，配置需接口提供来源表单和字段资料；当前目录未开放 | 同上，独立验证多行文本的来源字段约束 |
+| related-number | 数字 `NumberPicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 复核真实面板，配置需来源表单／字段接口，保留现有条件规则与说明；真实目录未开放 | 同上，独立验证数值类型及绑定语义 |
+| related-range | 日期区间 `RangePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；真实 setter 需来源表单／字段接口与 relatedFields 同步；新本地属性路径明确拒绝写入，整个真实属性目录未接入 | 用户明确恢复后核验日期区间类型、起止映射、来源身份与原子绑定处理 |
+| related-cascader | 级联选择 `CascaderSelect` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识与写入拒绝已登记；不能用手填ID／树对象绕过，真实组件属性目录未接入 | 核验远程来源字段及树路径类型、关联同步与处理器 |
+| related-switch | 开关 `Switch` | 选择关联表单字段／`relatedField` | 按约定暂缓；已核验Placeholder关联来源与远程字段setter，本地明确拒绝全部写操作 | 用户恢复后核验布尔来源类型、关联绑定与最终应用 |
+| related-rating | 评分 `Rating` | 选择关联表单字段／`relatedField` | 按约定暂缓；不因评分可作公式输入而开放远程来源或表达式 | 用户恢复后核验数值来源、分数配置与真实映射 |
+| related-upload | 附件 `Upload` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识与明确拒绝，需真实来源接口及附件值映射 | 用户明确恢复后核验文件身份、权限、关联绑定和错误语义 |
+| related-date | 日期 `DatePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 重新核验真实面板／setter及接口用途，保留历史本地条件规则与说明；真实目录未开放 | 同上，独立验证日期格式与类型约束 |
+| related-time | 时间 `TimePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 复核真实面板，配置需来源表单／字段接口；真实目录未开放；不混同本地时间边界的字段引用 | 同上，独立验证时间格式与类型约束 |
+| related-single | 下拉单选 `SelectSingle` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量复核面板与接口用途，真实属性目录未开放 | 同上，保留真实选项身份及关联引用 |
+| related-multi | 下拉复选 `SelectMulti` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量复核真实面板，真实属性目录未开放 | 同上，独立验证多值类型及关联引用 |
+| related-radio | 单选框 `Radio.Group` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识已登记，新属性路径不接受伪造来源对象；真实宿主未接入整个组件属性目录 | 用户明确恢复后接入来源资料、节点绑定及表单关联同步 |
+| related-checkbox | 复选框 `CheckboxGroup` | 选择关联表单字段／`relatedField` | 同上；多值字段类型兼容另核验 | 同上 |
+| option-association | 单选框／下拉单选 | 选项内关联知识库目录／`associateDirectory` | 按约定暂缓；配置需目录接口，普通选项文字／颜色补丁保留既有目录，不允许手填 ID 或改写关联配置 | 核验目录接口、权限、身份与处理器；本表单静态关联父字段另见 choice-parent-relation，不能混同 |
 
 这些条目的共同恢复条件：用户明确要求接入；从真实源码核验所需接口及鉴权／权限、来源表单和字段身份、目录刷新与版本；约定有界配置结构；通过专用处理器原子更新节点绑定和表单关联表，清空也同步处理；复验编辑后的草稿、类型兼容、悬空引用、revision 与并发冲突。Agent 不自行猜字段 ID 或把关联对象当普通 props 合并。
 
@@ -54,10 +64,12 @@
 | ID | 组件 | 已知配置位置 | 当前状态与缺口 | 后续补齐目标 |
 | --- | --- | --- | --- | --- |
 | formula-input | 单行文本 `Input` | 默认值／`defaultValueConfig=formula` 与 `defaultValue` | 按约定暂缓；本地 defaultValue 不接受公式模式 | 核验公式选择／编辑入口、函数资料接口、字符串结果类型及默认值原子写入 |
-| formula-textarea | 多行文本 `Input.TextArea` | 默认值公式模式，同上 | 按约定暂缓；本地不接受公式模式 | 同上，独立验证多行文本内容与约束 |
-| formula-number | 数字 `NumberPicker` | 默认值公式模式，同上 | 按约定暂缓；本地仅接受已支持的静态模式 | 同上，核验有限数值结果与范围约束 |
-| formula-date | 日期 `DatePicker` | 默认值公式模式，同上 | 按约定暂缓；本地不接受 formula | 核验日期结果、格式、范围及字段引用 |
-| formula-time | 时间 `TimePicker` | 默认值公式模式，同上 | 按约定暂缓；本地不接受 formula | 核验时间结果、格式、范围及字段引用 |
+| formula-textarea | 多行文本 `Input.TextArea` | 默认值公式模式，同上 | 按约定暂缓；2026-11-30 复核默认值模式与公式 setter；本地只实现静态／无默认值，公式模式明确拒绝 | 同上，独立验证多行文本内容与约束 |
+| formula-number | 数字 `NumberPicker` | 默认值公式模式，同上 | 按约定暂缓；2026-11-30 复核模式和公式 setter；静态配置接受有限数字和 0，不开放公式结果配置 | 同上，核验有限数值结果与范围约束 |
+| formula-range | 日期区间 `RangePicker` | 默认值／公式编辑器 | 按约定暂缓；本地静态双端数组与 systemDate 已实现，formula 明确拒绝 | 核验双端日期公式返回类型、格式、边界、函数资料与专用处理器 |
+| formula-cascader-upload | 级联选择／附件 | 隐藏 `functionFormula/defaultValueConfig` 共享入口 | 按约定暂缓；两组件没有对应可用公式面板，本地不新增可写键；级联存在公式历史时保护默认路径／模式／树修改 | 明确恢复具体组件与入口后核验资料、返回类型、引用和清理语义，不把普通静态配置算作公式 |
+| formula-date | 日期 `DatePicker` | 默认值公式模式，同上 | 按约定暂缓；2026-11-30 核验“默认值／公式编辑器”，本地明确拒绝 formula；静态日期及 systemDate 已验证 | 核验日期结果、格式、范围及字段引用 |
+| formula-time | 时间 `TimePicker` | 默认值公式模式，同上 | 按约定暂缓；2026-11-30 复核模式与 setter；保留 undefined/custom/systemTime，formula 明确拒绝；系统时间不因此暂缓 | 核验时间结果、格式、范围及字段引用 |
 | formula-other-entry | 所属组件／表单级范围待核验 | 用户原称呼“函数公式”；面板标准名、存储键和接口待核验 | 待核验（配置暂缓）；不能推定都属于默认值或所有组件都有该项 | 定位真实面板、setter、函数目录与执行链后再拆分条目 |
 
 后续恢复除真实接口外，还需核验公式结构、参数与返回类型、允许的函数和字段引用、循环依赖、错误语义、模式切换清理、宿主处理器及适用契约。不得透传任意 JavaScript、字符串化公式对象或凭函数名称构造调用。
@@ -70,7 +82,19 @@
 
 | ID | 组件 | 属性／存储键 | 当前状态与缺口 | 后续补齐目标 |
 | --- | --- | --- | --- | --- |
-| monitor-fields | 待核验，不推广到所有组件 | 用户原称呼“监控字段”；面板标准名和存储键待核验 | 待核验（配置暂缓）；当前 Agent 规则和本地属性资料未能唯一定位，不猜 `watchFields` 等键 | 在真实设计器定位属性和接口，核验监控来源、目标身份、触发与依赖、取消／清空语义，再决定受控配置 |
+| helper-hidden-formula-monitor | 文本CustomText／分割线Divider／描述文本CustomParagraph／轮播图CustomSlider | 历史默认值／functionFormula；监控候选适用性 | 默认值和函数公式的共享扫描未统一排除helper，未有本组件面板入口，公式配置按约定暂缓；readMonitoredFormulaContent仅处理Calculate／CustomCalculate，监控配置对本组不适用，修正早期通用扫描即适用的记录 | 用户明确恢复具体公式入口后核验函数资料、返回类型／引用；不为辅助组件新增计算组件的监控属性 |
+| image-hidden-formula | 图片上传ImageUpload相关共享运行时 | 历史defaultValueConfig／functionFormula | 无本组件直接setter，配置按约定暂缓；静态默认图配置与公式来源分开 | 用户明确恢复后核验文件结果类型、来源权限及生命周期；不能复用普通数值／文本公式处理器 |
+| switch-rating-hidden-formula-monitor | 开关／评分相关共享运行时 | functionFormula及历史公式默认来源；监控候选适用性 | 两类没有独立公式面板，公式配置按约定暂缓，与静态布尔／数值默认分离；monitoredFields／monitoredType仅由Calculate／CustomCalculate消费，对本组有意排除，修正早期暂缓归类 | 明确恢复具体公式入口后核验函数资料、返回类型、循环和错误语义；不为开关／评分新增计算组件的监控属性 |
+| date-hidden-formula-monitor | 日期 `DatePicker` 相关共享运行时 | `functionFormula`（无本组件直接面板项）；监控候选适用性 | 共享函数公式配置按约定暂缓，无新增可写配置；monitoredFields／monitoredType仅由计算组件消费，日期可作为监控来源但不具有该配置，不把隐藏候选当面板标准名 | 用户明确恢复具体公式入口后核验资料和引用，再接专用处理器；监控配置归属Calculate／CustomCalculate |
+| upload-directory | 附件 `Upload` | 上传目录／`uploadDirectory` | 按约定暂缓；配置需 `getMoveTreeList()` 提供真实目录和身份，知识已登记，写入明确拒绝；实际上传需要目录不阻断普通格式／大小／数量设置 | 用户明确恢复后接入有权目录资料、失效／权限处理与专用应用校验 |
+| upload-default-files | 附件 `Upload` | 默认附件列表中的非空文件配置／`defaultValue` | 按约定暂缓；本地仅清空列表或启停已有配置，非空附件对象／URL／ID／复制不开放；不能把文件服务凭据当props | 核验真实文件选择／上传接口、文件身份／权限与列表规范、并发及清空语义 |
+| image-upload-directory | 图片上传 `ImageUpload` | 上传目录／uploadDirectory | 按约定暂缓；配置需getMoveTreeList目录资料与真实ID，不影响静态类型／数量配置和清理既有默认图片 | 用户恢复后接有权目录元数据、失效／权限和应用校验 |
+| image-upload-default-source | 图片上传 `ImageUpload` | 默认图片中的新增文件来源／defaultValue | 按约定暂缓；真实setter经uploadFileToDirectory新增，未有静态链接输入；本地可保留／删除真实uid列表和清空，不删除远程文件，不伪造URL／文件对象 | 恢复后核验真实上传／选择、文件权限及uid与元数据规范 |
+| related-image-upload | 图片上传 `ImageUpload` | 选择关联表单字段／relatedField | 按约定暂缓；本地知识与全部写入拒绝，图片值映射需真实来源字段 | 用户明确恢复后接来源资料、类型／文件身份和原子绑定 |
+| slider-image-source | 轮播图 `CustomSlider` | 图片添加中的新增图片来源／images | 按约定暂缓；本地仅按当前图集真实URL保留、删除、排序及改名；最多20张，元数据保留，不凭空新增URL或跨节点复制 | 接真实选择／上传元数据、重复来源／权限和失效处理；静态速度及效果不受上传服务前提限制 |
+| button-event-remote-source | 按钮 `CustomButton` | 按钮事件内表单／页面／流程／系统菜单及打印等来源选择 | 按约定暂缓；配置需真实远程资料、ID与权限；本地知识和分原因拒绝，不能手填ID或脚本绕过 | 用户恢复具体事件后核验接口、目标身份、有界schema、参数映射、权限及专用应用处理 |
+| monitor-fields | 待核验，不推广到所有组件 | 用户原称呼“监控字段”；面板标准名与通用归属待核验 | 待核验（配置暂缓）；2026-11-30 数字全量核验发现共享隐藏 `monitoredFields/monitoredType`，NumberPicker 无对应面板 setter；不能把它认定为所有“监控字段”请求的标准名或全部协议 | 以 `number-hidden-formula-monitor` 为已核验隐藏来源，其他组件仍需真实面板、来源接口、目标身份与触发／清空语义核验 |
+| number-hidden-formula-monitor | `NumberPicker` 相关共享运行时 | `functionFormula/monitoredFields/monitoredType`（隐藏配置，无该组件面板标准名） | 按约定暂缓；2026-11-30 在共享公式／监控链中发现并记录，数字 meta 未提供直接 setter，不新增可写键、IR 或接口请求 | 用户明确恢复具体入口后核验公式资料和监控元数据接口、引用与错误语义；不混同普通静态默认值 |
 
 其他配置过程中依赖接口的属性，调查发现后按实际组件逐项增加，不能把本节当作所有远程属性的封闭名单；也不能仅凭“运行时会调用接口”把普通配置统统移入暂缓。
 
@@ -80,17 +104,40 @@
 
 | ID | 组件／范围 | 属性或请求 | 当前状态与边界 | 后续处理方向 |
 | --- | --- | --- | --- | --- |
-| checkbox-property-path | 复选框组 `CheckboxGroup` | 已有节点的语义属性配置 | 未实现；有基础字段生成和通用选项动作，但未登记七组件属性路径；具体专有属性仍待真实来源盘点 | 先按转换规范核验完整组件属性，再按用户范围实现，不根据其他选项组件照搬 |
-| switch-property-path | 开关 `Switch` | 已有节点的语义属性配置 | 未实现；有基础字段生成，未登记属性路径；当前生成不输出 placeholder/options | 同上，核验公共属性与开关专有语义 |
+| range-property-path | 日期区间 `RangePicker` | 全部已有属性语义与默认双端配置 | 本地已完成、外部待接入；22条规则、日期格式／双端默认值／星期／范围有独立验证；不能复用单日期 modeled-default/temporal-format/temporal-bound handler 代替区间处理 | 接入真实组件目录、双端schema和专用原子handler、DatePicker边界引用与最终草稿复验；基础字段生成未登记 |
+| cascader-property-path | 级联选择 `CascaderSelect` | 静态树／默认叶子路径／单多选等 | 本地已完成、外部待接入；25条规则含隐藏知识；树身份／未知元数据保留，有界新增，不允许删除／移位／改值；不是平面选项补丁 | 接入真实树目录、schema／专用handler／查询和应用；不得复用option-patches/select-default处理树；基础字段生成未登记 |
+| upload-property-path | 附件 `Upload` | 格式／大小／数量／显示设置／默认附件启停等 | 本地已完成、外部待接入；29条规则，不要求上传服务作为普通静态配置前提；显示设置和关闭默认附件清列表需原子handler | 接入真实目录／schema／专用handler和最终草稿应用；原始附件值与文件服务资料不开放；基础字段生成未登记 |
+| cascader-mobile-display | 级联选择 `CascaderSelect` | 隐藏 `multipleContentDisplay` | 本地知识已登记，PC Flow写入明确拒绝；移动Renderer消费space/wrap，当前Agent语义属性不支持mobile | 如需移动属性操作，先核验并扩展专用处理器与模式契约，不能仅补devices授权 |
+| upload-legacy-default | 附件 `Upload` | 历史 `defaultAttachment` 遮蔽启停 | 相关默认附件请求明确澄清；本地不擅自删除兼容键，非默认请求不受影响 | 宿主按明确迁移需求解决冲突，勿用关闭新开关宣称旧默认已停用 |
+| checkbox-property-path | 复选框 `CheckboxGroup` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30 全量核验后登记公共属性、排列方式、反选、选项／默认值及颜色规则；历史仅基础生成状态保留于本条 | 真实宿主增加组件属性目录、专用 handler、模型输入与确认卡／应用证据；不能用本地 fixture 代替接入 |
+| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 本地已完成、外部属性待接入；新增生成／选项／属性／知识注册，排列方式与单选默认规则有独立来源测试；真实 create 与 properties 分别授权 | 真实宿主 create 白名单、属性目录及应用处理器接入；生成仍要求当前 create 授权，不扩展七槽位 |
+| choice-color-handler | 四种选项组件 | 选项内颜色／`enableColor` 与 `options.isColor` | 本地有专用原子模拟、默认、缺色澄清和保存锁；真实目录未有颜色开关处理器，仅下拉支持单项 color 补丁；历史数组迁移未开放 | 接入有界 schema 和成组处理器、原子清色／启色、确认卡及最终草稿复验；开启缺色不能伪造随机色 |
+| choice-shared-host | 四种选项组件 | 自定义标题、文字、只读显示、公共名称等 | 本地已复核；下拉真实目录未登记自定义标题／文字／只读显示，单／复选框整个属性目录未接入；确认卡使用真实目录，模型补名不等于展示同步 | 接入真实目录和处理器，名称逐项对齐面板，并验证消费端安装产物 |
+| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；本地有界关系处理与最终候选校验，真实宿主未有专用属性目录／handler；不作为接口暂缓 | 接入真实 schema／operations／处理器、父子选项引用与循环复验，原子清空关系；新增七槽位仍不表达 |
+| choice-option-patches | 四种选项组件 | `options` 文字、启停、颜色与默认项 | 本地已完成数组补丁与原快照形态保留；真实下拉目录可用 option-patches.v1/select-default.v1，单／复选框待接入；query/copy 等按真实 operations，不继承测试授权 | 后续扩展完整选项编辑前核验身份／引用；默认项与显式停用冲突整批拒绝；原始选项动作尚非等价安全路径 |
+| button-property-host | 按钮 `CustomButton` | 字段标题、自定义标题、显示、按钮文字／类型／尺寸／状态／颜色与事件 | 本地11条语义已登记，静态HTTP(S)外链及四种打开方式、参数、尺寸、名称、启停、排序已完成有界规则；真实宿主整个组件目录未接入。显示以access.visible为权威，旧props.display遮蔽保留澄清 | 接真实目录及按钮事件递归有界schema／专用原子处理器、旧显示兼容来源和最终草稿复验；不扩新增范围，不把配置视作执行事件 |
+| helper-property-host | 文本CustomText／分割线Divider／描述文本CustomParagraph | 全部本地辅助规则、主题与兼容颜色、内容对齐 | 本地24条规则已登记；真实宿主缺目录，需按真实公共子集和专用原子副作用接入；不能把textAlign内容居中当成标题对齐 | 真实目录／schema／handlers及resolvedProperties来源、勾选依赖与候选状态完整复验；保留富文本受控范围 |
+| media-property-host | 图片上传ImageUpload／轮播图CustomSlider | 上传类型／数量／默认开关、图集、速度及效果 | 本地23／8条语义已登记；真实宿主整个目录未接入，图片选择来源与静态配置分开 | 真实有界目录／handler、图片身份及清理语义、最终草稿复验；不将静态规则作为上传或文件权限授权 |
+| slider-custom-title-renderer | 轮播图CustomSlider | 自定义标题／自定义标题文字 | 面板有配置，PC／移动内部Renderer标题直接消费label；本地保存规则不表示自定义标题已渲染 | 外部按明确需求补齐消费链并验证四模式，当前不擅自改为label或删除配置 |
+| media-mode-doc-drift | 图片上传ImageUpload／轮播图CustomSlider | 移动Grid及图片上传类型的旧映射文档 | 旧文档称移动Grid不支持且图片上传类型隐藏；当前独立Grid入口及面板代码不同，本次以当前代码为依据 | 后续外部文档维护时按实际入口修正，不从旧映射推断缺少Renderer |
+| button-event-runtime | 按钮 `CustomButton` | 内置删除／导入／保存类事件与执行流程 | 当前Renderer未分发这些内置动作，executeFlow仅警告未实现；本地知识和明确拒绝保留，不能因面板已有名称宣称可用；静态外链已独立完成 | 按用户明确需求先实现真实运行时、有界配置和授权；流程来源选择另受接口配置暂缓约定限制 |
+| button-mobile-renderer | 按钮 `CustomButton` | 移动Flow／Grid Renderer | 当前无移动Renderer闭环，本地PC规则不授权移动修改；仅登记知识如实说明 | 若明确要求移动组件实施，遵循设计器自己的转换规约，不能以同名PC组件替代 |
+| rating-property-path | 评分 `Rating` | 最大／默认分数、半分、外观、图标大小及公共项 | 本地20条语义已完成、真实宿主未接入；保留面板小数，运行时夹紧取整不重写配置；评分0必填失败；历史缺失默认分数不据新建模板推断，查询／复制需真实resolvedProperties | 真实目录／handler／有效值来源及最终草稿复验；不能把modeled-default当作数值标量默认处理器，移动不消费size |
+| switch-rating-legacy-default | 开关／评分 | 隐藏defaultValueConfig／enableDefaultValue | 默认值请求遇undefined/formula或显式停用会明确澄清，不擅删历史键；其他无关配置保留 | 宿主按明确迁移范围解决默认来源遮蔽，并验证保存与运行时一致 |
+| switch-property-path | 开关 `Switch` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30登记18条语义，含开关类型、默认开启、代称和真实公共子集；必填／必填提示有意排除，历史未实现状态保留于本条。基础字段仍不输出placeholder/options | 真实宿主接入属性目录、布尔默认与权限处理；移动checkbox适配为Switch且不消费PC size，不据本地测试扩大模式 |
 | field-create-extra-props | 当前字段生成组件，属性是否适用须逐组件核验 | 组件尺寸、只读显示、小数位数等超出现有字段定义槽位的配置 | 受当前范围限制；`form.field.define` 仅声明 client_ref、component_name、label、name、required、placeholder、options，不表示所列高级属性都可用于每个组件 | 若要支持新建时配置，核验真实 create 授权、扩展受控 IR／引导与编译；不能用修改本批新节点绕行 |
-| property-rule-linkage | 七种已登记属性组件；具体规则另核验 | 属性规则／条件联动配置 | 受当前范围限制；属性 rule/linkage 尚无约定的新可写协议 | 明确目标协议与处理器；依赖接口的子项仍按第 3 节暂缓，不混用已有通用动作 |
-| options-delete-identity | 下拉单选／下拉多选 | 删除已有选项、更换业务 value 或关联目录 | 受当前范围限制；当前语义属性路径保留真实身份，拒绝删除已有选项，不等于普通选项文字也不能改 | 需要完整引用检查、身份／默认项迁移与专用宿主支持；已保存字段的选项配置锁仍需遵守 |
+| property-rule-linkage | 二十类已登记属性组件；具体规则另核验 | 属性规则／条件联动配置 | 受当前范围限制；属性 rule/linkage 尚无约定的新可写协议 | 明确目标协议与处理器；依赖接口的子项仍按第 3 节暂缓，不混用已有通用动作 |
+| options-delete-identity | 单选框／复选框／下拉单选／下拉复选 | 增删已有选项、更换业务 value 或关联目录 | 受当前范围限制；当前语义属性路径保留真实身份，拒绝删除已有选项，不等于普通选项文字也不能改 | 需要完整引用检查、身份／默认项迁移与专用宿主支持；已保存字段的选项配置锁仍需遵守 |
 | existing-database-name | 有字段身份的既有节点 | 数据库字段名称／`name` 修改 | 受当前范围限制，属于有意保护；新增时可按规则生成，不是待补普通属性 | 除非用户明确修改身份契约，否则保留禁改，不能借中文别名绕过 |
-| semantic-property-modes | 七种已登记属性组件 | 移动端或 Grid 下的语义属性修改／查询／复制／撤销 | 受当前范围限制；现有语义处理器仅 PC Flow | 需单独核验模式与应用处理器，不能只改 devices/layouts 或删除门禁 |
+| semantic-property-modes | 二十类已登记属性组件 | 移动端或 Grid 下的语义属性修改／查询／复制／撤销 | 受当前范围限制；现有语义处理器仅 PC Flow | 需单独核验模式与应用处理器，不能只改 devices/layouts 或删除门禁 |
+| three-components-shared-host | `Input.TextArea`、`NumberPicker`、`TimePicker`、`DatePicker` | 自定义标题／自定义标题文字／只读显示 | 待接入；2026-11-30 真实 meta 和 Renderer 有配置，本地公共规则、默认、名称及说明已复核并测试，但真实 `createPropertyDefinitions()` 仅为 Input 登记这三项；本次追加复核 DatePicker | 逐组件接入真实目录、schema／operations、handler、最终候选、确认卡和应用；本次外部只读，不复制 Input 授权到其他组件 |
+| time-hour-step-host | `TimePicker` | `hourStep`（无面板标准名） | 本地已完成、外部未接入；默认模板和 PC／移动 Renderer 消费整数 1–23，默认 1；本地规则／说明／拒绝和独立来源测试已补，真实面板与 AI 目录未开放 | 按明确需求接入真实 schema／handler／operations，不能只在测试 fixture 增授权；新增七槽位仍不表达步长 |
+| grouped-leaf-properties | 多行文本／数字 | 显示计数器存储叶子、最小值／最大值及提示叶子 | 受当前受控语义限制；本地叶子知识与校验已复核，真实目录通过 textLengthLimit／numericRange 成组处理，不授权独立叶子 | 普通配置使用已支持复合操作；不把缺叶子误报为整个功能未实现，不借原始动作拆开复合效果 |
+| time-legacy-effective-values | `TimePicker` | `hasClear`／`timeFormat` 历史运行时兼容值 | 已核验；不新增普通写入语义。timeFormat 遮蔽最终 format 时相关请求明确澄清；hasClear 在 allowClear 缺失时由 Renderer 回退，目录标量默认不等于兼容有效值 | 当前值问答应使用真实 resolvedProperties；不把历史兼容键升级为可写属性 |
 
 证据入口：[组件目录](./specialized-agent-package/specs/components/README.md)、[选项规则](./specialized-agent-package/specs/components/choice.md)、[属性规范](./specialized-agent-package/specs/properties.md)、[动作规范](./specialized-agent-package/specs/actions.md)。
 
-本次没有复核其他组件所有属性与真实宿主目录，因此不对未列条目给出“都可配置”的结论。后续发现“本地已登记、宿主未接入”的具体属性时增加对应条目，不沿用过期的 Input 未开放列表。
+前轮复核四种选项组件及日期、日期区间、级联选择和附件，本轮继续复核文本、按钮、分割线、图片上传、开关、描述文本、轮播图和评分；尚未复核设计器其余全部组件，因此不对未列条目给出“都可配置”的结论。后续发现“本地已登记、宿主未接入”的具体属性时增加对应条目，不沿用过期的 Input 未开放列表。
 
 ## 5. 不应误列为暂缓的事项
 
@@ -127,4 +174,7 @@
 
 | 日期 | 变化 | 证据与未完成范围 |
 | --- | --- | --- |
-| 2026-11-30 | 初建待办；登记关联字段、公式默认值、监控字段和本地已知操作限制；记录接口属性配置暂缓决定 | 仅核对本仓库规范与相关源码，未全量审计外部组件、未调用接口、未修改运行时限制或宿主代码 |
+| 2026-11-30 | 初建待办；登记关联字段、公式默认值、监控字段和本地已知操作限制；记录接口属性配置暂缓决定 | 当时仅核对本仓库规范与相关源码，未全量审计外部组件、未调用接口、未修改运行时限制或宿主代码 |
+| 2026-11-30 | 全量复核多行文本、数字、时间；更新具体暂缓项、公共目录缺口和新增 IR 边界 | 依据用户指定设计器当前磁盘源码，见[来源对账](./doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)与对应族规范；本次仅改 Agent，未调用接口、未扩张 IR／模式、未安装或部署 |
+| 2026-11-30 | 继续全量转换单选框、复选框、下拉单选、下拉复选；关闭 checkbox-property-path 本地缺口、登记 Radio.Group 生成／属性链路；补选项补丁、默认、颜色和本表单静态父关系 | 真实宿主 create 白名单及属性目录仍缺单／复选框；颜色开关、父关系与公共目录缺口保留。关联父字段无接口依赖，不能误列接口暂缓；完整来源与验证见[四选项复核](./doc/component-property-inventory.md#2026-11-30-四选项组件全量转换复核) |
+| 2026-11-30 | 完成日期、日期区间、级联选择、附件来源对账及本地规则；继续完成文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，补按钮静态外链有界事件及组件有效值来源 | 两批来源208＋358条均处理、未处理0，第二批104条语义；最终全量509项通过。监控配置仅适用于计算组件，已修正相关候选归类。接口配置暂缓、真实宿主目录／handler、按钮移动及未实现事件运行时分别保留；外部只读，未打包或部署 |

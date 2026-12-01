@@ -3,7 +3,7 @@
 from typing import Any, Mapping
 import re
 
-from ..components import FLOW_COMPONENTS, OPTION_COMPONENTS
+from ..components import FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
 from ..host import CapabilityUnavailable, explicitly_unsaved, reject_properties, require_component, target_node_id, validate_writable_props
 
 
@@ -64,6 +64,8 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
     if "name" in changes or "identifiers" in changes:
         raise ValueError("现有字段 props.name 不可修改")
     component = _text(nodes.get(node_id, {}).get("componentName"))
+    if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
+        raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 当前仅登记语义属性规则，请使用 form.property.change；不支持原始 props 修改。")
     validate_writable_props(component, changes, context.get("capabilities"), context=context)
 
 
@@ -71,6 +73,8 @@ def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes:
     node_id = target_node_id(payload, context)
     component = _text(nodes.get(node_id, {}).get("componentName"))
     if component not in OPTION_COMPONENTS:
+        if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
+            raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 不支持平面选项动作，请使用已登记的语义属性路径。")
         raise ValueError(f"{component or node_id} 不支持 options")
     validate_writable_props(component, {"options": payload.get("options")}, context.get("capabilities"), context=context)
 

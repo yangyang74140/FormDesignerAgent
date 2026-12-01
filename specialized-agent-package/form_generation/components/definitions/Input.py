@@ -86,7 +86,7 @@ def dependencies(prop: str) -> tuple[str, ...]:
         return ("format",)
     if prop == "uniqueMessage":
         return ("isUnique",)
-    return ()
+    return text.dependencies(prop)
 
 
 def _has_pattern(value: Any) -> bool:

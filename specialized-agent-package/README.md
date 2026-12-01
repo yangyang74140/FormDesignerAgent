@@ -35,9 +35,17 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 从真实设计器补充组件或属性时，先读仓库根目录的[组件与属性转换规范](../component-conversion.md)。后续会话提供目标组件／属性和设计器项目路径即可依此完成源码核验、规则复用、端与布局差异管理、实现、注册、测试及文档；该规范不自动开放宿主或 Agent 尚未实现的能力。
 
+2026-11-30 按指定设计器全量复核多行文本 `Input.TextArea`、数字 `NumberPicker`、时间 `TimePicker`：补齐真实中文名、选项、默认、知识说明、类型和最终候选校验，复用公共与族规则。来源逐项对账见[属性核验清单](../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)，专有语义见[文本](./specs/components/text.md)、[数字](./specs/components/number.md)、[日期时间](./specs/components/temporal.md)。接口依赖配置按约定暂缓；新增七槽位、PC Flow 属性门禁和真实目录授权仍分别生效。三个组件的自定义标题、只读显示等本地规则不代表真实宿主目录已接入，具体缺口维护在[属性待办](../component-property-backlog.md)。本次只交付 Agent 源码，不代表真实模型、外部应用或部署验收。
+
+2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。真实宿主的单／复选框 create 白名单、属性目录及颜色开关处理器仍待接入，接口依赖配置继续暂缓，新增七槽位及 PC Flow 属性门禁保持现有范围。
+
+2026-11-30 转换日期 `DatePicker`、日期区间 `RangePicker`、级联选择 `CascaderSelect`、附件 `Upload` 的属性规则，分别见[日期](./specs/components/temporal.md#datepicker-完整来源复核2026-11-30)、[日期区间](./specs/components/date-range.md)、[级联选择](./specs/components/cascader.md)、[附件](./specs/components/attachment.md)。后三类只登记属性及说明路径，未扩展基础字段生成和七槽位 IR；真实宿主属性目录仍需接入。完整来源处置与已知缺口见[核验清单](../doc/component-property-inventory.md#2026-11-30-日期日期区间级联选择附件转换复核)和[属性待办](../component-property-backlog.md)，接口依赖配置继续暂缓。
+
+2026-11-30 继续全量转换文本 `CustomText`、按钮 `CustomButton`、分割线 `Divider`、图片上传 `ImageUpload`（图片）、开关 `Switch`、描述文本 `CustomParagraph`、轮播图 `CustomSlider`、评分 `Rating`。规则见[静态内容](./specs/components/static-content.md)、[按钮](./specs/components/button.md)、[图片／轮播图](./specs/components/media.md)、[开关／评分](./specs/components/switch-rating.md)。辅助组件按真实来源选择公共子集；内容对齐、图标大小、默认布尔／数值等使用组件自己的语义。真实宿主仍缺这八类属性目录，基础字段仍十种；接口依赖配置暂缓，知识与可执行授权分别校验。
+
 ## 组件与属性知识说明
 
-“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含九种基础字段，其中七种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
+“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含二十种组件，十种支持基础字段生成、二十种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
 
 说明使用已有 `{form_proposal: proposal}`、`form_agent_proposal.v1`、`status=no_change`，内容在 summary，无 actions、presentation 或新增卡片；不改画布、不要求空表确认、不读取属性当前值或 resolvedProperties。属性规则不是宿主写入授权，也不保证覆盖设计器全部组件或面板项。当前值查询仍用 `property_query + form.property.query`，保留 readable/query、节点策略、revision 与 PC Flow 校验。详情见[说明查询契约](./specs/properties.md#组件与属性知识说明2026-11-30)。新增模块为 `form_generation/reference.py`，回归入口为 `tests/test_component_reference.py`。
 
@@ -46,7 +54,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 字段生成支持单层 Flow 表单（包括已保存画布），依据实际结构和宿主能力校验，不限制 FormSchema 版本：
 
 - 根据自然语言一次性生成完整字段列表，例如“员工入职登记表”。
-- 支持 `Input`、`Input.TextArea`、`DatePicker`、`TimePicker`、`NumberPicker`、`SelectSingle`、`SelectMulti`、`CheckboxGroup`、`Switch`。
+- 支持 `Input`、`Input.TextArea`、`DatePicker`、`TimePicker`、`NumberPicker`、`Radio.Group`、`SelectSingle`、`SelectMulti`、`CheckboxGroup`、`Switch`。
 - 字段定义只编译为顶层 `form.add_component` actions；ai-chat 从同一动作草稿派生展示行，用户编辑直接写回 payload。
 - 修改现有字段属性或选项，在根层或真实锚点前后插入，删除、移动组件。
 - 仅转换明确标记为未保存的新字段；有损转换先澄清。
@@ -73,7 +81,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 缺少 `form.add_component`、动作版本、组件目录或空白画布证明时，编译器拒绝生成完整表单。字段 `name`、`clientRef`、选项值和可写属性均由 Python 编译器校验。
 
-组件候选按本地九种组件与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。其余非法字段值或引用继续按校验失败中止。
+组件候选按本地十种组件与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。其余非法字段值或引用继续按校验失败中止。
 
 目录授权针对本轮新增或修改，不要求完整快照中的未修改节点也在新增目录中。例如画布已有 `DepartmentSelect`，用户要求“生成学生信息表：字段有姓名”时，保留部门节点，仅追加已授权的 `Input` 姓名字段；不能因此整批拒绝，也不生成额外部门字段。既有节点仍须满足单层结构、非空组件名与唯一非空 ID，命名、位置、字段数和非空画布禁止覆盖等检查保留。请求新增或修改未授权组件仍明确拒绝。详见[组件动作边界](./specs/actions.md#组件动作)。
 
@@ -239,14 +247,14 @@ ready、有效契约、匹配 kind、注册组件与当前业务白名单必须�
 python3 -B -m unittest discover -s specialized-agent-package/tests -q
 ```
 
-回归须覆盖四种提案状态、9 种生成组件、唯一 actions 草稿、无重复快照、无持久化 ID、空白 Flow 限制、字段命名、保留名、重复 clientRef、选项完整性、可写属性、增量动作目标、依赖及位置选择子集和唯一最终事件。`test_capability_refusal.py` 额外覆盖缺失/空能力目录、禁用及未知属性拒绝、整批拒绝、真实权限保留、宿主候选交集与最终拒绝事件。`test_output_preview.py` 的单提案回归需验证字典、通用映射、属性对象和不可变 dataclass 返回值均只输出一次完整提案、唯一业务事件及诊断，并保留失败对象的错误码和中止标记；本次结果由实施会话回填。`test_host_context.py` 额外验证不同形态与过期 compiler 上下文、本轮快照隔离、并发运行互不串单、缺失 handler 快照仍拒绝动作，以及上下文诊断脱敏和原生失败诊断保留。旧三组件编译器只作为兼容模块保留，不注册为生产 Pipeline，也不参与新建表单输出。
+回归须覆盖四种提案状态、10 种生成组件、唯一 actions 草稿、无重复快照、无持久化 ID、空白 Flow 限制、字段命名、保留名、重复 clientRef、选项完整性、可写属性、增量动作目标、依赖及位置选择子集和唯一最终事件。`test_capability_refusal.py` 额外覆盖缺失/空能力目录、禁用及未知属性拒绝、整批拒绝、真实权限保留、宿主候选交集与最终拒绝事件。`test_output_preview.py` 的单提案回归需验证字典、通用映射、属性对象和不可变 dataclass 返回值均只输出一次完整提案、唯一业务事件及诊断，并保留失败对象的错误码和中止标记；本次结果由实施会话回填。`test_host_context.py` 额外验证不同形态与过期 compiler 上下文、本轮快照隔离、并发运行互不串单、缺失 handler 快照仍拒绝动作，以及上下文诊断脱敏和原生失败诊断保留。旧三组件编译器只作为兼容模块保留，不注册为生产 Pipeline，也不参与新建表单输出。
 
 平台验收仍需提供真实 `specialized.builder` SDK，并验证完整 JSON 交付、ai-chat 一次性渲染、设计器事务执行、Apply 幂等、一次撤销、保存重开、`clientRef -> final ID` 回执、SSE 重连去重、取消和 revision 冲突处理。
 
 
-## 七组件属性能力
+## 已登记组件属性能力
 
-属性路径使用既有受控 IR 与确定性提案编译，支持 `Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`SelectSingle`、`SelectMulti`。自然语言意图由平台 Native Capability 解析；Python 负责目标、能力、值及输出校验，不依赖独立关键词分类器。
+属性路径使用既有受控 IR 与确定性提案编译，支持 `Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`Radio.Group`、`CheckboxGroup`、`SelectSingle`、`SelectMulti`、`RangePicker`、`CascaderSelect`、`Upload`、`CustomText`、`CustomButton`、`Divider`、`ImageUpload`、`Switch`、`CustomParagraph`、`CustomSlider`、`Rating`。自然语言意图由平台 Native Capability 解析；Python 负责目标、能力、值及输出校验，不依赖独立关键词分类器。
 
 - `proposal.begin.slots.result_kind=property_changes`：后接 `form.property.change`。
 - `property_query`：后接 `form.property.query`，只读输出，不要求写动作版本。

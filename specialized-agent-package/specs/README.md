@@ -44,6 +44,17 @@ form_generation/
         ├── InputTextArea.py  # 对应 Input.TextArea
         ├── NumberPicker.py
         ├── DatePicker.py
+        ├── RangePicker.py
+        ├── CascaderSelect.py
+        ├── Upload.py
+        ├── CustomText.py
+        ├── CustomButton.py
+        ├── Divider.py
+        ├── ImageUpload.py
+        ├── Switch.py
+        ├── CustomParagraph.py
+        ├── CustomSlider.py
+        ├── Rating.py
         ├── TimePicker.py
         ├── SelectSingle.py
         ├── SelectMulti.py
@@ -51,8 +62,11 @@ form_generation/
             ├── __init__.py
             ├── text.py      # 文本默认值、长度限制等共享处理
             ├── temporal.py  # 日期时间默认值、范围等共享处理
+            ├── helper.py    # 辅助组件真实公共子集与共享行为
             └── choice.py    # 选项身份、默认项等共享处理
 ```
+
+日期、日期区间、级联选择和附件的来源规则分别见[日期时间](./components/temporal.md)、[日期区间](./components/date-range.md)、[级联选择](./components/cascader.md)、[附件](./components/attachment.md)。本次新增三类只登记属性和知识说明，基础字段生成范围保持十种；说明索引与生成目录分别管理。随后八类转换见[静态内容](./components/static-content.md)、[按钮](./components/button.md)、[图片／轮播图](./components/media.md)、[开关／评分](./components/switch-rating.md)；当前二十类属性登记，辅助组件以真实公共子集组合，不能将文本内容对齐混为标题对齐。
 
 对外继续使用 `compile_form_proposal()`。内部通过 `action_rules.validate_action()` 校验动作，通过 `components.get_component_rules(componentName)` 获取已组合的规则；`property_names(componentName)` 提供属性集合。注册表返回的规则用于读取快照、操作语义、校验、模拟和依赖处理，宿主授权仍由属性编排层验证。
 
