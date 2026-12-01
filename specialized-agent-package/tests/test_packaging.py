@@ -180,7 +180,19 @@ class PackagingTests(unittest.TestCase):
             "form_generation/components/__init__.py",
             "form_generation/components/definitions/__init__.py",
             "form_generation/components/definitions/NumberPicker.py",
+            "form_generation/components/definitions/RangePicker.py",
+            "form_generation/components/definitions/CascaderSelect.py",
+            "form_generation/components/definitions/Upload.py",
+            "form_generation/components/definitions/CustomText.py",
+            "form_generation/components/definitions/CustomButton.py",
+            "form_generation/components/definitions/Divider.py",
+            "form_generation/components/definitions/ImageUpload.py",
+            "form_generation/components/definitions/Switch.py",
+            "form_generation/components/definitions/CustomParagraph.py",
+            "form_generation/components/definitions/CustomSlider.py",
+            "form_generation/components/definitions/Rating.py",
             "form_generation/components/definitions/_shared/__init__.py",
+            "form_generation/components/definitions/_shared/helper.py",
             "form_generation/components/definitions/_shared/text.py",
             "form_generation/components/definitions/_shared/temporal.py",
             "form_generation/components/definitions/_shared/choice.py",
@@ -196,13 +208,14 @@ class PackagingTests(unittest.TestCase):
             names = set(archive.namelist())
         self.assertIn("form_generation/action_rules/component.py", names)
         self.assertIn("form_generation/components/__init__.py", names)
-        for module in ("Input", "InputTextArea", "NumberPicker", "DatePicker", "TimePicker", "SelectSingle", "SelectMulti"):
+        for module in ("Input", "InputTextArea", "NumberPicker", "DatePicker", "TimePicker", "SelectSingle", "SelectMulti", "RangePicker", "CascaderSelect", "Upload", "CustomText", "CustomButton", "Divider", "ImageUpload", "Switch", "CustomParagraph", "CustomSlider", "Rating"):
             self.assertIn(f"form_generation/components/definitions/{module}.py", names)
-        for module in ("text", "temporal", "choice"):
+        for module in ("text", "temporal", "choice", "helper"):
             self.assertIn(f"form_generation/components/definitions/_shared/{module}.py", names)
         self.assertIn("release_config.json", names)
         self.assertIn("specs/actions.md", names)
-        self.assertIn("specs/components/temporal.md", names)
+        for document in ("temporal", "date-range", "cascader", "attachment", "static-content", "media", "button", "switch-rating"):
+            self.assertIn(f"specs/components/{document}.md", names)
         self.assertFalse(any("tests/" in name or "__pycache__/" in name for name in names))
 
 

@@ -48,9 +48,9 @@
 
 | action | payload 与含义 | 能力与校验边界 |
 | --- | --- | --- |
-| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 九种生成组件范围；宿主组件目录、可写属性及位置 |
-| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性 |
-| `form.update_component_options` | 目标身份；`options` | 仅 SelectSingle/SelectMulti/CheckboxGroup；宿主 options 可写声明及真实选项身份 |
+| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 十种生成组件范围（含 Radio.Group）；宿主组件目录、可写属性及位置 |
+| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；仅属性登记的 RangePicker/CascaderSelect/Upload 及 CustomText/CustomButton/Divider/ImageUpload/CustomParagraph/CustomSlider/Rating 须用语义属性路径，禁止原始 props 绕行 |
+| `form.update_component_options` | 目标身份；`options` | 仅 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti；宿主 options 可写声明及真实选项身份；该原始动作不等同于语义属性补丁处理器 |
 | `form.move_component` | 目标身份；`target` | 节点存在、位置合法；完整顺序和引用由宿主复验 |
 | `form.remove_component` | 目标身份 | 删除已有画布节点；引用检查和事务由宿主执行 |
 | `form.convert_component` | 目标身份；`componentName`（既有输入也读取 `targetComponentName`） | 原节点明确未保存；目标组件有授权；属性迁移交给受支持处理器 |

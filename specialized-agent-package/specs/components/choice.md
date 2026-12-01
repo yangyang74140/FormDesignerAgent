@@ -1,28 +1,26 @@
-# 选项族：SelectSingle、SelectMulti、CheckboxGroup
+# 选项族：单选框、复选框、下拉单选、下拉复选
 
-SelectSingle、SelectMulti 支持[公共属性规则](../properties.md)及选项语义。CheckboxGroup 当前仅支持字段生成和通用选项动作，不开放七组件属性编译路径。
+2026-11-30 按指定真实设计器全量复核四组件：`Radio.Group`（单选框）、`CheckboxGroup`（复选框）、`SelectSingle`（下拉单选）、`SelectMulti`（下拉复选）。本地规则、模型目录元数据和知识说明均已登记。专有来源、面板项与四模式差异分别见[单／复选框](./choice-groups.md)及[下拉组件](./dropdown.md)；总来源对账见[核验清单](../../../doc/component-property-inventory.md)。本地规则不代表真实宿主授权或已部署。
 
 ## 生成与修改的选项形态
 
-字段定义 IR 使用 `options:[{label:"显示名",value:"真实业务值"}]`，要求非空、value 唯一并遵守宿主数量限制。生成器不分配已有选项的持久化身份。
+四组件的字段定义 IR 均使用 `options:[{label:"显示名",value:"真实业务值"}]`，要求非空、value 唯一并遵守宿主数量限制。生成器不分配持久化 primaryKey，也不开放七槽位之外的高级新增配置。`Radio.Group` 新登记生成链路仍检查真实 create 授权，不能因 Renderer 已支持就生成未授权属性。类型澄清中的“单选／多选”不再默认映射下拉，要求选择单选框／下拉单选或复选框／下拉复选；旧称复选框组／下拉多选仍保留识别。提示中的具体候选仍只取当前宿主真实可创建目录，不让新登记组件绕过无表单澄清或新增授权。
 
-属性修改使用宿主真实 options 复合结构，包括 dataSource、isColor 等。每个选项必须保留 primaryKey、value、disabled、activeKey；primaryKey 与 value 各自唯一。既有选项的业务 value、目录和父子关联不得改变。当前属性编译器拒绝删除既有选项，因为完整引用检查尚需宿主能力，不把 handlerId 存在视为删除已安全。
+已有属性 `options` 的真实宿主处理器 `option-patches.v1` 接收非空数组，每项 `{primaryKey,label?,disabled?,color?}`，必须至少修改一个字段；不重复 primaryKey、不以标签或下标猜身份。补丁只引用已有选项，保留原 options 数组或 dataSource 对象形态、业务 value、顺序、未知配置、关联目录、父关系及 nextValueSeed。不能通过该补丁增加或删除选项、改变 value、设置 activeKey 或透传关联配置。完整 dataSource 对象仅在宿主另行明确声明相应 schema/handler 时接受，仍禁止增删、改身份、修改／遗漏关联和未知键。
 
-通用 `form.update_component_options` 当前只检查组件类型与 options 可写性；不能据此声称它已有上述属性路径的全部结构、保存锁与引用校验。
+选项候选校验要求真实唯一 primaryKey/value，至少一个启用项，默认项不得停用，单选至多一个默认项。同批默认值会自动启用选项，因此同时显式停用同一项属于冲突，整批拒绝。已保存字段的选项及颜色受保存锁约束。
 
-## 具体组件差异
+通用 `form.update_component_options` 沿用既有原始动作检查：组件类型、options 可写性及原始能力约束。它尚未实现属性补丁路径的全部结构、保存锁与引用校验，不能据此声称可安全删除、迁移身份或绕行关联配置暂缓。
 
-| 属性 | SelectSingle | SelectMulti |
-| --- | --- | --- |
-| defaultValue | 单个真实选项 value 字符串 | 唯一 value 字符串数组 |
-| clear 默认值 | 删除局部 defaultValue，并清空 activeKey | defaultValue=[]，清空 activeKey |
-| 默认项 | 至多一个，且明确 disabled=false | 多个，均须明确启用 |
-| allowClear | 支持，默认 true | 不在当前专有属性目录 |
-| popupMatchSelectWidth、showSearch | 布尔 | 布尔 |
-| selectAll、supportReverseSelect | 不支持 | 布尔；反选默认 true |
-| maxCountEnable/maxTagCount/maxCountMessage | 不支持 | 开关、至少 1 的有限数值、字符串；后两项依赖开关 |
-| selectionLimit | 不支持 | `{count:1–1000整数,message?:最多200字字符串}`；需要宿主 schema/handler；clear/reset 为 null，关闭并清理数量和提示 |
+## 默认项与颜色
 
-设置默认值同步 dataSource[].activeKey；更新选项同步默认值与颜色开关。SelectMulti 最终默认项数量不得超过已启用的选择数量限制。原始 label 不能替代 value。复制默认值仍需检查目标真实选项存在且启用。
+单选默认值使用已有业务 value 字符串，空串表示无默认项；多选使用唯一字符串数组。设置默认值同步 activeKey 并自动设置所选项 disabled=false；若已有 defaultValueConfig，一并同步 custom/undefined。清空、重置的具体单选存储差异见组件规范，不能统一写 null。默认值依赖同批选项配置，不能缺选依赖后静默代选。复制仍需来源可读、目标真实 value 存在和目标类型兼容。
 
-relatedField 需要专用处理器和远程元数据。options 修改需要明确保存锁状态；已保存字段不开放该属性路径。placeholder 默认“请选择”。
+颜色是选项内子项，语义 `enableColor` 要求成组专用处理器与 schema，原子同步 options.isColor/enableColor 及 activeKey 对应的默认值／已有模式；关闭逐项清空 color。开启时保留明确色值，缺色返回澄清，不在 Agent 自动生成随机值；可先提交明确颜色补丁再启用。历史数组到复杂颜色配置的迁移未开放；真实下拉目录只有单项 color 补丁，没有独立颜色开关处理器。
+
+## 共用边界
+
+- 选项族共用真实公共标题、描述、权限和身份约束；下拉独有占位提示、搜索、宽度等，单／复选框不得因此得到这些属性。
+- 选择关联表单字段、关联知识库目录及公式／监控等配置依赖接口的入口按当前约定暂缓，既有资料原样保留，不能手填 ID 或任意对象绕行。自定义选项内的“关联父字段”从本表单 Schema 读取候选，属于静态配置，独立语义 relatedParentField 核验父子身份、真实业务 value、关系及循环；无法安全表达跨节点依赖的改绑要求先解除再建立，不用整批无环冒充勾选子集安全。需要真实专用处理器，当前目录未开放，不能借普通 options 补丁改写。
+- 字段生成及原始动作仅单层 Flow；语义属性修改、查询、复制、撤销仍只限 PC Flow。四模式的面板和 Renderer 事实不扩张这些门禁。
+- 真实宿主当前仅下拉两组件登记 create／属性目录；单选框／复选框虽然可由 Renderer 渲染，但真实 create 白名单及属性目录均仍待接入。模型元数据只补已有真实目录项的中文名，不创造 operations、schema 或 handler。

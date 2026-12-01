@@ -1,0 +1,290 @@
+- generic [ref=e4]:
+  - banner [ref=e5]:
+    - generic [ref=e6]:
+      - generic [ref=e7]:
+        - generic [ref=e8]: SD
+        - generic [ref=e9]:
+          - paragraph [ref=e10]: AI调试平台
+          - paragraph [ref=e11]: 代理组件工作区
+      - navigation "主导航" [ref=e12]:
+        - button "公共会话" [ref=e13] [cursor=pointer]
+        - button "组件测试" [ref=e14] [cursor=pointer]
+        - button "助手列表" [ref=e15] [cursor=pointer]
+        - button "单会话" [ref=e16] [cursor=pointer]
+        - button "接口示例" [ref=e17] [cursor=pointer]
+  - main [ref=e18]:
+    - generic [ref=e19]:
+      - paragraph
+      - heading "先测试组件，再接入 Agent" [level=1] [ref=e20]
+      - paragraph [ref=e21]: 新增组件不需要反复通过真实对话调试。选择组件、编辑 JSON Props、实时确认渲染结果，验证通过后只需把 componentId 加入业务 profile。
+    - generic [ref=e22]:
+      - complementary [ref=e23]:
+        - generic [ref=e24]:
+          - paragraph [ref=e25]: 组件目录
+          - generic [ref=e26]: 40 个
+        - generic [ref=e27]:
+          - button "表单单选 共享 shared.menu-radio" [ref=e28] [cursor=pointer]:
+            - generic [ref=e29]:
+              - generic [ref=e30]: 表单单选
+              - generic [ref=e31]: 共享
+            - paragraph [ref=e32]: shared.menu-radio
+          - button "应用归属部门 业务 app-creation.department" [ref=e33] [cursor=pointer]:
+            - generic [ref=e34]:
+              - generic [ref=e35]: 应用归属部门
+              - generic [ref=e36]: 业务
+            - paragraph [ref=e37]: app-creation.department
+          - button "应用分类选择 业务 app-creation.category" [ref=e38] [cursor=pointer]:
+            - generic [ref=e39]:
+              - generic [ref=e40]: 应用分类选择
+              - generic [ref=e41]: 业务
+            - paragraph [ref=e42]: app-creation.category
+          - button "确认创建应用 业务 app-creation.confirm" [ref=e43] [cursor=pointer]:
+            - generic [ref=e44]:
+              - generic [ref=e45]: 确认创建应用
+              - generic [ref=e46]: 业务
+            - paragraph [ref=e47]: app-creation.confirm
+          - button "应用创建结果 业务 app-creation.result" [ref=e48] [cursor=pointer]:
+            - generic [ref=e49]:
+              - generic [ref=e50]: 应用创建结果
+              - generic [ref=e51]: 业务
+            - paragraph [ref=e52]: app-creation.result
+          - button "添加表格确认 共享 shared.table-add-confirm" [ref=e53] [cursor=pointer]:
+            - generic [ref=e54]:
+              - generic [ref=e55]: 添加表格确认
+              - generic [ref=e56]: 共享
+            - paragraph [ref=e57]: shared.table-add-confirm
+          - button "客户信息卡 共享 shared.customer-card" [ref=e58] [cursor=pointer]:
+            - generic [ref=e59]:
+              - generic [ref=e60]: 客户信息卡
+              - generic [ref=e61]: 共享
+            - paragraph [ref=e62]: shared.customer-card
+          - button "结构化数据表 共享 shared.data-table" [ref=e63] [cursor=pointer]:
+            - generic [ref=e64]:
+              - generic [ref=e65]: 结构化数据表
+              - generic [ref=e66]: 共享
+            - paragraph [ref=e67]: shared.data-table
+          - button "活动时间线 共享 shared.activity-timeline" [ref=e68] [cursor=pointer]:
+            - generic [ref=e69]:
+              - generic [ref=e70]: 活动时间线
+              - generic [ref=e71]: 共享
+            - paragraph [ref=e72]: shared.activity-timeline
+          - button "新建表单确认 共享 shared.form-create-confirm" [ref=e73] [cursor=pointer]:
+            - generic [ref=e74]:
+              - generic [ref=e75]: 新建表单确认
+              - generic [ref=e76]: 共享
+            - paragraph [ref=e77]: shared.form-create-confirm
+          - button "表单变更确认 共享 shared.form-change-confirm" [ref=e78] [cursor=pointer]:
+            - generic [ref=e79]:
+              - generic [ref=e80]: 表单变更确认
+              - generic [ref=e81]: 共享
+            - paragraph [ref=e82]: shared.form-change-confirm
+          - button "需求澄清 共享 shared.clarification" [ref=e83] [cursor=pointer]:
+            - generic [ref=e84]:
+              - generic [ref=e85]: 需求澄清
+              - generic [ref=e86]: 共享
+            - paragraph [ref=e87]: shared.clarification
+          - button "表单问题澄清 业务 form.clarification" [ref=e88] [cursor=pointer]:
+            - generic [ref=e89]:
+              - generic [ref=e90]: 表单问题澄清
+              - generic [ref=e91]: 业务
+            - paragraph [ref=e92]: form.clarification
+          - button "表单 AI 输入框 业务 form.ai-input" [ref=e93] [cursor=pointer]:
+            - generic [ref=e94]:
+              - generic [ref=e95]: 表单 AI 输入框
+              - generic [ref=e96]: 业务
+            - paragraph [ref=e97]: form.ai-input
+          - button "自定义区块布局预览 共享 page.preview" [ref=e98] [cursor=pointer]:
+            - generic [ref=e99]:
+              - generic [ref=e100]: 自定义区块布局预览
+              - generic [ref=e101]: 共享
+            - paragraph [ref=e102]: page.preview
+          - button "表单选择确认 共享 shared.form-add-confirm" [ref=e103] [cursor=pointer]:
+            - generic [ref=e104]:
+              - generic [ref=e105]: 表单选择确认
+              - generic [ref=e106]: 共享
+            - paragraph [ref=e107]: shared.form-add-confirm
+          - button "需求分析 共享 runtime.demand-analysis" [ref=e108] [cursor=pointer]:
+            - generic [ref=e109]:
+              - generic [ref=e110]: 需求分析
+              - generic [ref=e111]: 共享
+            - paragraph [ref=e112]: runtime.demand-analysis
+          - button "确认方案 共享 runtime.plan-confirmation" [ref=e113] [cursor=pointer]:
+            - generic [ref=e114]:
+              - generic [ref=e115]: 确认方案
+              - generic [ref=e116]: 共享
+            - paragraph [ref=e117]: runtime.plan-confirmation
+          - button "运行错误提示 共享 runtime.run-error" [ref=e118] [cursor=pointer]:
+            - generic [ref=e119]:
+              - generic [ref=e120]: 运行错误提示
+              - generic [ref=e121]: 共享
+            - paragraph [ref=e122]: runtime.run-error
+          - button "A业务受理单 业务 alpha.intake" [ref=e123] [cursor=pointer]:
+            - generic [ref=e124]:
+              - generic [ref=e125]: A业务受理单
+              - generic [ref=e126]: 业务
+            - paragraph [ref=e127]: alpha.intake
+          - button "A业务评分 业务 alpha.score" [ref=e128] [cursor=pointer]:
+            - generic [ref=e129]:
+              - generic [ref=e130]: A业务评分
+              - generic [ref=e131]: 业务
+            - paragraph [ref=e132]: alpha.score
+          - button "A业务检查清单 业务 alpha.checklist" [ref=e133] [cursor=pointer]:
+            - generic [ref=e134]:
+              - generic [ref=e135]: A业务检查清单
+              - generic [ref=e136]: 业务
+            - paragraph [ref=e137]: alpha.checklist
+          - button "A业务趋势 业务 alpha.trend" [ref=e138] [cursor=pointer]:
+            - generic [ref=e139]:
+              - generic [ref=e140]: A业务趋势
+              - generic [ref=e141]: 业务
+            - paragraph [ref=e142]: alpha.trend
+          - button "A业务建议 业务 alpha.recommendation" [ref=e143] [cursor=pointer]:
+            - generic [ref=e144]:
+              - generic [ref=e145]: A业务建议
+              - generic [ref=e146]: 业务
+            - paragraph [ref=e147]: alpha.recommendation
+          - button "A负责人工作台 业务 alpha.owner-panel" [ref=e148] [cursor=pointer]:
+            - generic [ref=e149]:
+              - generic [ref=e150]: A负责人工作台
+              - generic [ref=e151]: 业务
+            - paragraph [ref=e152]: alpha.owner-panel
+          - button "A业务摘要 业务 alpha.summary" [ref=e153] [cursor=pointer]:
+            - generic [ref=e154]:
+              - generic [ref=e155]: A业务摘要
+              - generic [ref=e156]: 业务
+            - paragraph [ref=e157]: alpha.summary
+          - button "B预算看板 业务 beta.budget" [ref=e158] [cursor=pointer]:
+            - generic [ref=e159]:
+              - generic [ref=e160]: B预算看板
+              - generic [ref=e161]: 业务
+            - paragraph [ref=e162]: beta.budget
+          - button "B风险提示 业务 beta.risk" [ref=e163] [cursor=pointer]:
+            - generic [ref=e164]:
+              - generic [ref=e165]: B风险提示
+              - generic [ref=e166]: 业务
+            - paragraph [ref=e167]: beta.risk
+          - button "B审批进度 业务 beta.approval" [ref=e168] [cursor=pointer]:
+            - generic [ref=e169]:
+              - generic [ref=e170]: B审批进度
+              - generic [ref=e171]: 业务
+            - paragraph [ref=e172]: beta.approval
+          - button "B资金台账 业务 beta.ledger" [ref=e173] [cursor=pointer]:
+            - generic [ref=e174]:
+              - generic [ref=e175]: B资金台账
+              - generic [ref=e176]: 业务
+            - paragraph [ref=e177]: beta.ledger
+          - button "B财务摘要 业务 beta.summary" [ref=e178] [cursor=pointer]:
+            - generic [ref=e179]:
+              - generic [ref=e180]: B财务摘要
+              - generic [ref=e181]: 业务
+            - paragraph [ref=e182]: beta.summary
+          - button "B预测提示 业务 beta.forecast" [ref=e183] [cursor=pointer]:
+            - generic [ref=e184]:
+              - generic [ref=e185]: B预测提示
+              - generic [ref=e186]: 业务
+            - paragraph [ref=e187]: beta.forecast
+          - button "B推荐动作 业务 beta.action" [ref=e188] [cursor=pointer]:
+            - generic [ref=e189]:
+              - generic [ref=e190]: B推荐动作
+              - generic [ref=e191]: 业务
+            - paragraph [ref=e192]: beta.action
+          - button "C服务工单 业务 gamma.ticket" [ref=e193] [cursor=pointer]:
+            - generic [ref=e194]:
+              - generic [ref=e195]: C服务工单
+              - generic [ref=e196]: 业务
+            - paragraph [ref=e197]: gamma.ticket
+          - button "C SLA计时 业务 gamma.sla" [ref=e198] [cursor=pointer]:
+            - generic [ref=e199]:
+              - generic [ref=e200]: C SLA计时
+              - generic [ref=e201]: 业务
+            - paragraph [ref=e202]: gamma.sla
+          - button "C知识命中 业务 gamma.knowledge" [ref=e203] [cursor=pointer]:
+            - generic [ref=e204]:
+              - generic [ref=e205]: C知识命中
+              - generic [ref=e206]: 业务
+            - paragraph [ref=e207]: gamma.knowledge
+          - button "C满意度 业务 gamma.satisfaction" [ref=e208] [cursor=pointer]:
+            - generic [ref=e209]:
+              - generic [ref=e210]: C满意度
+              - generic [ref=e211]: 业务
+            - paragraph [ref=e212]: gamma.satisfaction
+          - button "C升级建议 业务 gamma.escalation" [ref=e213] [cursor=pointer]:
+            - generic [ref=e214]:
+              - generic [ref=e215]: C升级建议
+              - generic [ref=e216]: 业务
+            - paragraph [ref=e217]: gamma.escalation
+          - button "C服务摘要 业务 gamma.summary" [ref=e218] [cursor=pointer]:
+            - generic [ref=e219]:
+              - generic [ref=e220]: C服务摘要
+              - generic [ref=e221]: 业务
+            - paragraph [ref=e222]: gamma.summary
+          - button "C处理路径 业务 gamma.route" [ref=e223] [cursor=pointer]:
+            - generic [ref=e224]:
+              - generic [ref=e225]: C处理路径
+              - generic [ref=e226]: 业务
+            - paragraph [ref=e227]: gamma.route
+      - generic [ref=e228]:
+        - generic [ref=e229]:
+          - generic [ref=e230]:
+            - generic [ref=e231]:
+              - heading "表单单选" [level=2] [ref=e232]
+              - generic [ref=e233]: LIVE PREVIEW
+            - paragraph [ref=e234]: 展示 Agent 返回的表单列表，确认后发送所选表单名称，并在上下文中携带表单 ID。
+          - button "回到会话" [ref=e235] [cursor=pointer]
+        - generic [ref=e236]:
+          - generic [ref=e237]:
+            - paragraph [ref=e238]: Rendered surface
+            - generic [ref=e239]: 1.0.0
+          - generic [ref=e240]:
+            - button "选择表单，收起" [expanded] [ref=e241] [cursor=pointer]:
+              - generic [ref=e242]: 选择表单
+            - generic [ref=e247]:
+              - group "选择表单" [ref=e248]:
+                - searchbox "搜索选项" [ref=e250]
+                - generic [ref=e251]:
+                  - generic "流程表" [ref=e252] [cursor=pointer]:
+                    - radio "流程表" [ref=e253]
+                    - generic [aria-hidden] [ref=e254]: "1"
+                  - generic "数据表" [ref=e256] [cursor=pointer]:
+                    - radio "数据表" [ref=e257]
+                    - generic [aria-hidden] [ref=e258]: "2"
+                  - generic "监控测试11" [ref=e260] [cursor=pointer]:
+                    - radio "监控测试11" [ref=e261]
+                    - generic [aria-hidden] [ref=e262]: "3"
+                  - generic "会议申请表" [ref=e264] [cursor=pointer]:
+                    - radio "会议申请表" [ref=e265]
+                    - generic [aria-hidden] [ref=e266]: "4"
+                  - generic "部门审批表" [ref=e268] [cursor=pointer]:
+                    - radio "部门审批表" [ref=e269]
+                    - generic [aria-hidden] [ref=e270]: "5"
+                  - generic "访客登记表" [ref=e272] [cursor=pointer]:
+                    - radio "访客登记表" [ref=e273]
+                    - generic [aria-hidden] [ref=e274]: "6"
+                  - generic "报销申请表" [ref=e276] [cursor=pointer]:
+                    - radio "报销申请表" [ref=e277]
+                    - generic [aria-hidden] [ref=e278]: "7"
+              - button "确认选择" [disabled] [ref=e281]
+      - complementary [ref=e282]:
+        - generic [ref=e283]:
+          - paragraph [ref=e284]: Props 调试
+          - paragraph [ref=e285]: 直接编辑将传给组件的 JSON。保存到注册表前，先确认空值与异常数据状态。
+          - textbox [ref=e286]: "{ \"title\": \"选择表单\", \"items\": [ { \"id\": \"2112836440852271104\", \"name\": \"流程表\", \"menuType\": \"1\", \"formType\": \"1\", \"sortOrder\": 8 }, { \"id\": \"2112834410502950912\", \"name\": \"数据表\", \"menuType\": \"1\", \"formType\": \"0\", \"sortOrder\": 7 }, { \"id\": \"2110246501557174272\", \"name\": \"监控测试11\", \"menuType\": \"1\", \"formType\": \"1\", \"sortOrder\": 6 }, { \"id\": \"2110246501557174273\", \"name\": \"会议申请表\" }, { \"id\": \"2110246501557174274\", \"name\": \"部门审批表\" }, { \"id\": \"2110246501557174275\", \"name\": \"访客登记表\" }, { \"id\": \"2110246501557174276\", \"name\": \"报销申请表\" } ] }"
+        - generic [ref=e287]:
+          - paragraph [ref=e288]: 运行上下文
+          - generic [ref=e289]:
+            - generic [ref=e290]:
+              - text: 人员类型
+              - combobox "人员类型" [ref=e291]:
+                - option "A人员" [selected]
+                - option "B人员"
+                - option "C人员"
+            - generic [ref=e292]:
+              - text: 业务类型
+              - combobox "业务类型" [ref=e293]:
+                - option "A · 运营受理" [selected]
+                - option "B · 财务协作"
+                - option "C · 服务支持"
+        - generic [ref=e294]:
+          - paragraph [ref=e295]: Contract
+          - paragraph [ref=e296]: shared.menu-radio
+          - paragraph [ref=e297]: Agent 只需要知道这个稳定 ID，不需要知道 React 组件文件路径。

@@ -1,34 +1,37 @@
 """NumberPicker properties and paired numeric defaults."""
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping
 
 from ..common import PropertyRule, boolean, default_snapshot, enum, number, simulate_default, string, validate_default
 from ..validation import reject, validate_schema
 
 PROPERTIES = {
-    "placeholder": string(reset="请输入数字", has_reset=True),
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), description='数字默认值为 {mode:"undefined"} 或 {mode:"custom",value:有限数字}；不接受字符串、布尔或 formula，静态值须满足最终数值范围'),
-    "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset"), description="最小值和最大值成组配置，每侧为 {value:有限数字,message?:最多200字}；省略边界表示关闭，最小值不得大于最大值"),
-    "precision": number(0, 10, default=0, has_default=True, saved_lock=True),
-    "numberType": enum(["numeric", "permille", "percent"], default="numeric", has_default=True, saved_lock=True),
-    "showAmountInUppercase": boolean(),
-    "amountInUppercase": enum(["inner", "outer"], default="outer", has_default=True, prerequisite="showAmountInUppercase"),
-    "thousandsSeparator": boolean(),
-    "step": number(0, default=1, has_default=True),
-    "innerAfter": string(reset="", has_reset=True),
-    "minEnable": boolean(),
-    "min": number(prerequisite="minEnable"),
-    "minMessage": string(prerequisite="minEnable"),
-    "maxEnable": boolean(),
-    "max": number(prerequisite="maxEnable"),
-    "maxMessage": string(prerequisite="maxEnable"),
+    "placeholder": string(reset="请输入数字", has_reset=True, label="占位提示", aliases=("占位符", "提示文字")),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", description='面板模式为无、自定义、公式编辑器；本地接受 {mode:"undefined"} 或 {mode:"custom",value:有限数字}，0 合法。value 是存储值，百分比显示乘100、千分比乘1000；不接受字符串或布尔；clear/reset 成对清理模式与内容，unset 不支持。公式编辑器配置依赖接口，当前暂不支持通过 Agent 配置'),
+    "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset"), label="数值范围", aliases=("最小值和最大值",), description="成组处理面板最小值、最大值及各自提示内容，每侧为 {value:有限数字,message?:最多200字}；比较包含端点的存储值，不按百分比显示值比较，也不夹紧输入。省略边界关闭并删除旧值和提示，clear/reset 为 {}；unset 不支持"),
+    "precision": number(0, 10, default=0, has_default=True, saved_lock=True, label="小数位数", aliases=("精度",), description="面板 NumberSetter 为有限数值0–10，未声明整数精度；显示 helper 向下取整。真实语义目录额外收窄为整数0–10，仍取本轮目录交集；保存后锁定。仅显示精度，不擅自增加静态默认值小数位校验"),
+    "numberType": enum(["numeric", "permille", "percent"], default="numeric", has_default=True, saved_lock=True, label="类型", aliases=("数字类型", "数值类型"), options=(("numeric", "数值"), ("permille", "千分比"), ("percent", "百分比")), description="存储值保持不变：numeric直接显示，percent乘100显示并回写除100，permille乘1000显示并回写除1000；类型后缀%/‰优先于单位；保存后锁定"),
+    "showAmountInUppercase": boolean(default=False, has_default=True, label="金额大写", description="默认false；仅类型numeric时展示金额大写，其他类型保留配置但不显示；不更改数字存储值"),
+    "amountInUppercase": enum(["inner", "outer"], default="outer", has_default=True, prerequisite="showAmountInUppercase", label="金额大写显示", options=(("inner", "大写显示在输入框内"), ("outer", "大写显示在输入框外")), description="依赖金额大写开启，默认outer；inner与单位并列，outer在输入框外；仅numeric生效"),
+    "thousandsSeparator": boolean(default=False, has_default=True, label="千位分隔符", aliases=("千分位分隔符",), description="仅格式化显示，输入解析去掉逗号，不把分隔符写入数值"),
+    "step": number(0, default=1, has_default=True, label="步长", description="有限数值且不小于0，默认1，0合法；PC步进器按显示值增减，percent/permille的存储增量分别为step/100和step/1000；移动端保留面板配置但无步进器、不消费step"),
+    "innerAfter": string(default="", has_default=True, reset="", has_reset=True, label="单位", description="默认空串，显示时去除首尾空白；仅numeric使用单位，percent/permille由%/‰覆盖；真实语义目录限制50字，本地不猜面板未声明的上限"),
+    "minEnable": boolean(default=False, has_default=True, label="最小值", aliases=("启用最小值",), description="面板开关；最终开启必须存在有限min。关闭保留已有数值和提示；清理整组请使用numericRange。真实宿主仅开放组合范围，未独立开放此叶子"),
+    "min": number(prerequisite="minEnable", label="最小值数值", description="面板标签为空，位于最小值开关下；此展示名用于消歧。有限存储值，包含端点；依赖最终minEnable=true，真实宿主仅开放numericRange"),
+    "minMessage": PropertyRule({"type": "string", "maxLength": 200}, prerequisite="minEnable", reset="", has_reset=True, label="提示内容（最小值）", aliases=("最小值提示内容", "最小值提示", "提示内容"), description="面板原名提示内容，父项最小值；最多200字来自真实范围目录。空白提示运行时回退数值不能小于边界；真实宿主仅开放numericRange"),
+    "maxEnable": boolean(default=False, has_default=True, label="最大值", aliases=("启用最大值",), description="面板开关；最终开启必须存在有限max。关闭保留已有数值和提示；清理整组请使用numericRange。真实宿主仅开放组合范围，未独立开放此叶子"),
+    "max": number(prerequisite="maxEnable", label="最大值数值", description="面板标签为空，位于最大值开关下；此展示名用于消歧。有限存储值，包含端点；依赖最终maxEnable=true，真实宿主仅开放numericRange"),
+    "maxMessage": PropertyRule({"type": "string", "maxLength": 200}, prerequisite="maxEnable", reset="", has_reset=True, label="提示内容（最大值）", aliases=("最大值提示内容", "最大值提示", "提示内容"), description="面板原名提示内容，父项最大值；最多200字来自真实范围目录。空白提示运行时回退数值不能大于边界；真实宿主仅开放numericRange"),
 }
 
 
 def snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
     props = node.get("props", {})
     if prop == "defaultValue":
+        if "defaultValueConfig" not in props and "defaultValue" in props:
+            return default_snapshot({**props, "defaultValueConfig": _inferred_default_mode(props["defaultValue"])})
         return default_snapshot(props)
     if prop == "numericRange":
         keys = ("minEnable", "min", "minMessage", "maxEnable", "max", "maxMessage")
@@ -77,13 +80,40 @@ def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[
     return None
 
 
+def _inferred_default_mode(value: Any) -> str:
+    if type(value) in (int, float) and math.isfinite(value):
+        return "custom"
+    if isinstance(value, dict) and (value.get("mode") == "formula" or any(key in value for key in ("formulaName", "formulaContent", "formulaContentShow"))):
+        return "formula"
+    if isinstance(value, str) and value.startswith("__FORMULA__") and value[len("__FORMULA__"):].strip():
+        return "formula"
+    if isinstance(value, list):
+        if len(value) == 1 and isinstance(value[0], dict):
+            return _inferred_default_mode(value[0])
+        if len(value) == 2 and isinstance(value[0], str) and value[0].startswith("__FORMULA__"):
+            return _inferred_default_mode(value[0])
+    return "undefined"
+
+
 def validate_candidate(node: Mapping[str, Any], prop: str) -> None:
     props = node.get("props", {})
+    range_properties = {"numericRange", "defaultValue", "min", "max", "minEnable", "maxEnable"}
+    if prop not in range_properties:
+        return
     for bound in ("min", "max"):
-        if props.get(bound + "Enable"):
+        if props.get(bound + "Enable") is True:
             validate_schema(props.get(bound), {"type": "number"})
-    if prop in {"numericRange", "defaultValue", "min", "max", "minEnable", "maxEnable"}:
-        default = props.get("defaultValue")
-        if props.get("defaultValueConfig") == "custom" and type(default) in (int, float):
-            if any(props.get(bound + "Enable") is True and type(props.get(bound)) in (int, float) and (default < props[bound] if bound == "min" else default > props[bound]) for bound in ("min", "max")):
-                reject("INVALID_DEFAULT_RANGE", "默认数字超出配置范围。")
+    default = props.get("defaultValue")
+    mode = props.get("defaultValueConfig", _inferred_default_mode(default))
+    if mode == "custom":
+        validate_schema(default, {"type": "number"})
+        if any(props.get(bound + "Enable") is True and (default < props[bound] if bound == "min" else default > props[bound]) for bound in ("min", "max")):
+            reject("INVALID_DEFAULT_RANGE", "默认数字超出配置范围。")
+
+
+def dependencies(prop: str) -> tuple[str, ...]:
+    if prop == "defaultValue":
+        return ("numericRange", "minEnable", "min", "maxEnable", "max")
+    if prop == "numericRange":
+        return ("minEnable", "min", "maxEnable", "max")
+    return ()

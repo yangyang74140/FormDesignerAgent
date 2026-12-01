@@ -6,7 +6,6 @@ import json
 from typing import Any, Mapping
 
 from .components import COMPONENT_LABELS, FLOW_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
-from .components.common import ACCESS, STORAGE
 from .components.validation import Rejected, reject, validate_schema
 from .host import node_index
 
@@ -32,7 +31,7 @@ def reference_capabilities() -> list[dict[str, Any]]:
 
 def component_reference_index() -> list[dict[str, Any]]:
     return [{"componentName": name, "label": COMPONENT_LABELS[name],
-             "propertyRulesRegistered": name in PROPERTY_COMPONENTS} for name in FLOW_COMPONENTS]
+             "propertyRulesRegistered": name in PROPERTY_COMPONENTS} for name in COMPONENT_LABELS]
 
 
 def _json(value: Any) -> str:
@@ -43,7 +42,7 @@ def _property_description(component: str, prop: str) -> str:
     rules = get_component_rules(component)
     rule = rules.properties[prop]
     details = []
-    storage = f"access.{ACCESS[prop]}" if prop in ACCESS else STORAGE.get(prop)
+    storage = rules.property_storage(prop)
     if storage:
         details.append(f"存储映射 {storage}")
     if rule.schema:
@@ -73,6 +72,8 @@ def _property_description(component: str, prop: str) -> str:
 def _component(slots: Mapping[str, Any], context: Mapping[str, Any]) -> str | None:
     name = slots.get("component_name")
     if name is not None:
+        aliases = {"下拉多选": "SelectMulti", "复选框组": "CheckboxGroup", "图片": "ImageUpload"}
+        name = aliases.get(name, name)
         matches = [key for key, label in COMPONENT_LABELS.items() if name in (key, label)]
         if len(matches) != 1:
             reject("UNSUPPORTED_COMPONENT", f"Agent 尚未登记组件 {name}，不能推测其属性。")
@@ -107,8 +108,9 @@ def compile_component_description(items: list, context: Mapping[str, Any], base:
         if component is None:
             if "property" in slots:
                 reject("TARGET_REQUIRED", "请明确要了解哪一种组件的属性。", True)
-            lines = ["Agent 已登记以下九种基础字段组件；其中七类有属性规则，复选框组和开关尚未登记属性规则："]
-            lines.extend(f"- {COMPONENT_LABELS[name]}（`{name}`）：" + ("已登记属性规则" if name in PROPERTY_COMPONENTS else "仅基础字段生成") for name in FLOW_COMPONENTS)
+            lines = [f"Agent 已登记以下 {len(COMPONENT_LABELS)} 种组件；其中 {len(FLOW_COMPONENTS)} 种支持基础字段生成，{len(PROPERTY_COMPONENTS)} 类有属性规则："]
+            lines.extend(f"- {label}（`{name}`）：" + ("已登记属性规则" if name in PROPERTY_COMPONENTS else "仅基础字段生成")
+                         + ("；当前未登记基础字段生成" if name not in FLOW_COMPONENTS else "") for name, label in COMPONENT_LABELS.items())
         elif component not in PROPERTY_COMPONENTS:
             if "property" in slots:
                 reject("UNSUPPORTED_PROPERTY", f"{COMPONENT_LABELS[component]}尚未登记属性规则，不能推测可配置项。")
@@ -126,6 +128,8 @@ def compile_component_description(items: list, context: Mapping[str, Any], base:
                     properties = [prop]
             lines = [f"{COMPONENT_LABELS[component]}（`{component}`）的 Agent 已登记属性规则如下："]
             lines.extend(_property_description(component, prop) for prop in properties)
+            if component not in FLOW_COMPONENTS:
+                lines.append("此组件当前仅登记属性规则，未登记基础字段生成；不能通过 form.field.define 新增。")
             lines.append("数据库字段名称 `name`、`id` 和 `identifiers` 是身份信息：新增 name 受命名规则约束，已有字段身份不能通过普通属性修改。")
         lines.append("以上是 Agent 已登记规则，不保证覆盖设计器全部组件或面板项，也不表示宿主本轮已授权。新增、修改、当前值读取仍分别检查真实 capabilities、节点策略、端、布局及处理器；属性操作目前仅支持 PC Flow。此回答不读取当前属性值，不修改或保存表单。")
         proposal.update(status="no_change", summary="\n\n".join(lines), diagnostics=[])

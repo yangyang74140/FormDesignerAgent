@@ -32,7 +32,7 @@ def blank_context():
             "supportedProposalContracts": ["form_change_proposal.v1"],
             "supportedPresentationKinds": ["shared.form-create-confirm", "shared.form-change-confirm"],
             "supportedActionVersions": ["1.0", "form_change_actions.v1"],
-            "components": COMPONENT_CATALOG,
+            "components": deepcopy(COMPONENT_CATALOG),
             "fieldNameRules": {"pattern": "^[a-z][a-z0-9_]*$", "maxLength": 50, "reserved": ["id"]},
             "optionRules": {"maxOptions": 20},
         },
@@ -156,7 +156,7 @@ class FormFieldListTests(unittest.TestCase):
                 "options": [
                     {"label": "选项 A", "value": "a"},
                     {"label": "选项 B", "value": "b"},
-                ] if component in {"SelectSingle", "SelectMulti", "CheckboxGroup"} else [],
+                ] if component in {"Radio.Group", "SelectSingle", "SelectMulti", "CheckboxGroup"} else [],
             }
             for index, component in enumerate(FLOW_COMPONENTS, start=1)
         ]
@@ -168,7 +168,7 @@ class FormFieldListTests(unittest.TestCase):
         self.assertEqual(result["schemaVersion"], "1.0.0")
         self.assertEqual(result["requestId"], "req-onboarding")
         self.assertEqual(result["mode"], "replace_empty_form")
-        self.assertEqual(len(result["actions"]), 9)
+        self.assertEqual(len(result["actions"]), 10)
         for index, (definition, action) in enumerate(zip(fields, result["actions"])):
             payload = action["payload"]
             self.assertEqual(action["action"], "form.add_component")

@@ -120,7 +120,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         field = ir["plan_items"][2]["slots"]
         field.pop("label")
         field.pop("component_name")
-        context = self.context(ir, {"kind": "text", "text": "单选"}, {"kind": "text", "text": "性别"},
+        context = self.context(ir, {"kind": "text", "text": "下拉单选"}, {"kind": "text", "text": "性别"},
                                {"kind": "text", "text": "未说明=unspecified"})
         result = await self.finish(context)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready")

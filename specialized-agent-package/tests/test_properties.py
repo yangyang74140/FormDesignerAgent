@@ -91,10 +91,10 @@ class PropertyTests(unittest.TestCase):
             applied = self.apply_property_action(host(), action)
             self.assertTrue(all(applied["props"]["access"][key] for key in ("visible", "editable", "required")))
 
-    def test_all_seven_components_support_common_semantics(self):
+    def test_all_registered_components_support_common_semantics(self):
         for component in sorted(MODULE.COMPONENTS):
             with self.subTest(component=component):
-                result = run([change()], host(component))
+                result = run([change("字段标题", "新标题")], host(component))
                 action = self.property_action(result)
                 self.assertEqual(action["payload"]["componentName"], component)
 
@@ -535,17 +535,13 @@ class PropertyTests(unittest.TestCase):
         self.rejected(run([change()], context), "UNSUPPORTED_VALUE_SCHEMA")
 
     def test_component_registry_separates_generation_and_property_support(self):
-        self.assertEqual(COMPONENT_RULES.FLOW_COMPONENTS, ("Input", "Input.TextArea", "DatePicker", "TimePicker", "NumberPicker", "SelectSingle", "SelectMulti", "CheckboxGroup", "Switch"))
-        self.assertEqual(COMPONENT_RULES.OPTION_COMPONENTS, {"SelectSingle", "SelectMulti", "CheckboxGroup"})
-        self.assertEqual(set(COMPONENT_RULES.COMPONENT_LABELS), set(COMPONENT_RULES.FLOW_COMPONENTS))
+        self.assertEqual(COMPONENT_RULES.FLOW_COMPONENTS, ("Input", "Input.TextArea", "DatePicker", "TimePicker", "NumberPicker", "Radio.Group", "SelectSingle", "SelectMulti", "CheckboxGroup", "Switch"))
+        self.assertEqual(COMPONENT_RULES.OPTION_COMPONENTS, {"Radio.Group", "SelectSingle", "SelectMulti", "CheckboxGroup"})
+        self.assertEqual(set(COMPONENT_RULES.COMPONENT_LABELS), set(COMPONENT_RULES.PROPERTY_COMPONENTS))
         self.assertEqual(COMPONENT_RULES.PROPERTY_COMPONENTS, MODULE.COMPONENTS)
-        for component in ("CheckboxGroup", "Switch"):
-            with self.subTest(component=component):
-                with self.assertRaises(KeyError):
-                    COMPONENT_RULES.property_names(component)
-                context = host()
-                context["currentSchema"]["fields"][0]["componentName"] = component
-                self.rejected(run([change()], context), "UNSUPPORTED_COMPONENT")
+        self.assertNotIn("required", COMPONENT_RULES.property_names("Switch"))
+        context = host("Switch")
+        self.rejected(run([change("required", True)], context), "UNSUPPORTED_PROPERTY")
 
     def test_composed_family_rules_keep_specific_overrides_and_detach_metadata(self):
         rules = COMPONENT_RULES.get_component_rules("Input")

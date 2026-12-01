@@ -1,8 +1,8 @@
 # 组件目录与扩展方式
 
-生成与属性修改是不同的登记范围。下表仅列出重构前 `proposal.py` 的 FLOW_COMPONENTS 与 `properties.py` 的 COMPONENTS 已登记内容，**不是设计器真实组件全集，也不代表宿主已支持这些操作**。本次只迁移现有定义；没有根据名称推断或增加组件、属性。
+生成与属性修改是不同的登记范围。下表列出 Agent 当前登记内容，**不是设计器真实组件全集，也不代表宿主已支持这些操作**。2026-11-30 按指定设计器源码复核并补齐多行文本、数字、时间的全量属性映射；来源、暂缓、身份保护及本地／外部差异见[三组件核验](../../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
 
-七类组件的宿主资料来源是仓库已有属性核验清单；该清单记录的是整理时的核验，宿主当前能力仍以本轮真实 capabilities 和对应源码为准。CheckboxGroup、Switch 在该七类核验范围之外，本次只保留既有生成登记，不补属性规范。
+七类组件的历史宿主资料见仓库属性核验清单；后续全量复核见各族规范。2026-11-30 本地补齐单选框、复选框、下拉单选、下拉复选，随后补入日期区间、级联选择、附件属性规则，随后全量转换文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，当前共二十种组件、十种基础字段、二十类属性规则。真实宿主的七类属性处理器范围未因此扩大，操作仍以本轮 capabilities 和对应源码为准。
 
 | componentName | Agent 已登记生成 | Agent 已登记属性修改 | 属性定义文件 | 已有规则说明 |
 | --- | --- | --- | --- | --- |
@@ -11,18 +11,32 @@
 | NumberPicker | 支持 | 支持 | [NumberPicker.py](../../form_generation/components/definitions/NumberPicker.py) | [数字](./number.md) |
 | DatePicker | 支持 | 支持 | [DatePicker.py](../../form_generation/components/definitions/DatePicker.py) | [日期时间](./temporal.md) |
 | TimePicker | 支持 | 支持 | [TimePicker.py](../../form_generation/components/definitions/TimePicker.py) | [日期时间](./temporal.md) |
-| SelectSingle | 支持 | 支持 | [SelectSingle.py](../../form_generation/components/definitions/SelectSingle.py) | [选项](./choice.md) |
-| SelectMulti | 支持 | 支持 | [SelectMulti.py](../../form_generation/components/definitions/SelectMulti.py) | [选项](./choice.md) |
-| CheckboxGroup | 支持 | 未开放此属性路径 | 暂无 | [选项](./choice.md) |
-| Switch | 支持 | 未开放此属性路径 | 暂无 | 本次不补专有属性；当前字段生成逻辑不输出 placeholder/options |
+| SelectSingle | 支持 | 支持 | [SelectSingle.py](../../form_generation/components/definitions/SelectSingle.py) | [选项](./choice.md)／[下拉](./dropdown.md) |
+| SelectMulti | 支持 | 支持 | [SelectMulti.py](../../form_generation/components/definitions/SelectMulti.py) | [选项](./choice.md)／[下拉](./dropdown.md) |
+| Radio.Group | 已登记（真实 create 白名单未接入） | 支持（真实宿主属性目录未接入） | [RadioGroup.py](../../form_generation/components/definitions/RadioGroup.py) | [单／复选框](./choice-groups.md) |
+| CheckboxGroup | 已登记（真实 create 白名单未接入） | 支持（真实宿主属性目录未接入） | [CheckboxGroup.py](../../form_generation/components/definitions/CheckboxGroup.py) | [单／复选框](./choice-groups.md) |
+| RangePicker | 未登记 | 支持（真实宿主属性目录未接入） | [RangePicker.py](../../form_generation/components/definitions/RangePicker.py) | [日期区间](./date-range.md) |
+| CascaderSelect | 未登记 | 支持（真实宿主属性目录未接入） | [CascaderSelect.py](../../form_generation/components/definitions/CascaderSelect.py) | [级联选择](./cascader.md) |
+| Upload | 未登记 | 支持（真实宿主属性目录未接入） | [Upload.py](../../form_generation/components/definitions/Upload.py) | [附件](./attachment.md) |
+| Switch | 支持 | 支持（真实宿主属性目录未接入） | [Switch.py](../../form_generation/components/definitions/Switch.py) | [开关／评分](./switch-rating.md) |
+| Rating | 未登记 | 支持（真实宿主属性目录未接入） | [Rating.py](../../form_generation/components/definitions/Rating.py) | [开关／评分](./switch-rating.md) |
+| CustomText | 未登记 | 支持（真实宿主属性目录未接入） | [CustomText.py](../../form_generation/components/definitions/CustomText.py) | [静态内容](./static-content.md) |
+| CustomButton | 未登记 | 支持（真实宿主属性目录未接入） | [CustomButton.py](../../form_generation/components/definitions/CustomButton.py) | [按钮](./button.md) |
+| Divider | 未登记 | 支持（真实宿主属性目录未接入） | [Divider.py](../../form_generation/components/definitions/Divider.py) | [静态内容](./static-content.md) |
+| ImageUpload | 未登记 | 支持（真实宿主属性目录未接入） | [ImageUpload.py](../../form_generation/components/definitions/ImageUpload.py) | [图片／轮播图](./media.md) |
+| CustomParagraph | 未登记 | 支持（真实宿主属性目录未接入） | [CustomParagraph.py](../../form_generation/components/definitions/CustomParagraph.py) | [静态内容](./static-content.md) |
+| CustomSlider | 未登记 | 支持（真实宿主属性目录未接入） | [CustomSlider.py](../../form_generation/components/definitions/CustomSlider.py) | [图片／轮播图](./media.md) |
+
+基础字段生成之外的十类组件当前仅登记属性规则，知识说明可独立解释；不会因此获得 `form.field.define`、原始新增或转换目标授权。原始 `form.update_component` 不能绕过这些属性的专用语义校验，必须使用 `form.property.change`。
 
 当前 `form.field.define` 只接收 client_ref、component_name、label、name、required、placeholder、options。属性模块支持 precision 等配置，不代表字段定义 IR 已支持一次性生成所有这些属性。完整字段生成支持单层 Flow；不因属性注册表扩展而自动开放容器或 Grid。
 
 ## 如何维护
 
 - `components/common.py` 定义公共语义和可复用类型，例如描述、标题、权限。`components/definitions/` 每个组件一个同名属性文件，专有属性和处理就近维护，例如 DatePicker 可选星期、TimePicker 秒步长。`definitions/_shared/` 只提取多个组件实际共享的定义和处理，例如日期时间默认值与范围。
-- 同名属性允许有不同定义：Input 的 format 是文本格式校验，DatePicker 的 format 是日期格式；SelectMulti 的 defaultValue 是数组，NumberPicker 的默认值内容是有限数值。
-- 新增组件时在 `definitions/` 新增同名文件并在 `registry.py` 显式注册；`Input.TextArea` 的文件名为 `InputTextArea.py`，注册名仍为 `Input.TextArea`。复用公共与已有共享定义，避免复制整份公共属性；不为未实现的组件创建空定义。只有属性名没有类型、清空和默认值语义的定义不算完成。
+- 同名属性允许有不同定义：Input 的 format 是文本格式校验，DatePicker 的 format 是日期格式；SelectMulti 的 defaultValue 是数组，NumberPicker 的默认值内容是有限数值；Switch／Rating的defaultValue直接存布尔／数值，CustomText的textAlign为内容对齐。
+- `COMMON_PROPERTY_NAMES` 可按真实来源选择公共子集；缺省保持已有公共组合。组件 `canonical_property` 可在公共别名前处理同名不同义配置；`property_storage` 与专用 snapshot/simulate 共同说明真实存储，`resolve` 可根据已核验的组件回退读取有效值（真实宿主resolvedProperties优先），不自动放开写入。CustomText 的 textAlign 为内容对齐（含center），不能映为普通字段标题对齐。
+- 新增组件时在 `definitions/` 新增同名文件并在 `registry.py` 显式注册；`Input.TextArea` 的文件名为 `InputTextArea.py`、`Radio.Group` 的文件名为 `RadioGroup.py`，注册名保留 Schema 原名。复用公共与已有共享定义，避免复制整份公共属性；不为未实现的组件创建空定义。只有属性名没有类型、清空和默认值语义的定义不算完成。
 - 新增复杂属性时补专用校验与副本预览行为，同时要求宿主真实 handlerId；不要把复杂属性直接 spread 到 props。
 - 用编译入口验证用户行为、宿主授权与错误结果；注册表测试验证返回值隔离及具体组件覆盖，不让测试依赖集中私有字典。
 

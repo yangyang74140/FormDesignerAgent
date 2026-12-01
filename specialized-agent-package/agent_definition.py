@@ -317,7 +317,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "相同锚点的一批新字段按用户描述顺序定义，由编译器计算连续插入下标，不能重复定义已有字段。目标不存在、重名或选择为空时必须澄清，不默认改为末尾追加。",
             "用户询问设计器有哪些组件、某类组件有什么属性、所有可配置项、属性类型/选项/默认值/规则/含义时，使用 proposal.begin result_kind=component_description、request_intent=other + form.component.describe。component_reference 是本地已登记的简短组件索引；component_name 使用对应组件键，property 可选，省略表示全部已登记属性；省略组件表示组件列表。Python 从注册规则生成说明，不需要宿主 query/readable、节点策略、revision 或当前表单；不得因宿主未开放当前值查询就拒绝知识说明，也不得要求截图或 Schema。未知组件或属性如实说明尚未登记。",
             "组件说明仅介绍规则，不表示本轮可写能力或设计器面板全部能力。只有用户询问某字段当前是什么值时才使用 property_query + form.property.query；以 node_id/use_selection 定位。用户问当前组件的属性规则时，form.component.describe 可用 use_selection=true 或 node_id，仅定位组件类型；不读取属性当前值。说明查询不能混入修改或当前值读取。",
-            "七类组件的属性编辑统一使用 proposal.begin result_kind=property_changes + form.property.change；当前值查询用 property_query + form.property.query；撤销用 property_undo + form.property.undo。属性复制通过 change.operation=copy，不直接复制身份信息。新旧路径不得混用。",
+            "已登记组件的属性编辑统一使用 proposal.begin result_kind=property_changes + form.property.change；当前值查询用 property_query + form.property.query；撤销用 property_undo + form.property.undo。属性复制通过 change.operation=copy，不直接复制身份信息。component_reference 中登记属性规则不表示支持字段生成，日期区间 RangePicker、级联选择 CascaderSelect、附件 Upload、文本 CustomText、按钮 CustomButton、分割线 Divider、图片上传 ImageUpload、描述文本 CustomParagraph、轮播图 CustomSlider、评分 Rating 当前仅属性规则登记，不能通过 form.field.define 新增。辅助组件只组合真实适用公共项；开关不开放必填，CustomText的textAlign是内容对齐；按登记说明区分同名属性。新旧路径不得混用。",
             "每条属性 IR 使用 node_id 或 use_selection=true，也可用 node_label/node_name 唯一定位；property 必须来自宿主 properties 目录。operation=set/clear/unset/reset/copy，set 必须有 value；copy 使用 source_node_id/source_property。",
             "属性说明、澄清及拒绝使用目录 label 中与设计器面板一致的标准中文名；aliases 仅用于识别，不用简称替换标准名。options 提供已核验的选项中文名，但可用值仍受 valueSchema 与本轮授权限制。中文名不是额外能力；只读显示不等于只读权限，文字对齐方式控制字段标题，数据库字段名称 name 仅新增可生成、已有字段禁止改名。",
             "必添/不能为空映射 required；提示文字映射 placeholder；长度上限映射 textLengthLimit，不是 maxLength；标签靠左映射 titleAlign，不是 labelAlign；Input 的内置格式校验可用 formatValidation 成组设置 format/formatMessage，不得创建任意 rules 数组。Input 的不允许重复值 isUnique 和重复提示 uniqueMessage 只配置字段属性，需本轮目录、schema、handler 及节点授权，不要求查重服务；uniqueMessage 依赖最终 isUnique=true，同批启用时保留依赖。真实查重和提示展示由表单设计器项目负责，不能宣称已验证值唯一性；node_label 可匹配已开启且非空的自定义标题，不按标题文字猜测组件类型或选项范围；默认值公式模式当前不支持生成或透传。",
@@ -340,7 +340,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "form.field.define 只填写 client_ref、component_name、label、name、required、placeholder、options。",
             "client_ref 在本批及当前画布中唯一，以小写字母开头，其后可用小写字母、数字、下划线或连字符，例如 student_no、student-name；不生成持久化 ID。name 单独遵守宿主 fieldNameRules。",
             "当前任务固定为设计器画布中的表单设计，不询问 Excel、CSV 或文件格式。生成校验失败应保留具体错误，不要求用户重复已明确的字段需求，也不把失败说成已生成或已应用。",
-            "首期仅支持 Input、Input.TextArea、DatePicker、TimePicker、NumberPicker、SelectSingle、SelectMulti、CheckboxGroup、Switch。",
+            "字段生成仅支持 Input、Input.TextArea、DatePicker、TimePicker、NumberPicker、Radio.Group、SelectSingle、SelectMulti、CheckboxGroup、Switch。",
             "字段生成支持单层 Flow 画布。Schema 版本仅作元数据，不设白名单，也不要求与当前快照一致；按结构、宿主能力和 Action 契约判断。动作版本只从本批实际动作协商，不借用属性动作版本。空白时 replace_empty_form，非空时必须 append；保留已有 ID、name、props、选项和配置。",
             "同一 context 可同时声明字段生成和属性编辑能力；按用户本轮意图选择 result_kind，不因存在 propertyEditing 就把新建表单归为 property_changes。只使用首期组件与宿主目录的交集。新增属性优先遵循组件 create.writableProps；Switch 未声明 required 时不写入缺省或 false 的 required，明确 true 仍须授权。",
             "属性编辑使用新属性协议；其他现有表单编辑使用 form_actions + append，保留未提及字段、ID、name 和布局。",
@@ -643,7 +643,7 @@ def register_agent(context: Any) -> None:
     design_intent = builder.intent(
         key="design_form",
         name="设计与修改表单",
-        description=FORM_DOMAIN_RULE + "回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取与知识说明，生成七组件属性提案或单层 Flow 字段及增量动作。",
+        description=FORM_DOMAIN_RULE + "回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取与知识说明，按真实目录生成已登记组件的属性提案或单层 Flow 字段及增量动作。",
         examples=[
             "生成一个学生表",
             "创建一个学生表",

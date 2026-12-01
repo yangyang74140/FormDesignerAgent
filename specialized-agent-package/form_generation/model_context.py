@@ -37,17 +37,28 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
             except CapabilityUnavailable:
                 metadata["create"] = {"supported": False, "writableProps": []}
         for source in sources:
+            if name in PROPERTY_COMPONENTS:
+                local = get_component_rules(name).raw_property_names(creation=source is not metadata or "create" not in metadata)
+                if local is not None:
+                    for key in ("writableProps", "editableProps"):
+                        if isinstance(source.get(key), list):
+                            source[key] = [prop for prop in source[key] if prop in local]
             definitions = source.get("properties")
             if not isinstance(definitions, dict):
                 continue
             allowed = {}
+            unregistered = set()
             for prop, definition in definitions.items():
                 try:
                     if not isinstance(definition, Mapping) or definition.get("supported") is False:
                         continue
                     validate_scope(definition, context, f"{name}.{prop}")
                     if name in PROPERTY_COMPONENTS:
-                        display = get_component_rules(name).property_metadata(prop)
+                        rules = get_component_rules(name)
+                        if source is metadata and rules.canonical_property(prop) not in rules.properties:
+                            unregistered.add(prop)
+                            continue
+                        display = rules.property_metadata(prop)
                         if display:
                             aliases = definition.get("aliases", [])
                             display["aliases"] = list(dict.fromkeys([
@@ -71,7 +82,7 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
             source["properties"] = allowed
             for key in ("writableProps", "editableProps"):
                 if isinstance(source.get(key), list):
-                    source[key] = [p for p in source[key] if p not in definitions or p in allowed]
+                    source[key] = [p for p in source[key] if p not in definitions or p in allowed or p in unregistered]
         if device != "pc":
             metadata.pop("properties", None)
         filtered[name] = metadata

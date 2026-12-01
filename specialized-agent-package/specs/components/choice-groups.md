@@ -1,0 +1,71 @@
+# 单选框与复选框
+
+本文描述 `Radio.Group`（单选框）与 `CheckboxGroup`（复选框）的本地 Agent 规则，依据指定设计器 2026-11-30 当前源码核验。组件身份保持 Schema 原值；`RadioGroup` 只是 Python 文件名，不是 Schema 类型。两者为内联选项组，不能按下拉组件复制占位提示、搜索、菜单宽度、全选、选择数量限制或卡片样式。
+
+## 来源与接入边界
+
+只读来源根目录为 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，当前提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；调查开始时仅 `packages/form-designer/package.json` 已有未提交改动。本次未写入或构建设计器。
+
+- `packages/form-designer/src/configs/component-metas/basic/radio-group.meta.ts` 的 `radioGroupDef` 与 `checkbox-group.meta.ts` 的 `checkboxGroupDef`：身份、中文名、默认模板和 Flow/Grid 声明。
+- `modules/property-panel/sharedProperties.ts` 的 `composeFieldProperties`：完整来源有公共 16 个面板键（BASE 6、LAYOUT 8、适用校验 2）。单选框另 3 个键 `direction/options/relatedField`，复选框另 4 个键（再有 `supportReverseSelect`），合计 19／20 个唯一面板键。隐藏或条件项仍计入。
+- `configs/setters/custom-complex-option-setter.tsx` 的 `resolveComponentType/emitItems/changeColor/RelatedParentField`：动态颜色、默认值、选项身份、关联目录及父子关系；面板 `options` 的 label 实际为空白，setter 中的标准分组标题是“自定义选项”，颜色子项为“颜色”。默认项勾选属于该 setter，没有独立默认值面板行。
+- `packages/form-renderer/src/fields/{RadioGroupField,CheckboxGroupField}*.tsx`、`optionUtils.ts`、`field-runtime-default.ts`：PC 编辑、只读、查看、选项过滤和默认值。
+- `packages/mobile-renderer/src/components/{radio-group,checkbox-group}/`、`components/index.ts`、`projection.ts`、`fields.tsx`、`index.tsx`、`MobileGridRenderer.tsx` 及 `packages/mobile-preview/src/MobilePreviewRenderer.tsx`：移动注册、公共分发、Flow 与独立 Grid 入口。
+- `packages/form-runtime/src/index.ts` 与 `validation.ts`：静态默认值、必填、公式与计算配置的范围。
+- `packages/form-designer/src/modules/left-panel/ai/designer-capabilities.ts` 的 `VERIFIED_CREATION_COMPONENTS` 和 `property-engine-catalog.ts` 的 `createPropertyDefinitions` **都未登记这两个组件**。选项通用适配器虽认识组类型，也不能越过创建白名单或属性目录。
+
+来源逐项对账保存在本会话 `files/choice-groups-conversion-audit.json`；独立回归 `tests/test_choice_group_conversion.py` 的面板全集直接转录来源，不由 `property_names()` 生成预期。测试 fixture 明确只授权本地规则验证，不表示真实目录支持或已经部署。当前本地语义登记数量为单选框 21、复选框 22；面板 `name` 有意保护，动态默认值、颜色和关联父字段各有独立语义，数量口径不同。
+
+## 公共属性与专有规则
+
+公共标题、描述、权限、必填提示、尺寸、只读显示、标题位置与对齐复用[公共属性规则](../properties.md)。数据库字段名称仅在新增时按命名规则表达，已有字段的 `name/id/identifiers` 不可普通修改。描述／自定义标题等依赖不因组件登记放宽。
+
+| 属性／标准中文名 | 单选框 | 复选框 |
+| --- | --- | --- |
+| `direction`／排列方向 | `horizontal` 横向排列、`vertical` 纵向排列；默认 horizontal | 相同 |
+| `options`／自定义选项 | 按真实 primaryKey 修改文字、启用状态、颜色；保存锁及专用 schema/handler | 相同 |
+| `defaultValue`／默认值 | 真实业务 value 字符串，空串表示无默认项 | 唯一字符串 value 数组，空数组表示无默认项 |
+| `enableColor`／颜色 | 专用处理器成组同步 `options.isColor/enableColor`，默认 false | 相同；meta 顶层虽未直接给值，默认复杂选项 isColor=false，Renderer 回退 false |
+| `supportReverseSelect`／支持反选 | 无此属性 | 布尔，默认 true；false 时用户交互只能追加选择，不能取消 |
+| `relatedParentField`／关联父字段 | 从当前真实 Schema 选择父字段并配置父子 value 关系；专用有界 schema/handler | 相同，不属于远程关联字段配置 |
+
+排列方向只写现代 `direction`。PC 与移动 Renderer 先看 direction=vertical，再兼容 `radioGroupItemDirection/checkboxGroupItemDirection/itemDirection=ver`。因此遗留 ver 会遮蔽新 horizontal；本地 set/reset/copy 的最终候选明确澄清 `DIRECTION_SHADOWED`，不删除未知历史配置或交付无效动作。遗留键不成为新的可写语义。
+
+反选是取消已选值的行为开关，不是“全选”或“反向选中全部”；本地只接受真实布尔，不沿用 Renderer 对旧字符串／数字的宽松回退作为新写入类型。
+
+## 选项、默认项与颜色
+
+选项主体复用 `_shared/choice.py`，两组件只显式选用真实适用的规则。真实宿主当前下拉处理器 `option-patches.v1` 使用 `[{primaryKey,label?,disabled?,color?}]`，分组本地沿用这一已验证的受控补丁形态，但仍需宿主单独接入这两个组件。不能因为下拉 handler 存在就合成分组授权。
+
+- options 快照支持真实数组或 `dataSource` 对象，保持原形态、顺序、`primaryKey/value`、未知键、`nextValueSeed` 和关系数据。补丁只引用已存在的唯一 primaryKey，不新增／删除／换业务 value；全对象形态仅在宿主明确提供对应有界 schema 时使用，并复验原有身份和关系。历史 `customOption/options.options` 虽被 Renderer 读取，本地属性处理器缺少安全快照时明确拒绝，不自动迁移。
+- 设置默认值仅接受真实业务 value，不以标签、序号或猜测 ID 代替。选中项同步 `activeKey=true` 和 `disabled=false`，其余项清激活；仅当快照原有 `defaultValueConfig` 时同步 custom/undefined。单选最多一项；多选不重复；不能停用默认项或把所有选项停用。
+- 单选 clear/reset 删除局部 defaultValue，并清空激活项；复选 clear/reset 写 `[]`，并清空激活项。unset 不适用；set/copy 新值只在 payload.value，clear/reset 不带 value。
+- `enableColor` 需要 handler/schema 并受选项保存锁约束。标准 `dataSource` 对象开启时保留已有合法色值；缺色返回 `OPTION_COLORS_REQUIRED` 澄清，不复制设计器随机配色行为。可先用同批 options 补丁给出明确色值，颜色动作依赖该补丁；用户缺选依赖时阻止。关闭同步两个开关且逐项 color=null。历史数组迁移缺专用处理器时拒绝。
+- 默认值、颜色和关联父字段均依赖同批 options。最终候选、勾选依赖、before 与 sourceSnapshot 都由公开编译链校验。复制默认值仍需目标真实 value 与来源读取权限；知识说明不需要读取当前值许可。
+
+已保存选项配置保留 `saved/disabledName` 锁。新增字段仍限原七槽位 `client_ref/component_name/label/name/required/placeholder/options`；两个分组不使用 placeholder。方向、颜色、反选及默认项无法在该 IR 直接表达时拒绝未知槽位，不在新增后追加修改新节点绕行。通用原始动作的能力不能冒充完整语义处理器的保存锁或引用检查。
+
+## 四种端与布局组合
+
+| 模式 | 面板与设计／运行事实 | 当前 Agent 操作范围 |
+| --- | --- | --- |
+| PC Flow | 19／20 个完整面板键；自定义标题文字依赖开关，必填提示依赖必填；编辑过滤 disabled 选项，脏值剔除；只读／查看可显示保留值的文案和色标；方向和反选生效 | 本地生成／语义规则已登记；仍需本轮真实创建／属性目录及节点授权。当前真实目录未登记这两个组件 |
+| PC Grid | meta 声明 flow/grid，Grid 单元格复用 PC Renderer／ViewRenderer；标题格承载标题。面板隐藏 hideTitle/textAlign/labelPosition，选项及专有方向仍存在 | 字段 IR、原始生命周期、语义修改／查询／复制／撤销仍明确拒绝 Grid |
+| mobile Flow | 独立 meta 注册同一 componentName，projectFlowToMobile 分发内联 Renderer，公共 MobileField 处理权限、描述、错误和查看。面板隐藏 size/readOnlyDisplay；真实 relatedField 白名单目前放行两组。方向和复选反选已适配 | 本地基本字段生成按实际能力；语义操作仍只 PC Flow，不据移动可渲染开放修改 |
+| mobile Grid | 直接 Flow 投影拒绝 Grid，但存在独立 MobilePreviewRenderer → projectGridSchemaToMobile → MobileGridRenderer → MobileField → 同名 meta Renderer；二维标题／内容格、对齐、描述独立管理 | 明确拒绝 Grid 生成和语义操作；独立 Renderer 不构成 AI 应用能力 |
+
+移动旧组件映射文档仍写“Grid 不支持”，与当前独立 Grid 预览入口有时点差异；本次按当前源码记录独立路径，未修改外部文档，也未声称执行过外部测试。移动查看按全选项解析文案，PC ViewRenderer 经父字段过滤；移动不消费 PC `linkageDisabled`，也不消费 size/readOnlyDisplay 的 PC 变体。
+
+PC `field-runtime-default.ts` 对两组空 defaultValue 回退启用的 activeKey。复选 PC 编辑还保留清空抑制回退状态。移动公共 runtime 只收集显式 defaultValue，明确 `[]` 不回退激活项；移动复选值未初始化时可回退非空 schema 默认值。不能从 PC 默认项回退推广移动等价性。
+
+## 暂缓、保护与隐藏来源
+
+- `relatedField`／选择关联表单字段：setter 经 `getRelatedFieldTypeList` 获取来源字段资料，并同步表单 relatedFields；按约定暂缓。分组本地设置明确返回 `RELATED_FIELD_DEFERRED`，不通过 fixture 的远程标记开放，也不猜 ID。
+- `options[].associateDirectory`：单选 setter 可关联知识库目录，配置经 `DesignerFileAPI.getMoveTreeList`；复选 setter 不提供该入口。按接口依赖约定暂缓新增配置，既有值保持不变。
+- `relatedParentField`／关联父字段：本地通过共享 choice 规则独立实现，存储在 `options.relatedParentField`。setter 从当前 schema 收集四种选项组件，排除自身，配置不依赖远程接口；普通 `relatedField` 的接口暂缓拒绝只匹配该精确键，不阻止关联父字段。本地复验真实父节点、唯一字段身份、父子 option value、循环引用、默认项与最终候选；`clear` 删除局部关系，`reset` 的 null 和显式 set null 也归一为删除，保留 before 的真实存在性。仍需宿主为两个分组分别开放专用有界 schema/handler 与操作；真实目录当前缺少这些接入。既有关系在其他选项补丁中原样保留，不通过完整 options 对象夹带修改。
+- `defaultValueConfig=formula`、`functionFormula`：两个组件没有独立公式面板行；共享 runtime 可扫描公式配置。公式对象不是单选 value 或多选数组，按用户决定暂缓配置，不新增任意 JSON／脚本入口。移动旧映射文档的“没有公式执行链”不代表当前公共 runtime 完全没有公式 executor。
+- `monitoredFields/monitoredType`：共享 runtime 的 readMonitoredFormulaContent 仅 Calculate/CustomCalculate 使用；两组无对应面板 setter，是不适用来源，不把“监控字段”猜成分组可写属性。
+- `primaryKey/value/name/id/identifiers` 为身份，`nextValueSeed` 为宿主分配内部状态，`linkageDisabled` 是运行时联动标记；CSS/class/style、Grid 注入键、当前 value/disabled/readOnly/onChange 等运行时参数有意排除。标准 `direction`、选项颜色、默认项仍有本地规则，不因外部缺目录而跳过。
+- 两组没有远程搜索／分页／remote options 的普通面板与组件实现。若用户要求新增远程来源、卡片样式、全选或选择数量上限，明确拒绝，不能把其他组件属性拼进可执行批次。
+
+知识说明复用全部已登记属性的名称、枚举、默认和限制；当前值读取、复制来源与撤销仍需原有权限、revision、事务和 PC Flow 门禁。输出继续采用单一顶层 actions 及既有动作／确认契约；本地验证不等于三端接入、真实模型或部署验收。

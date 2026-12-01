@@ -7,7 +7,11 @@ from types import ModuleType
 from typing import Any, Mapping
 
 from .common import ACCESS, ACCESS_DEFAULTS, ALIASES, COMMON_PROPERTIES, STORAGE, PropertyRule
-from .definitions import DatePicker, Input, InputTextArea, NumberPicker, SelectMulti, SelectSingle, TimePicker
+from .definitions import (
+    CascaderSelect, CheckboxGroup, CustomButton, CustomParagraph, CustomSlider, CustomText,
+    DatePicker, Divider, ImageUpload, Input, InputTextArea, NumberPicker, RadioGroup,
+    RangePicker, Rating, SelectMulti, SelectSingle, Switch, TimePicker, Upload,
+)
 from .validation import reject, validate_schema
 
 
@@ -26,7 +30,15 @@ class ComponentRules:
     def properties(self) -> dict[str, PropertyRule]:
         return deepcopy(dict(self._properties))
 
+    def raw_property_names(self, *, creation: bool = False) -> frozenset[str] | None:
+        names = getattr(self._definition, "RAW_CREATE_PROPERTY_NAMES" if creation else "RAW_PROPERTY_NAMES", None)
+        return frozenset(names) if names is not None else None
+
     def canonical_property(self, prop: str) -> str:
+        normalize = getattr(self._definition, "canonical_property", None)
+        specialized = normalize(prop) if normalize else None
+        if specialized is not None:
+            return specialized
         canonical = ALIASES.get(prop, prop)
         if canonical != prop or prop in self._properties:
             return canonical
@@ -48,20 +60,30 @@ class ComponentRules:
         rule = self._properties.get(prop)
         return deepcopy(rule.schema) if rule else None
 
+    def property_storage(self, prop: str) -> str:
+        storage = getattr(self._definition, "property_storage", None)
+        specialized = storage(prop) if storage else None
+        return specialized if specialized is not None else (f"access.{ACCESS[prop]}" if prop in ACCESS else STORAGE.get(prop, prop))
+
     def snapshot(self, node: Mapping[str, Any], prop: str) -> dict[str, Any]:
         props = node.get("props", {})
+        snapshot = getattr(self._definition, "snapshot", None)
+        specialized = snapshot(node, prop) if snapshot else None
+        if specialized is not None:
+            return specialized
         if prop in ACCESS:
             access = props.get("access", {})
             if not isinstance(access, dict):
                 reject("INVALID_SNAPSHOT", "access 快照无效。")
             key = ACCESS[prop]
             return {"exists": key in access, **({"value": deepcopy(access[key])} if key in access else {})}
-        snapshot = getattr(self._definition, "snapshot", None)
-        specialized = snapshot(node, prop) if snapshot else None
-        if specialized is not None:
-            return specialized
         key = STORAGE.get(prop, prop)
         return {"exists": key in props, **({"value": deepcopy(props[key])} if key in props else {})}
+
+    def resolve(self, node: Mapping[str, Any], prop: str, context: Mapping[str, Any]) -> dict[str, Any] | None:
+        resolve = getattr(self._definition, "resolve", None)
+        resolved = resolve(node, prop, context) if resolve else None
+        return deepcopy(resolved) if resolved is not None else None
 
     def default(self, prop: str) -> tuple[bool, Any]:
         rule = self._properties.get(prop)
@@ -78,7 +100,7 @@ class ComponentRules:
         if "value" in slots:
             reject("UNEXPECTED_VALUE", "clear/unset/reset 不携带 value。")
         if op == "unset":
-            if prop in ACCESS or prop in ("defaultValue", "textLengthLimit", "formatValidation", "numericRange", "selectionLimit", "label"):
+            if self.property_storage(prop).startswith("access.") or prop in ("defaultValue", "textLengthLimit", "formatValidation", "numericRange", "selectionLimit", "relatedParentField", "label"):
                 reject("UNSET_UNSUPPORTED", "此语义属性不能用通用删除代替专用清空。")
             if prop not in ("titleAlign", "titlePosition") and not definition.get("allowUnset"):
                 reject("UNSET_UNSUPPORTED", "该属性不支持删除局部覆盖。")
@@ -124,13 +146,14 @@ class ComponentRules:
         reject("UNSUPPORTED_OPERATION", "不支持此操作。")
 
     def validate(self, node: dict[str, Any], prop: str, value: Any, definition: Mapping[str, Any]) -> None:
-        rule = self._properties.get(prop)
         intrinsic = self.intrinsic_schema(prop)
         schema = definition.get("valueSchema", definition.get("schema"))
         if schema is None and "type" in definition:
             schema = {k: v for k, v in definition.items() if k in ("type", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern", "items", "properties", "required", "additionalProperties")}
         if schema:
             validate_schema(value, schema)
+        if prop == "label" and isinstance(value, str) and not value.strip():
+            reject("INVALID_VALUE", "字段标题不能仅含空白。")
         specialized = self._definition.validate(node, prop, value)
         if not specialized:
             if intrinsic:
@@ -139,7 +162,17 @@ class ComponentRules:
                 reject("MISSING_COMPOUND_HANDLER", "未知或复合属性必须有结构化 schema 和专用宿主处理器。")
         if isinstance(value, (dict, list)) and not specialized and (not schema or not definition.get("handlerId")):
             reject("MISSING_COMPOUND_HANDLER", "复合属性必须声明结构化 schema 和处理器。")
+        self.validate_handler(prop, definition)
+
+    def validate_handler(self, prop: str, definition: Mapping[str, Any]) -> None:
+        validate = getattr(self._definition, "validate_handler", None)
+        if validate:
+            validate(prop, definition)
+        rule = self._properties.get(prop)
         if rule and rule.handler_required:
+            schema = definition.get("valueSchema", definition.get("schema"))
+            if schema is None and "type" in definition:
+                schema = definition
             if not definition.get("handlerId") or not schema:
                 reject("MISSING_COMPOUND_HANDLER", f"{rule.label or '此属性'}依赖专用宿主校验与处理器。")
             if prop == "relatedField" and not definition.get("remoteMetadataAvailable"):
@@ -155,6 +188,9 @@ class ComponentRules:
     def simulate(self, node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[str]:
         props = node.setdefault("props", {})
         value = after.get("value")
+        specialized = self._definition.simulate(node, prop, after)
+        if specialized is not None:
+            return specialized
         if prop in ACCESS:
             access = props.setdefault("access", {})
             for key, default in ACCESS_DEFAULTS.items():
@@ -162,15 +198,15 @@ class ComponentRules:
             access[ACCESS[prop]] = value
             if prop == "display" and not value:
                 access.update(editable=False, required=False, forbidManualInput=False)
-            elif prop == "edit" and not value:
-                access.update(required=False, forbidManualInput=False)
+            elif prop == "edit":
+                if value:
+                    access.update(visible=True)
+                else:
+                    access.update(required=False, forbidManualInput=False)
             elif prop in ("required", "disableManualEdit") and value:
                 access.update(visible=True, editable=True)
             props["required"] = access["required"]
-            return ["通过 access helper 同步权限及兼容 required；开启必填/禁止手工编辑会开启显示和编辑；关闭显示/编辑会关闭依赖权限"]
-        specialized = self._definition.simulate(node, prop, after)
-        if specialized is not None:
-            return specialized
+            return ["通过 access helper 同步权限及兼容 required；开启编辑会开启显示；开启必填/禁止手工编辑会开启显示和编辑；关闭显示/编辑会关闭依赖权限"]
         key = STORAGE.get(prop, prop)
         previous = props.get(key)
         if after["exists"]:
@@ -209,7 +245,9 @@ class ComponentRules:
 
 
 def _compose(definition: ModuleType) -> ComponentRules:
-    return ComponentRules(deepcopy({**COMMON_PROPERTIES, **definition.PROPERTIES}), definition)
+    names = getattr(definition, "COMMON_PROPERTY_NAMES", COMMON_PROPERTIES)
+    common = {name: COMMON_PROPERTIES[name] for name in names}
+    return ComponentRules(deepcopy({**common, **definition.PROPERTIES}), definition)
 
 
 _RULES = {
@@ -217,7 +255,20 @@ _RULES = {
     "Input.TextArea": _compose(InputTextArea),
     "NumberPicker": _compose(NumberPicker),
     "DatePicker": _compose(DatePicker),
+    "RangePicker": _compose(RangePicker),
+    "CascaderSelect": _compose(CascaderSelect),
+    "Upload": _compose(Upload),
+    "Switch": _compose(Switch),
+    "Rating": _compose(Rating),
+    "CustomText": _compose(CustomText),
+    "CustomButton": _compose(CustomButton),
+    "Divider": _compose(Divider),
+    "ImageUpload": _compose(ImageUpload),
+    "CustomParagraph": _compose(CustomParagraph),
+    "CustomSlider": _compose(CustomSlider),
     "TimePicker": _compose(TimePicker),
+    "Radio.Group": _compose(RadioGroup),
+    "CheckboxGroup": _compose(CheckboxGroup),
     "SelectSingle": _compose(SelectSingle),
     "SelectMulti": _compose(SelectMulti),
 }
