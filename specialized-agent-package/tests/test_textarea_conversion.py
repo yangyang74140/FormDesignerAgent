@@ -1,8 +1,8 @@
 """Textarea conversion evidence uses an independent source inventory and public APIs.
 
 The catalog below transcribes the reviewed designer catalog for TextArea. The
-leaf-catalog helper deliberately grants extra local rules for focused tests; it
-is not a statement that the actual host accepts those leaves or operations.
+expanded-catalog helper grants extra operations and leaves to test that host
+metadata cannot reopen excluded TextArea rules; Input retains its leaf tests.
 """
 from copy import deepcopy
 import unittest
@@ -31,8 +31,6 @@ SOURCE_PANEL_MAPPING = {
 SOURCE_TEXT_LABELS = {
     "placeholder": ("占位符", "新占位"), "defaultValue": ("默认值", {"mode": "custom", "value": "首行\n次行"}),
     "textLengthLimit": ("显示计数器", 80),
-    "showLimitHint": ("显示计数器开关（存储项）", True),
-    "textMaxLength": ("长度上限（显示计数器）", 80),
     "enableQuickCopy": ("快捷复制", True), "enableLinkParser": ("解析超链接", True),
     "rows": ("行数", 5), "disableAutoHeight": ("禁止高度自撑", True), "showEmptyLines": ("显示空行", True),
 }
@@ -47,6 +45,9 @@ def actual_catalog_host():
                              "default": default, "handlerId": "scalar.v1", **extras}
 
     scalar("label", {"type": "string", "minLength": 1, "maxLength": 50}, "多行文本")
+    scalar("enableCustomTitle", {"type": "boolean"}, False)
+    scalar("customTitle", {"type": "string", "maxLength": 50}, "", ("set", "clear", "reset"))
+    scalar("readOnlyDisplay", {"type": "boolean"}, False)
     scalar("placeholder", {"type": "string", "maxLength": 4096}, "", ("set", "clear", "reset"))
     scalar("description", {"type": "string", "maxLength": 200}, "", ("set", "clear", "reset"))
     scalar("descriptionDisplay", {"type": "string", "enum": ["text", "icon"]}, "icon")
@@ -120,21 +121,39 @@ class TextAreaConversionTests(unittest.TestCase):
         return node["props"]
 
     def test_independent_panel_inventory_reconciles_registered_semantics(self):
-        expected = set(SOURCE_PANEL_MAPPING.values()) - {None}
+        expected = set(SOURCE_PANEL_MAPPING.values()) - {None, "showLimitHint", "textMaxLength", "relatedField"}
         expected.add("textLengthLimit")  # Composite projection of two source keys.
         self.assertEqual(COMPONENTS.property_names("Input.TextArea"), expected)
         self.assertEqual(len(SOURCE_PANEL_MAPPING), 27)
-        self.assertEqual(len(expected), 26)
+        self.assertEqual(len(expected), 23)
         for excluded in ("allowClear", "isUnique", "uniqueMessage", "format", "formatMessage", "formatValidation", "name", "maxLength", "pattern", "functionFormula", "monitoredFields"):
             self.assertNotIn(excluded, expected)
+
+    def test_excluded_panel_entries_cannot_be_reopened_by_host_authorization(self):
+        for prop, value in (("showLimitHint", True), ("textMaxLength", 80), ("relatedField", {}),
+                            ("计数器开关", True), ("计数器长度上限", 80), ("选择关联表单字段", {})):
+            with self.subTest(prop=prop):
+                context = leaf_catalog_host()
+                context["capabilities"]["components"]["Input.TextArea"]["properties"]["relatedField"] = {
+                    "operations": ["set", "clear", "reset", "unset", "copy", "query"],
+                    "valueSchema": {"type": "object"}, "handlerId": "related-field.v1",
+                    "remoteMetadataAvailable": True, "allowUnset": True,
+                }
+                before = deepcopy(context)
+                self.rejected(compile_changes([change("行数", 5), change(prop, value)], context), "UNSUPPORTED_PROPERTY")
+                self.assertEqual(context, before)
+        for prop in ("name", "数据库字段名称"):
+            context = actual_catalog_host()
+            context["capabilities"]["components"]["Input.TextArea"]["properties"]["name"] = {
+                "operations": ["set"], "valueSchema": {"type": "string"}, "handlerId": "scalar.v1",
+            }
+            self.rejected(compile_changes([change("行数", 5), change(prop, "notes_new")], context), "FORBIDDEN_PROPERTY")
 
     def test_text_labels_and_internal_keys_compile_to_same_semantics(self):
         for prop, (label, value) in SOURCE_TEXT_LABELS.items():
             for name in (prop, label):
                 with self.subTest(prop=prop, name=name):
                     context = leaf_catalog_host()
-                    if prop == "textMaxLength":
-                        context["currentSchema"]["fields"][0]["props"]["showLimitHint"] = True
                     before = deepcopy(context)
                     result = compile_changes([change(name, value)], context)
                     self.assertEqual(result["status"], "ready", result)
@@ -142,6 +161,53 @@ class TextAreaConversionTests(unittest.TestCase):
                     self.assertEqual(context, before)
         result = compile_changes([change("禁止自撑高", True)])
         self.assertEqual(result["actions"][0]["payload"]["property"], "disableAutoHeight")
+
+    def test_complete_remarks_batch_binds_original_node_and_preserves_multiline_text(self):
+        context = actual_catalog_host()
+        node = context["currentSchema"]["fields"][0]
+        node["props"].update(label="备注", enableCustomTitle=False, customTitle="", readOnlyDisplay=False)
+        values = [
+            ("label", "详细备注"), ("enableCustomTitle", True), ("customTitle", "详细备注（测试）"),
+            ("placeholder", "请填写详细情况"), ("description", "用于测试多行文本组件的属性配置"),
+            ("descriptionDisplay", "text"), ("required", True), ("requiredMessage", "请填写详细备注"),
+            ("rows", 5), ("disableAutoHeight", True), ("showEmptyLines", True), ("textLengthLimit", 200),
+            ("defaultValue", {"mode": "custom", "value": "第一段测试内容\n\n第二段测试内容"}),
+            ("enableQuickCopy", True), ("enableLinkParser", True), ("size", "large"),
+            ("titlePosition", "top"), ("titleAlign", "right"), ("readOnlyDisplay", True),
+        ]
+        items = [{"capability": "form.property.change", "slots": {
+            "node_label": "备注", "property": prop, "operation": "set", "value": value,
+        }} for prop, value in values]
+        before = deepcopy(context)
+        result = compile_changes(items, context, "form_changes")
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["presentation"]["kind"], "shared.form-change-confirm")
+        self.assertEqual(len(result["actions"]), 19)
+        self.assertEqual([action["payload"]["property"] for action in result["actions"]], [prop for prop, _ in values])
+        self.assertEqual({action["payload"]["nodeId"] for action in result["actions"]}, {"a"})
+        for dependent, prerequisite in ((2, 1), (7, 6), (12, 11)):
+            self.assertIn(result["actions"][prerequisite]["actionId"], result["actions"][dependent]["dependsOn"])
+        self.assertEqual(result["actions"][12]["payload"]["value"]["value"], "第一段测试内容\n\n第二段测试内容")
+        self.assertEqual(context, before)
+        context["currentSchema"]["fields"].append({"id": "b", "componentName": "Input.TextArea", "props": {"label": "备注"}})
+        ambiguous = compile_changes(items, context, "form_changes")
+        self.assertEqual(ambiguous["status"], "needs_clarification", ambiguous)
+        assert_non_executable(self, ambiguous)
+
+    def test_shared_title_operations_and_readonly_display_preserve_access(self):
+        context = actual_catalog_host()
+        context["currentSchema"]["fields"][0]["props"].update(enableCustomTitle=True, customTitle="原自定义标题", readOnlyDisplay=True)
+        for prop, expected in (("enableCustomTitle", False), ("customTitle", ""), ("readOnlyDisplay", False)):
+            result = compile_changes([change(prop, operation="reset")], context)
+            self.assertEqual(result["status"], "ready", result)
+            props = self.apply(context, result["actions"][0])
+            self.assertEqual(props, {**context["currentSchema"]["fields"][0]["props"], prop: expected})
+        for value in (False, True):
+            context["currentSchema"]["fields"][0]["props"].pop("readOnlyDisplay", None)
+            result = compile_changes([change("只读显示", value)], context)
+            self.assertEqual(result["status"], "ready", result)
+            self.assertEqual(self.apply(context, result["actions"][0]), {**context["currentSchema"]["fields"][0]["props"], "readOnlyDisplay": value})
+        self.rejected(compile_changes([change("只读显示", "显示文本")], context), "INVALID_VALUE")
 
     def test_rows_is_integer_three_through_ten_even_with_loose_host_schema(self):
         context = actual_catalog_host()
@@ -205,7 +271,8 @@ class TextAreaConversionTests(unittest.TestCase):
 
     def test_final_default_limit_validation_covers_composite_and_leaves_for_both_text_components(self):
         for component in ("Input.TextArea", "Input"):
-            for prop, value in (("textLengthLimit", 2), ("textMaxLength", 2), ("showLimitHint", True)):
+            entries = (("textLengthLimit", 2),) if component == "Input.TextArea" else (("textLengthLimit", 2), ("textMaxLength", 2), ("showLimitHint", True))
+            for prop, value in entries:
                 with self.subTest(component=component, prop=prop):
                     context = leaf_catalog_host(component)
                     context["currentSchema"]["fields"][0]["props"].update(defaultValueConfig="custom", defaultValue="abcd", showLimitHint=prop != "showLimitHint", textMaxLength=2)
@@ -253,7 +320,7 @@ class TextAreaConversionTests(unittest.TestCase):
         result = describe(context)
         self.assertEqual(result["status"], "no_change", result)
         assert_non_executable(self, result)
-        for prop in set(SOURCE_PANEL_MAPPING.values()) - {None} | {"textLengthLimit"}:
+        for prop in set(SOURCE_PANEL_MAPPING.values()) - {None, "showLimitHint", "textMaxLength", "relatedField"} | {"textLengthLimit"}:
             self.assertIn(f"`{prop}`", result["summary"])
         for term in ("行数", "integer", "禁止高度自撑", "显示空行", "UTF-16", "200", "公式编辑器", "暂不支持", "数据库字段名称"):
             self.assertIn(term, result["summary"])
@@ -271,13 +338,26 @@ class TextAreaConversionTests(unittest.TestCase):
             self.assertEqual(visible[prop]["label"], SOURCE_TEXT_LABELS[prop][0])
             self.assertEqual(visible[prop]["operations"], before["capabilities"]["components"]["Input.TextArea"]["properties"][prop]["operations"])
         self.assertEqual(visible["rows"]["valueSchema"], {"type": "integer", "minimum": 3, "maximum": 10})
-        for missing in ("showLimitHint", "textMaxLength", "enableCustomTitle", "customTitle", "readOnlyDisplay", "relatedField"):
+        self.assertEqual(visible["enableCustomTitle"]["label"], "自定义标题")
+        self.assertEqual(visible["customTitle"]["label"], "自定义标题文字")
+        self.assertEqual(visible["readOnlyDisplay"]["options"], [
+            {"value": False, "label": "显示输入框"}, {"value": True, "label": "显示文本"},
+        ])
+        for missing in ("showLimitHint", "textMaxLength", "relatedField"):
             self.assertNotIn(missing, visible)
         self.assertEqual(context, before)
 
     def test_local_registration_does_not_authorize_actual_catalog_gaps_or_single_line_properties(self):
-        for prop, value in (("customTitle", "title"), ("enableCustomTitle", True), ("readOnlyDisplay", True), ("relatedField", {}), ("清除按钮", True), ("不允许重复值", True), ("format", "email")):
+        for prop, value in (("relatedField", {}), ("清除按钮", True), ("不允许重复值", True), ("format", "email")):
             self.rejected(compile_changes([change("行数", 5), change(prop, value)]))
+        for prop, value in (("customTitle", "title"), ("enableCustomTitle", True), ("readOnlyDisplay", True)):
+            for restriction in ("missing", "node-policy"):
+                context = actual_catalog_host()
+                if restriction == "missing":
+                    del context["capabilities"]["components"]["Input.TextArea"]["properties"][prop]
+                else:
+                    context["nodePolicies"]["a"]["allowedProperties"] = [name for name in COMPONENTS.property_names("Input.TextArea") if name != prop]
+                self.rejected(compile_changes([change("行数", 5), change(prop, value)], context))
         for prop in ("rows", "disableAutoHeight", "showEmptyLines"):
             context = actual_catalog_host()
             context["capabilities"]["components"]["Input.TextArea"]["properties"][prop]["supported"] = False
@@ -312,6 +392,33 @@ class TextAreaConversionTests(unittest.TestCase):
                 result = compile_changes([change("行数", 5)], context)
                 self.assertEqual(result["status"], "ready" if (device, layout) == ("pc", "flow") else "unsupported", result)
                 self.assertEqual(describe(context, property="行数")["status"], "no_change")
+
+    def test_raw_host_props_cannot_bypass_textarea_panel_scope(self):
+        for creation in (False, True):
+            for prop, value in (("style", {"height": 20}), ("height", 20), ("relatedField", {}), ("showLimitHint", True), ("textMaxLength", 80), ("rows", 5)):
+                with self.subTest(creation=creation, prop=prop):
+                    context = actual_catalog_host()
+                    context["capabilities"]["actions"] = ["form.add_component", "form.update_component"]
+                    metadata = context["capabilities"]["components"]["Input.TextArea"]
+                    metadata["writableProps"].append(prop)
+                    metadata["create"]["writableProps"].append(prop)
+                    action = "form.add_component" if creation else "form.update_component"
+                    payload = {"clientRef": "notes", "componentName": "Input.TextArea", "props": {"label": "备注", "name": "notes", prop: value}, "target": {"kind": "root"}} if creation else {"nodeId": "a", "changes": {prop: value}}
+                    self.rejected(compile_changes([{"capability": action, "slots": {"payload": payload}}], context, "form_actions"), "UNSUPPORTED_PROPERTY")
+        context = leaf_catalog_host()
+        metadata = context["capabilities"]["components"]["Input.TextArea"]
+        metadata["writableProps"].extend(["style", "rows", "showLimitHint", "textMaxLength", "relatedField"])
+        metadata["create"]["writableProps"].extend(["style", "rows", "relatedField"])
+        before = deepcopy(context)
+        visible = MODEL.model_host_context(context)["capabilities"]["components"]["Input.TextArea"]
+        self.assertEqual(visible["writableProps"], ["label", "required", "placeholder"])
+        self.assertEqual(visible["create"]["writableProps"], ["label", "name", "required", "placeholder"])
+        self.assertNotIn("showLimitHint", visible["properties"])
+        self.assertNotIn("textMaxLength", visible["properties"])
+        self.assertEqual(context, before)
+        context["capabilities"]["actions"] = ["form.update_component"]
+        result = compile_changes([{"capability": "form.update_component", "slots": {"payload": {"nodeId": "a", "changes": {"placeholder": "新提示"}}}}], context, "form_actions")
+        self.assertEqual(result["status"], "ready", result)
 
     def test_new_field_ir_and_raw_actions_cannot_grant_extra_configuration(self):
         field = {"client_ref": "notes", "component_name": "Input.TextArea", "label": "备注", "name": "notes", "placeholder": "请输入备注"}

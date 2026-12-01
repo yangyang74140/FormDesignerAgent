@@ -37,6 +37,12 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
             except CapabilityUnavailable:
                 metadata["create"] = {"supported": False, "writableProps": []}
         for source in sources:
+            if name in PROPERTY_COMPONENTS:
+                local = get_component_rules(name).raw_property_names(creation=source is not metadata or "create" not in metadata)
+                if local is not None:
+                    for key in ("writableProps", "editableProps"):
+                        if isinstance(source.get(key), list):
+                            source[key] = [prop for prop in source[key] if prop in local]
             definitions = source.get("properties")
             if not isinstance(definitions, dict):
                 continue

@@ -10,6 +10,24 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-01 Input.TextArea 面板范围与中文确认
+
+用户明确只保留24项面板配置，完整清单见[多行文本规则](../specialized-agent-package/specs/components/text.md#多行文本字段配置)。数据库字段名称仍限新增命名，已有节点禁止改身份，其余对应23条语义。InputTextArea.py 显式选择公共与族规则，移除关联字段、独立 showLimitHint/textMaxLength 及旧叶子别名；底层存储与复合快照、UTF-16 最终默认值长度校验保留，不清理已有绑定或样式。默认值公式继续暂缓。原始新增／更新仅保留原有基础键；高级面板配置走语义动作，额外 writableProps 不能绕行写内部高度、样式或独立计数器叶子，模型上下文同步过滤。
+
+ai-chat `src/form/confirmation.ts` 补齐“禁止手工编辑、隐藏标题、只读显示、显示空行、禁止高度自撑、描述显示方式”，以及同行数、编辑、显示；多行文本字段标题／必填按面板名展示。Input/TextArea 只读布尔仍映射“显示输入框／显示文本”，描述 text/icon 映射“平铺／问号”，未知值保留原文。现有三列表格和原始 payload、before、依赖、选择、桥提交不变。此处不是新增宿主授权或实际 Apply。
+
+本轮修改 Agent 运行时，线上使用需重新打包并加载更新 Agent；中文确认还需消费更新后的 ai-chat 构建。未自动替换已有 ZIP、安装包或发布部署；旧拒绝结果仍需携新 context 重发。验证：Agent 全量513项、ai-chat 确认投影／真实渲染及属性桥22项通过；聊天 typecheck:form、build:all、改动文件定向格式检查和 UI 检测通过。全仓格式检查仅两份未改 JSON（blank-canvas-context.json、component-list-test.json）既有问题。宿主首次四组组合159通过／1项5秒超时，独立重跑真实 Python 集成26项通过，最终串行四组160项全部通过。ai-chat 全表单129/130，唯一失败仍为既有统计标签空格断言；本轮22项聚焦回归全部通过。
+
+## 2026-12-01 Input.TextArea 公共属性宿主接入
+
+用户请求将“备注”多行文本一次性修改14项配置，原输出因 enableCustomTitle/customTitle/readOnlyDisplay 缺少真实目录及节点授权整批 unsupported。Agent 的 common.py 与 TextArea 组合规则已经包含三项；缺口位于指定设计器 createPropertyDefinitions() 的 `name === 'Input'` 分支。附件 SSE 仅含拒绝结果及截断审计快照，不能据此宣称已核实当次目标唯一性或全部 allowedProperties。
+
+经用户确认在 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前分支本地直改，基线 `dev-1.6.1` / `526cbf6acc43051bbc8c20053f94851eb2f36593`，本次将三项放入仅 Input/Input.TextArea 组合的 textProperties，复用真实 scalar.v1。开关默认 false，set/reset；文字默认空串、最多50字符，set/clear/reset，依赖最终开关为 true，关闭保留文字；只读显示仍为布尔 set/reset，默认 false，只改呈现。context 自动导出目录、allowedProperties、实际 stored 与 resolvedValue，不由 Agent 合成授权。其他组件、模式与新增字段范围保持原授权。
+
+自动验证通过：宿主属性引擎、context、真实 Python Agent 与属性桥四组160项；Agent 多行文本、公共属性、只读显示、宿主复合兼容、模式及知识说明六组88项；设计器 typecheck/build 通过。完整请求生成同一确认草稿的19个语义动作，原标题统一从发送快照定位并固定真实 nodeId，修改 label 后不重找目标；默认值保留中间空行，计数器只有 textLengthLimit=200，不增加独立长度规则。预览不改 Store、revision 或保存快照；离线测试确认后整批应用、重复 Apply 幂等、一步撤销、不保存。缺目录/节点授权、缺选标题开关、非法编辑值、最终条件冲突、错误 before 和过期 revision 均不部分应用；Agent 目标重名继续澄清。
+
+本次没有修改 ai-chat、Renderer、Agent 运行时代码或协议，没有重发 Agent 包、部署或操作用户表单。测试确认草稿与控制器使用当前唯一 actions 契约；未重新验收实际模型或聊天卡片渲染。使用更新后的设计器重新发起请求，必须发送最新 context；旧 unsupported 结果不会自动变为草稿。快捷复制和链接解析的实际展示仍取决于具体编辑/只读/查看入口。NumberPicker、TimePicker、DatePicker 等同名属性仍须独立接入，详见[原待办](../component-property-backlog.md)。
+
 ## 2026-12-01 画布属性还原后的提案复验
 
 用户反馈生成属性建议后，手动修改组件属性再改回原值，虽与发送上下文一致仍提示“画布或目标已变化”。指定设计器的全局 revision 持续递增，原属性桥仅凭版本不同就拒绝。本地宿主现为纯 `form.apply_property_change` 提案增加等价快照复验：原 requestId/baseRevision 继续匹配发送记录，完整画布存储内容已恢复，保存基线未因保存回读或重载替换，且身份、设备、布局和目录仍有效时，可继续原有 before、解析状态、权限、payload、依赖及完整候选校验。

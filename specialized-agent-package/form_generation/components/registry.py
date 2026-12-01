@@ -30,6 +30,10 @@ class ComponentRules:
     def properties(self) -> dict[str, PropertyRule]:
         return deepcopy(dict(self._properties))
 
+    def raw_property_names(self, *, creation: bool = False) -> frozenset[str] | None:
+        names = getattr(self._definition, "RAW_CREATE_PROPERTY_NAMES" if creation else "RAW_PROPERTY_NAMES", None)
+        return frozenset(names) if names is not None else None
+
     def canonical_property(self, prop: str) -> str:
         normalize = getattr(self._definition, "canonical_property", None)
         specialized = normalize(prop) if normalize else None

@@ -533,6 +533,14 @@ type RelatedFieldValue = {
 
 既有 docs/input-default-value-chain.md 描述了旧宿主结构，不能替代这次以当前 meta 与 setter 为依据的清单。没有改动该文档。
 
+## 2026-12-01 多行文本公共属性宿主补齐
+
+经用户明确授权，本次在指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前 `dev-1.6.1` 分支直改，基线 `526cbf6acc43051bbc8c20053f94851eb2f36593`。真实 `property-engine-catalog.ts` 将 enableCustomTitle/customTitle/readOnlyDisplay 从 Input 专有分支移入两类文本共用的 textProperties；不登记到其他五类宿主组件。公共面板、类型、默认、处理器和最终条件均沿用已核验实现；三项通过 context 自动获得实际目录、节点授权与 stored/resolvedValue。
+
+公共属性补齐时本地26条语义、真实目录从20增至23；随后用户明确24项面板清单，本地移除独立 showLimitHint/textMaxLength 与 relatedField 后为23条，与真实目录对应。计数器继续走复合 textLengthLimit；数据库字段名称保留新增命名，已有身份保护不变，不能借额外授权开放内部样式。下方2026-11-30的目录缺口和数量保留为当日历史，不能继续用来判断本次多行文本当前范围；NumberPicker、TimePicker、DatePicker 的三项缺口不因本次消失。
+
+真实 context→Python→19动作确认草稿→测试 Store 预览/最终复验/原子应用/幂等/撤销通过，保存快照不变；宿主聚焦160项、Agent相关88项、设计器类型检查和构建通过。原登记修复未修改聊天消费端或 Renderer；后续24项面板范围收口已同步 ai-chat 中文投影与 Agent 运行时限制，范围见[中文确认说明](./ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-面板范围与中文确认)。未验收实际模型、线上部署或用户表单。详情见[接入说明](./ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)。
+
 ## 2026-11-30 三组件全量转换复核
 
 本次来源是用户指定的 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49` 的当前磁盘源码；核验开始时已有 `packages/form-designer/package.json` 修改，未改动外部项目。上面的 2026-11-18 数量、绝对路径和验证结果保留为历史，不作为本次全量或部署证据。

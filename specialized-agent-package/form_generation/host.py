@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Mapping
 
+from .components import PROPERTY_COMPONENTS, get_component_rules
 from .modes import CapabilityUnavailable, validate_scope
 
 
@@ -81,7 +82,8 @@ def writable_props(component: str, capabilities: Any, *, creation: bool = False,
             "MISSING_WRITABLE_PROPS",
             f"{component} 缺少有效的宿主可写属性目录，暂时无法生成属性配置。",
         )
-    return set(raw)
+    local = get_component_rules(component).raw_property_names(creation=creation) if component in PROPERTY_COMPONENTS else None
+    return set(raw) if local is None else set(raw) & local
 
 
 def validate_writable_props(component: str, props: Mapping[str, Any], capabilities: Any, *, creation: bool = False, context: Mapping[str, Any] | None = None) -> None:

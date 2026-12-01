@@ -1,6 +1,6 @@
 # 文本族：Input、Input.TextArea
 
-两者组合[公共属性规则](../properties.md)，共享占位、字符串默认值、长度、快捷复制、链接解析及受限关联语义。公共定义放在 `components/common.py`，文本族处理放在 `definitions/_shared/text.py`，单行专有规则放在 `definitions/Input.py`；本地登记不授予宿主写入能力。
+两者按组件范围组合[公共属性规则](../properties.md)，共享占位、字符串默认值、复合长度、快捷复制和链接解析；多行文本按用户确认的面板白名单排除独立计数器叶子及关联字段入口。公共定义放在 `components/common.py`，文本族处理放在 `definitions/_shared/text.py`，单行专有规则放在 `definitions/Input.py`；本地登记不授予宿主写入能力。
 
 “显示计数器”“只读显示”“不允许重复值”等名称、选项与边界见[设计器标准中文名](../properties.md#设计器标准中文名)。Input 的 readOnlyDisplay 已按下文接入本地 PC Flow 宿主；目录缺失时仍拒绝，isUnique 和独立 showLimitHint/textMaxLength 也不会因名称识别而获得操作授权；计数器中文名通过既有 textLengthLimit 复合语义编译，不把开关与输入长度联动拆开。
 
@@ -53,9 +53,9 @@
 
 当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。2026-11-30 补入仅 Input PC Flow 的 readOnlyDisplay（布尔、default=false、scalar.v1、set/reset），context 从真实目录自动导出节点 allowedProperties 和 resolvedProperties。同日修复 Input PC Flow 的自定义标题接入：enableCustomTitle 为布尔，默认 false，支持 set/reset；customTitle 为最多 50 字符的字符串，默认空串，支持 set/clear/reset。两者复用 scalar.v1，文字修改须满足最终 enableCustomTitle=true，允许同批开启并填写；关闭开关保留已有文字。context 导出真实存储状态和节点授权，Agent 为同批文字动作生成开关依赖。其他组件、布局和端不因此开放。同次按用户确认的职责边界补入 Input PC Flow 的 isUnique/uniqueMessage 配置，复用 scalar.v1；开关与提示操作、最终条件见上表，配置无需查重服务。仍未开放 relatedField，也未单独开放 showLimitHint/textMaxLength、format/formatMessage。缺少本轮目录或节点授权时必须返回 unsupported，不合成授权、不输出部分成功。
 
-ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnlyDisplay 的布尔值显示“显示输入框／显示文本”，未存储仍显示“未设置”，reset 等操作沿用操作文字；执行值保持布尔，不增加编辑器或展示专用 payload。此次不扩展其他组件的宿主能力、查询卡或新增字段七槽位。Agent 的属性查询仍需额外 readable/query 授权，不能因宿主存在有效快照就推定可输出查询卡。本地集成与发布状态见[三端接入说明](../../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。
+ai-chat 的现有“配置项／变更前／变更后”表格对 Input 与 Input.TextArea 的 readOnlyDisplay 布尔值显示“显示输入框／显示文本”，未存储仍显示“未设置”，reset 等操作沿用操作文字；执行值保持布尔，不增加编辑器或展示专用 payload。此次不扩展其他组件的宿主能力、查询卡或新增字段七槽位。Agent 的属性查询仍需额外 readable/query 授权，不能因宿主存在有效快照就推定可输出查询卡。本地集成与发布状态见[三端接入说明](../../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。
 
-`form.field.define` 仍只接收 client_ref、component_name、label、name、required、placeholder、options；本次没有扩展 IR。高级属性不能塞进未知槽位；新节点只能由实际获授权的新增 props 表达，不通过属性 change 引用本批新节点。原始动作的既有校验深度与语义属性编译不同，最终草稿仍由宿主真实处理器复验；本地测试不是三端部署证明。
+`form.field.define` 仍只接收 client_ref、component_name、label、name、required、placeholder、options；本次没有扩展 IR。高级属性不能塞进未知槽位；新节点只能由实际获授权的新增 props 表达，不通过属性 change 引用本批新节点。原始动作的既有校验深度与语义属性编译不同。多行文本原始新增仅保留 label/name/required/placeholder、原始更新仅 label/required/placeholder，再与宿主授权取交集；行数等高级配置使用语义属性，额外宿主 writableProps 不能开放任意 style/height、关联字段或计数器叶子。最终草稿仍由宿主真实处理器复验；本地测试不是三端部署证明。
 
 ## 源码与回归入口
 
@@ -72,9 +72,11 @@ ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnly
 
 ## Input.TextArea 差异
 
-2026-11-30 按指定设计器 `input-textarea.meta.ts`、公共面板、setter、PC／移动 Renderer、共享 runtime 和真实 AI 目录重新对账。面板过滤前共有 **27 个不同属性键**：16 个公共面板键、11 个组件配置键；实际是 **28 条 setter 行**，`defaultValue` 的 custom/formula 两个条件入口产生 1 条重复键行。另追踪 **49 个运行时／隐藏独立键**，连同条件 setter 共 **77 个来源条目，已处理 77、未处理 0**，分组排除和按约定暂缓均保留具体证据，不表示配置完成。扣除受保护的 `name`、把默认值模式与值合并，再加计数复合投影后，Agent 共 **26 条语义规则**；这两个计数口径不可互换。额外的运行时兼容键、身份、派生布局及内部状态分组排除，不混作面板键或可写语义。
+2026-11-30 按指定设计器 `input-textarea.meta.ts`、公共面板、setter、PC／移动 Renderer、共享 runtime 和真实 AI 目录重新对账。面板过滤前共有 **27 个不同属性键**：16 个公共面板键、11 个组件配置键；实际是 **28 条 setter 行**，`defaultValue` 的 custom/formula 两个条件入口产生 1 条重复键行。另追踪 **49 个运行时／隐藏独立键**，连同条件 setter 共 **77 个来源条目，已处理 77、未处理 0**，分组排除和按约定暂缓均保留具体证据，不表示配置完成。2026-11-30 扣除受保护的 `name`、合并默认值模式与值并加计数复合投影后，历史共26条语义规则；2026-12-01 按用户明确的24项清单移除关联字段及两条独立计数器叶子后，当前为 **23 条语义规则**。这两个计数口径不可互换。额外的运行时兼容键、身份、派生布局及内部状态分组排除，不混作面板键或可写语义。
 
 ### 多行文本字段配置
+
+用户确认的24项为：字段标题、自定义标题、自定义标题文字、数据库字段名称、描述信息、描述显示方式、占位符、默认值、行数、禁止高度自撑、显示空行、显示计数器、快捷复制、解析超链接、必填、提示内容、编辑、显示、禁止手工编辑、隐藏标题、只读显示、文字对齐方式、字段标题位置、组件尺寸。其中数据库字段名称保留新增命名，已有字段仍禁改；其余对应23条语义，不能因宿主提供更多键就开放额外样式／内部属性。公式默认值继续按既定约定暂缓。条件展示的文字、默认值、长度和提示仍按最终开关与依赖复验，不以发送时隐藏为由删除。
 
 | 面板标准名／来源键 | Agent 语义、默认与操作 | 条件、效果及真实宿主差异 |
 | --- | --- | --- |
@@ -84,16 +86,16 @@ ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnly
 | 禁止高度自撑／disableAutoHeight | 布尔，默认 false；本地 clear/reset 为 false；识别别名“禁止自撑高” | true 固定为 rows 行、超出滚动；false 随内容撑高；实际目录仅 set/reset，不改变编辑权限或内容 |
 | 显示空行／showEmptyLines | 布尔，默认 false；本地 clear/reset 为 false | false 把连续 `\\n` 折叠为单换行，true 保留；PC 和移动的编辑、只读、查看均消费。渲染归一化本身不直接写存储；后续输入事件仍由宿主提交控件值。实际目录仅 set/reset |
 | 显示计数器／showLimitHint + textMaxLength | `textLengthLimit` 为唯一面板名对应的复合语义；默认 false／200；set 正整数开启，clear 关闭且保留阈值，reset 关闭并恢复 200 | 关闭后不施加该输入限制。计数采用 JavaScript UTF-16 长度；显示空行关闭时 PC 计原始文本、移动计折叠后文本，不能保证计数相同。不新增 `validation.maxLength` 规则 |
-| 显示计数器下空白标签／textMaxLength | 本地叶子名称“长度上限（显示计数器）”，别名“计数器长度上限”；有限数值至少 1、默认 200，reset 恢复 200，clear 无语义 | 叶子依赖最终 showLimitHint=true；面板没有整数限制；真实目录只授权正整数 textLengthLimit，不授权叶子。内部 showLimitHint 以“显示计数器开关（存储项）”消歧，标准名“显示计数器”始终走复合语义 |
+| 显示计数器下空白标签／textMaxLength | 与 showLimitHint 一起仅作为复合计数器的底层存储，独立语义及其旧别名已移除 | 面板阈值至少1；真实目录要求正整数 textLengthLimit。宿主即使额外声明两条叶子，Agent 仍拒绝独立修改／查询／复制；已存储阈值仍参与复合快照与最终默认值长度校验 |
 | 快捷复制／enableQuickCopy | 布尔，默认 false；本地 clear/reset 关闭 | PC 只读复制原始文本，PC InputTextAreaFieldView 无复制按钮。移动 `fieldAccess.ts` 在查看且开启复制时保留 Renderer，可展示复制；mode=edit 的字段只读状态不因此自动获得复制。实际目录仅 set/reset |
 | 解析超链接／enableLinkParser | 布尔，默认 false；本地 clear/reset 关闭 | PC 和移动只读／查看解析 http(s)；编辑保持普通文本，不改值；实际目录仅 set/reset |
-| 选择关联表单字段／relatedField | 复用原有条件规则说明；本次不新增配置实现 | setter 按 `type=Input.TextArea` 取远程来源字段，原子同步节点 relatedField 与表单 relatedFields；用户已要求暂缓。真实 AI 目录未注册，不合成 ID 或授权 |
+| 选择关联表单字段／relatedField | 2026-12-01 按用户白名单从多行文本内置语义移除；来源及暂缓原因保留在本表和原待办 | setter 需要远程来源字段及节点／表单 relatedFields 同步；宿主额外授权也不开放。已有绑定保留，不生成清理动作 |
 
-公共的 16 个来源键为 label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage；名称、默认、access 联动、描述继承、必填提示和标题规则复用[公共属性](../properties.md)。多行文本没有行数／高度／空行的保存锁，宿主通用锁仍生效；字段身份始终保护。实际 TextArea AI 目录缺 enableCustomTitle/customTitle/readOnlyDisplay，Agent 本地登记只支持说明与有实际授权时的校验，不证明这些项已接入。当前目录也没有 query/copy 操作；最小授权 fixture 的查询／复制回归不代表真实宿主开放。
+公共的 16 个来源键为 label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage；名称、默认、access 联动、描述继承、必填提示和标题规则复用[公共属性](../properties.md)。多行文本没有行数／高度／空行的保存锁，宿主通用锁仍生效；字段身份始终保护。2026-11-30 实际 TextArea AI 目录曾缺 enableCustomTitle/customTitle/readOnlyDisplay；2026-12-01 指定本地宿主已将三项提取到 Input 与 Input.TextArea 共用的 textProperties，保持原 scalar.v1、schema、默认与操作。context 自动导出真实 allowedProperties 和 stored/resolvedValue；customTitle 仍需最终 enableCustomTitle=true，关闭保留文字；readOnlyDisplay 仅布尔 set/reset、不改变编辑权限。完整14项请求通过真实 context→Python→确认草稿→测试 Store 原子应用及单步撤销验证，19动作固定原 nodeId、计数器单独一个复合动作、不新增 validation.maxLength。详见[本次接入](../../../doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)；本地接入不代表线上部署或其他组件授权。当前目录也没有 query/copy 操作；最小授权 fixture 的查询／复制回归不代表真实宿主开放。
 
 ### 最终候选、模式和新增边界
 
-文本族对 `defaultValue`、`textLengthLimit` 及其两个叶子均检查最终候选：启用时阈值须为至少 1 的有限数值，静态默认文本按 UTF-16 计数不得超长；旧快照缺模式但有静态值时沿既有默认值解析复核。默认值与长度同批修改按最终状态判断，多行文本默认值动作依赖同批长度调整，缺选依赖阻止。不同叶子与复合动作不能互相覆盖显式意图。关闭计数后允许长默认文本，不添加另一套运行时校验。
+多行文本通过 `defaultValue` 与复合 `textLengthLimit` 检查最终候选；Input 仍保留其已登记叶子的同类检查：启用时阈值须为至少 1 的有限数值，静态默认文本按 UTF-16 计数不得超长；旧快照缺模式但有静态值时沿既有默认值解析复核。默认值与长度同批修改按最终状态判断，多行文本默认值动作依赖同批长度调整，缺选依赖阻止。不同叶子与复合动作不能互相覆盖显式意图。关闭计数后允许长默认文本，不添加另一套运行时校验。
 
 | 模式 | 面板与运行时事实 | Agent 操作 |
 | --- | --- | --- |
@@ -113,4 +115,4 @@ ai-chat 的现有“配置项／变更前／变更后”表格对 Input.readOnly
 
 证据入口：`input-textarea.meta.ts`、`sharedProperties.ts`、`number-setter.tsx`、`default-value-helpers.ts`、`custom-text-default-setter.tsx`、`public-formula-selector.tsx`、`custom-related-fields-setter.tsx`、`InputTextAreaField.tsx`、`InputTextAreaFieldView.tsx`、`readonly-view-utils.tsx`、`mobile-renderer/src/components/input-textarea/{meta.ts,MobileInputTextAreaField.tsx}`、`fields.tsx`、`fieldAccess.ts`、`projection.ts`、`MobileGridRenderer.tsx`、`form-runtime/src/validation.ts`、`form-renderer/src/default-values.ts` 和 AI `designer-capabilities.ts`／`property-engine-catalog.ts`／`property-engine.ts`。移动稳定映射文档关于 Grid 不支持、公式无执行链和查看复制的历史结论与当前运行入口存在差异，本次以当前源码记录，不修改外部项目。
 
-独立来源侧断言及公开编译、知识说明、模型目录、四模式、叶子与复合最终候选、UTF-16、默认值清理、权限和新增 IR 回归见 `tests/test_textarea_conversion.py`。其真实目录 fixture 手工转录 20 条 TextArea 目录语义；额外叶子／query/copy 的 fixture 明确是本地测试授权，不表示外部已接入或已部署。
+独立来源侧断言及公开编译、知识说明、模型目录、四模式、叶子与复合最终候选、UTF-16、默认值清理、权限和新增 IR 回归见 `tests/test_textarea_conversion.py`。其真实目录 fixture 手工转录23条 TextArea 目录语义；扩展 fixture 用于证明额外叶子／关联授权不能重新开放多行文本入口，Input 叶子及额外 query/copy 回归仍是本地测试授权，不表示外部已接入或已部署。

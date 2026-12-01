@@ -25,7 +25,7 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 先读 [规范入口](./specs/README.md)，再按改动阅读 [动作规范](./specs/actions.md)、[公共属性规则](./specs/properties.md) 或 [组件目录](./specs/components/README.md)。组件属性与专有处理放在 `components/definitions/` 下的同名文件，如 `NumberPicker.py`；`Input.TextArea` 使用 `InputTextArea.py`。新增组件复用公共属性，仅将多个组件实际共享的规则和处理提取到 `_shared/`，由 `registry.py` 统一注册，不继续集中到提案编译器。
 
-属性标准中文名与设计器面板一致，简称仅用于识别；“显示计数器、组件尺寸、字段标题位置、文字对齐方式、只读显示、不允许重复值、数据库字段名称”的映射与能力边界见[标准中文名](./specs/properties.md#设计器标准中文名)。2026-11-30 指定本地宿主补入仅 Input PC Flow 的只读显示：false 为显示输入框、true 为显示文本，支持 set/reset、默认 false；ai-chat 沿用三列差异表展示。它只改变只读态形式，不改变编辑权限，也不扩展新增 IR；详见[三端接入说明](../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。名称按公共／族／组件规则复用，能力仍由每轮真实宿主授权决定。
+属性标准中文名与设计器面板一致，简称仅用于识别；“显示计数器、组件尺寸、字段标题位置、文字对齐方式、只读显示、不允许重复值、数据库字段名称”的映射与能力边界见[标准中文名](./specs/properties.md#设计器标准中文名)。2026-11-30 指定本地宿主补入 Input PC Flow 的只读显示，2026-12-01 按相同定义补入 Input.TextArea：false 为显示输入框、true 为显示文本，支持 set/reset、默认 false；ai-chat 沿用三列差异表展示。它只改变只读态形式，不改变编辑权限，也不扩展新增 IR；详见[三端接入说明](../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。名称按公共／族／组件规则复用，能力仍由每轮真实宿主授权决定。
 
 2026-11-30 修复 Input PC Flow 自定义标题的本地宿主目录缺口，支持同批修改 label、开启自定义标题并填写文字；Agent 使用标准中文名并保留文字到开关的动作依赖。确认卡还依赖设计器实际安装的聊天产物包含 `shared.form-change-confirm`，旧 0.1.15 本地包不能消费当前协议。排查依据及更新要求见[标题与确认卡排查](../doc/ai-chat-property-edit-integration.md#2026-11-30-input-自定义标题拒绝与确认卡排查)。
 
@@ -35,7 +35,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 从真实设计器补充组件或属性时，先读仓库根目录的[组件与属性转换规范](../component-conversion.md)。后续会话提供目标组件／属性和设计器项目路径即可依此完成源码核验、规则复用、端与布局差异管理、实现、注册、测试及文档；该规范不自动开放宿主或 Agent 尚未实现的能力。
 
-2026-11-30 按指定设计器全量复核多行文本 `Input.TextArea`、数字 `NumberPicker`、时间 `TimePicker`：补齐真实中文名、选项、默认、知识说明、类型和最终候选校验，复用公共与族规则。来源逐项对账见[属性核验清单](../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)，专有语义见[文本](./specs/components/text.md)、[数字](./specs/components/number.md)、[日期时间](./specs/components/temporal.md)。接口依赖配置按约定暂缓；新增七槽位、PC Flow 属性门禁和真实目录授权仍分别生效。三个组件的自定义标题、只读显示等本地规则不代表真实宿主目录已接入，具体缺口维护在[属性待办](../component-property-backlog.md)。本次只交付 Agent 源码，不代表真实模型、外部应用或部署验收。
+2026-11-30 按指定设计器全量复核多行文本 `Input.TextArea`、数字 `NumberPicker`、时间 `TimePicker`：补齐真实中文名、选项、默认、知识说明、类型和最终候选校验，复用公共与族规则。来源逐项对账见[属性核验清单](../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)，专有语义见[文本](./specs/components/text.md)、[数字](./specs/components/number.md)、[日期时间](./specs/components/temporal.md)。接口依赖配置按约定暂缓；新增七槽位、PC Flow 属性门禁和真实目录授权仍分别生效。2026-12-01 用户明确多行文本仅保留24项面板配置，数据库字段名称限新增命名，其余对应23条已有节点语义；移除独立计数器叶子和关联字段入口，计数器只走复合 textLengthLimit，内部样式不开放。完整清单及条件见[多行文本范围](./specs/components/text.md#多行文本字段配置)。2026-12-01 指定本地宿主已为 Input.TextArea 补入自定义标题、文字及只读显示，复用 Input 的标量定义；完整14项请求经真实 context、Python 编译和宿主控制器验证为19条动作，预览不改画布、原子应用后可一步撤销且不保存。NumberPicker、TimePicker 等组件的同名本地规则仍不代表真实宿主目录已接入，具体缺口维护在[属性待办](../component-property-backlog.md)，本次接入见[多行文本公共属性](../doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)。本次只交付 Agent 源码，不代表真实模型、外部应用或部署验收。
 
 2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。真实宿主的单／复选框 create 白名单、属性目录及颜色开关处理器仍待接入，接口依赖配置继续暂缓，新增七槽位及 PC Flow 属性门禁保持现有范围。
 

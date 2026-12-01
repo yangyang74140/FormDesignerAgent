@@ -1,6 +1,6 @@
 # 尚不能通过 Agent 配置的组件属性
 
-更新时间：2026-11-30。
+更新时间：2026-12-01。
 
 本文记录组件属性的暂缓项、未实现路径和明确限制，供后续按条目补齐。通用转换流程见 [component-conversion.md](./component-conversion.md)，具体语义以[属性规范](./specialized-agent-package/specs/properties.md)及[组件目录](./specialized-agent-package/specs/components/README.md)为准。本文是维护记录，不是运行时白名单；增加、修改条目不会自动改变 Agent、宿主或 ai-chat。
 
@@ -33,12 +33,12 @@
 
 ### 3.1 选择关联表单字段
 
-已知面板名为“选择关联表单字段”，存储语义为 `relatedField`，还涉及表单 `relatedFields` 同步。历史九类本地属性规则组合该说明；新组件按实际面板分别组合或排除，详见各组件规范；新增单／复选框路径明确拒绝关联配置，历史七类仍保留既有条件入口，不表示完整配置已接入。每个组件分别记账，公共依赖可复用，不复制实现。
+已知面板名为“选择关联表单字段”，存储语义为 `relatedField`，还涉及表单 `relatedFields` 同步。历史九类本地属性规则组合该说明；新组件按实际面板分别组合或排除，详见各组件规范；新增单／复选框路径明确拒绝关联配置，其余历史组件仍保留既有条件入口，不表示完整配置已接入；2026-12-01 多行文本按用户24项清单移除关联配置入口。每个组件分别记账，公共依赖可复用，不复制实现。
 
 | ID | 组件 | 属性／存储键 | 当前状态与缺口 | 后续补齐目标 |
 | --- | --- | --- | --- | --- |
 | related-input | 单行文本 `Input` | 选择关联表单字段／`relatedField` | 按约定暂缓；已有条件规则，文本规范明确当前目录未开放 | 核验真实表单与字段目录、类型兼容、绑定同步及宿主处理器 |
-| related-textarea | 多行文本 `Input.TextArea` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量转换重新核验真实面板和关联 setter，配置需接口提供来源表单和字段资料；当前目录未开放 | 同上，独立验证多行文本的来源字段约束 |
+| related-textarea | 多行文本 `Input.TextArea` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 核验真实面板和接口资料依赖；2026-12-01 用户24项清单排除此项，已从多行文本内置语义移除，宿主额外声明亦拒绝，不影响已存储绑定 | 用户明确恢复后独立核验多行文本的来源字段约束、处理器和关联同步 |
 | related-number | 数字 `NumberPicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 复核真实面板，配置需来源表单／字段接口，保留现有条件规则与说明；真实目录未开放 | 同上，独立验证数值类型及绑定语义 |
 | related-range | 日期区间 `RangePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；真实 setter 需来源表单／字段接口与 relatedFields 同步；新本地属性路径明确拒绝写入，整个真实属性目录未接入 | 用户明确恢复后核验日期区间类型、起止映射、来源身份与原子绑定处理 |
 | related-cascader | 级联选择 `CascaderSelect` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识与写入拒绝已登记；不能用手填ID／树对象绕过，真实组件属性目录未接入 | 核验远程来源字段及树路径类型、关联同步与处理器 |
@@ -130,7 +130,7 @@
 | options-delete-identity | 单选框／复选框／下拉单选／下拉复选 | 增删已有选项、更换业务 value 或关联目录 | 受当前范围限制；当前语义属性路径保留真实身份，拒绝删除已有选项，不等于普通选项文字也不能改 | 需要完整引用检查、身份／默认项迁移与专用宿主支持；已保存字段的选项配置锁仍需遵守 |
 | existing-database-name | 有字段身份的既有节点 | 数据库字段名称／`name` 修改 | 受当前范围限制，属于有意保护；新增时可按规则生成，不是待补普通属性 | 除非用户明确修改身份契约，否则保留禁改，不能借中文别名绕过 |
 | semantic-property-modes | 二十类已登记属性组件 | 移动端或 Grid 下的语义属性修改／查询／复制／撤销 | 受当前范围限制；现有语义处理器仅 PC Flow | 需单独核验模式与应用处理器，不能只改 devices/layouts 或删除门禁 |
-| three-components-shared-host | `Input.TextArea`、`NumberPicker`、`TimePicker`、`DatePicker` | 自定义标题／自定义标题文字／只读显示 | 待接入；2026-11-30 真实 meta 和 Renderer 有配置，本地公共规则、默认、名称及说明已复核并测试，但真实 `createPropertyDefinitions()` 仅为 Input 登记这三项；本次追加复核 DatePicker | 逐组件接入真实目录、schema／operations、handler、最终候选、确认卡和应用；本次外部只读，不复制 Input 授权到其他组件 |
+| three-components-shared-host | `Input.TextArea`、`NumberPicker`、`TimePicker`、`DatePicker` | 自定义标题／自定义标题文字／只读显示 | 部分补齐；2026-11-30 真实目录仅 Input 登记，四类本地规则已复核。2026-12-01 经用户授权在指定宿主为 Input.TextArea 复用三项标量定义，真实 context 的目录、节点授权、stored、完整19动作编译与原子应用/撤销已验证；NumberPicker、TimePicker、DatePicker 仍待接入 | 多行文本本地完成，不代表已部署；其余逐组件核验目录、schema／operations、handler、最终候选、确认卡和应用，不自动复制授权。证据见[接入说明](./doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入) |
 | time-hour-step-host | `TimePicker` | `hourStep`（无面板标准名） | 本地已完成、外部未接入；默认模板和 PC／移动 Renderer 消费整数 1–23，默认 1；本地规则／说明／拒绝和独立来源测试已补，真实面板与 AI 目录未开放 | 按明确需求接入真实 schema／handler／operations，不能只在测试 fixture 增授权；新增七槽位仍不表达步长 |
 | grouped-leaf-properties | 多行文本／数字 | 显示计数器存储叶子、最小值／最大值及提示叶子 | 受当前受控语义限制；本地叶子知识与校验已复核，真实目录通过 textLengthLimit／numericRange 成组处理，不授权独立叶子 | 普通配置使用已支持复合操作；不把缺叶子误报为整个功能未实现，不借原始动作拆开复合效果 |
 | time-legacy-effective-values | `TimePicker` | `hasClear`／`timeFormat` 历史运行时兼容值 | 已核验；不新增普通写入语义。timeFormat 遮蔽最终 format 时相关请求明确澄清；hasClear 在 allowClear 缺失时由 Renderer 回退，目录标量默认不等于兼容有效值 | 当前值问答应使用真实 resolvedProperties；不把历史兼容键升级为可写属性 |
@@ -174,6 +174,7 @@
 
 | 日期 | 变化 | 证据与未完成范围 |
 | --- | --- | --- |
+| 2026-12-01 | 按用户明确24项面板清单收口多行文本；related-textarea 从内置语义移除，计数器只保留复合入口，内部样式与原始props绕行拒绝 | 数据库字段名称仍仅新增命名；Agent513项、宿主160项、确认投影22项通过，中文确认已本地构建，未打包／安装／部署；完整清单见文本规范 |
 | 2026-11-30 | 初建待办；登记关联字段、公式默认值、监控字段和本地已知操作限制；记录接口属性配置暂缓决定 | 当时仅核对本仓库规范与相关源码，未全量审计外部组件、未调用接口、未修改运行时限制或宿主代码 |
 | 2026-11-30 | 全量复核多行文本、数字、时间；更新具体暂缓项、公共目录缺口和新增 IR 边界 | 依据用户指定设计器当前磁盘源码，见[来源对账](./doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)与对应族规范；本次仅改 Agent，未调用接口、未扩张 IR／模式、未安装或部署 |
 | 2026-11-30 | 继续全量转换单选框、复选框、下拉单选、下拉复选；关闭 checkbox-property-path 本地缺口、登记 Radio.Group 生成／属性链路；补选项补丁、默认、颜色和本表单静态父关系 | 真实宿主 create 白名单及属性目录仍缺单／复选框；颜色开关、父关系与公共目录缺口保留。关联父字段无接口依赖，不能误列接口暂缓；完整来源与验证见[四选项复核](./doc/component-property-inventory.md#2026-11-30-四选项组件全量转换复核) |

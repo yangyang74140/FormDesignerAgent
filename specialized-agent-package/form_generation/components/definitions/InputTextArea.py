@@ -3,8 +3,19 @@ from ..common import PropertyRule, boolean
 from ._shared import text
 from ._shared.text import clear, dependencies, matches, normalize_copy, simulate, snapshot, validate, validate_candidate
 
+RAW_PROPERTY_NAMES = ("label", "required", "placeholder")
+RAW_CREATE_PROPERTY_NAMES = (*RAW_PROPERTY_NAMES, "name")
+
+COMMON_PROPERTY_NAMES = (
+    "label", "enableCustomTitle", "customTitle", "description", "descriptionDisplay",
+    "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",
+    "readOnlyDisplay", "titleAlign", "titlePosition", "size",
+)
+
 PROPERTIES = {
-    **text.PROPERTIES,
+    **{name: text.PROPERTIES[name] for name in (
+        "placeholder", "defaultValue", "textLengthLimit", "enableQuickCopy", "enableLinkParser",
+    )},
     "rows": PropertyRule({"type": "integer", "minimum": 3, "maximum": 10}, default=3, has_default=True,
                          label="行数", description="默认 3 行；面板范围 3–10，AI 宿主目录要求整数；PC 自动撑高至内容高度，移动端自动高度上限至少 8 行；禁止高度自撑时固定为此行数；clear 无清空语义，reset 恢复 3"),
     "disableAutoHeight": boolean(default=False, has_default=True, label="禁止高度自撑", aliases=("禁止自撑高",),

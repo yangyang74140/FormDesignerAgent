@@ -1,6 +1,6 @@
 # 属性规则与宿主授权
 
-本规范维护二十类已登记组件的属性语义（含日期区间、级联选择、附件，以及文本 CustomText、按钮 CustomButton、分割线 Divider、图片上传 ImageUpload、开关 Switch、描述文本 CustomParagraph、轮播图 CustomSlider、评分 Rating），并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。
+本规范维护二十类已登记组件的属性语义（含日期区间、级联选择、附件，以及文本 CustomText、按钮 CustomButton、分割线 Divider、图片上传 ImageUpload、开关 Switch、描述文本 CustomParagraph、轮播图 CustomSlider、评分 Rating），并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 和 relatedField 从该组件规则移除，宿主额外授权不重新开放。详见[多行文本清单](./components/text.md#多行文本字段配置)。
 
 ## 规则的组织方式
 
@@ -29,12 +29,12 @@
 
 | 面板标准中文名 | Agent 语义／存储映射 | 值与当前边界 |
 | --- | --- | --- |
-| 自定义标题／自定义标题文字 | `enableCustomTitle`／`customTitle` | 开关为布尔，文字最多 50 字符；文字修改依赖最终开关已开启，允许同批开启后填写。2026-11-30 本地宿主仅 Input PC Flow 接入；仍须本轮目录和节点授权 |
+| 自定义标题／自定义标题文字 | `enableCustomTitle`／`customTitle` | 开关为布尔，文字最多 50 字符；文字修改依赖最终开关已开启，允许同批开启后填写。2026-11-30 本地宿主接入 Input，2026-12-01 复用相同定义接入 Input.TextArea，均仅 PC Flow；仍须本轮目录和节点授权 |
 | 显示计数器 | `textLengthLimit` 成组处理 `showLimitHint/textMaxLength` | set 正整数开启并设置输入长度上限；关闭用 clear，重置用 reset。仅要求开启时取真实快照已有有效阈值，不能确定则澄清，不猜数值。本地叶子登记不等于宿主开放独立布尔写入 |
 | 组件尺寸 | `size` | 面板“默认／大／小”对应 `medium/large/small`；简称“尺寸”只作别名 |
 | 字段标题位置 | `titlePosition` → `labelPosition` | 面板“上下／左右”对应 `top/left`；简称“标题位置”只作别名；unset/reset 恢复继承 |
 | 文字对齐方式 | `titleAlign` → `textAlign` | 面板“左对齐／右对齐”对应 `left/right`；简称“标题对齐”只作别名；当前控制字段标题，不是输入内容 |
-| 只读显示 | `readOnlyDisplay` | 面板“显示输入框／显示文本”对应 `false/true`，缺省 false；只改变只读展示形式，不设置只读权限。2026-11-30 指定本地宿主仅 Input PC Flow 开放 scalar.v1 的 set/reset，reset 恢复 false；仍需本轮目录及节点授权 |
+| 只读显示 | `readOnlyDisplay` | 面板“显示输入框／显示文本”对应 `false/true`，缺省 false；只改变只读展示形式，不设置只读权限。2026-11-30 指定本地宿主接入 Input，2026-12-01 补入 Input.TextArea，均仅 PC Flow，开放 scalar.v1 的 set/reset，reset 恢复 false；仍需本轮目录及节点授权 |
 | 不允许重复值 | `isUnique`，仅 Input | 配置布尔开关，默认 false；指定本地宿主 Input PC Flow 支持 set/reset，reset 写 false 并保留提示。仍需 schema、handler 和节点授权，配置不要求查重服务 |
 | 提示内容（父级：不允许重复值） | `uniqueMessage`，仅 Input | 字符串；模型与卡片用“提示内容（不允许重复值）”消歧，“重复提示”等为别名；支持 set/clear/reset，清空／重置写空串，修改依赖最终 isUnique=true，允许同批启用并填写 |
 | 数据库字段名称 | `name` | 新增可按命名规则生成；不是普通可写属性，已有字段改名明确拒绝；不能用中文别名绕过身份保护 |
