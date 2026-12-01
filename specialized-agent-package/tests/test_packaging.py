@@ -48,7 +48,7 @@ class PackagingTests(unittest.TestCase):
         sdk = ModuleType("specialized.builder.sdk")
         sdk.create_external_agent = MagicMock()
         builder = sdk.create_external_agent.return_value
-        for method in ("use_append_intent", "use_plan", "output_structured", "pipeline_step", "output_pipeline"):
+        for method in ("use_replace_intent", "use_plan", "output_structured", "pipeline_step", "output_pipeline"):
             getattr(builder, method).return_value = builder
         modules = {
             "specialized": ModuleType("specialized"),

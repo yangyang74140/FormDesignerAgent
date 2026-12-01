@@ -18,6 +18,7 @@ from .modes import canonical_canvas, require_flow
 from .reference import DESCRIPTION_KIND, DESCRIPTION_CAPABILITY, reference_capabilities, compile_component_description
 from .properties import compile_property_request, property_capabilities
 from .drafts import set_action_draft
+from .completion import FormInformationRequired, freeze_completion, normalize_field_options
 from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
 
 FORM_AGENT_PROTOCOL = "form-agent.v1"
@@ -137,7 +138,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
                         "required": ["prefill", "begin", "fields", "groups"],
                         "properties": {
                             "prefill": {"type": "string"},
-                            "begin": {"type": "object", "description": "proposal.begin 槽位，必须 form_fields + append，保留插入位置"},
+                            "begin": {"type": "object", "description": "已有表单纯新增字段的 proposal.begin 槽位，form_fields 或 form_changes + append，保留插入位置"},
                             "fields": {"type": "array", "items": {"type": "object"}, "description": "完整 form.field.define 槽位列表；明确值保留，无依据不猜必填等规则"},
                             "groups": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
                                 "type": "object", "additionalProperties": False,
@@ -185,6 +186,15 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
             },
         },
     ]
+    state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
+    draft_begin = state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["begin"]
+    draft_begin.update(deepcopy(state_schemas["proposal.begin"]))
+    draft_begin["additionalProperties"] = False
+    draft_begin["required"] = ["summary", "result_kind", "mode"]
+    draft_begin["properties"]["result_kind"]["enum"] = ["form_fields", "form_changes"]
+    draft_begin["properties"]["mode"]["enum"] = ["append"]
+    draft_begin["properties"]["request_intent"] = {"type": "string", "enum": ["field_change"]}
+
     from .guidance import has_no_form
     from .field_clarification import requirements_schema
 
@@ -265,6 +275,10 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
     try:
         return _compile_form_proposal(ir_payload, step_context, form_creation_confirmed=form_creation_confirmed,
                                       preserve_unspecified_properties=preserve_unspecified_properties)
+    except FormInformationRequired as error:
+        return freeze_completion(ir_payload, normalize_host_context(step_context), error,
+                                 form_creation_confirmed=form_creation_confirmed,
+                                 preserve_unspecified_properties=preserve_unspecified_properties)
     except CapabilityUnavailable as error:
         result = _compile_form_proposal({"plan_items": [{
             "capability": "proposal.unsupported",
@@ -474,7 +488,7 @@ def _compile_form_fields(
     if other_items:
         raise ValueError("form_fields 提案不能混入增量 Action")
     if not field_items:
-        raise ValueError("完整表单至少包含一个字段")
+        raise FormInformationRequired(slots, "fields", "完整表单至少包含一个字段")
     max_fields = _positive_int(_field_name_rules(context).get("maxFields"), 32)
     if removals_before is None and len(field_items) + sum(_is_field_node(field) for field in existing) > max_fields:
         raise ValueError(f"字段数量超过宿主限制: {max_fields}")
@@ -588,11 +602,16 @@ def _compile_field(
         raise ValueError(f"clientRef 非法: {client_ref or '<empty>'}")
     if client_ref in seen_refs:
         raise ValueError(f"重复 clientRef: {client_ref}")
+    if not component:
+        from .field_clarification import available_components
+        if not available_components(context):
+            raise CapabilityUnavailable("MISSING_COMPONENT_CATALOG", "没有具备新增属性授权的可用组件，无法继续字段澄清。")
+        raise FormInformationRequired(slots, "component_name", "需要确认字段的组件类型")
     if component not in FLOW_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持组件: {component}。")
     require_component(component, context.get("capabilities"))
     if not label:
-        raise ValueError("字段 label 不能为空")
+        raise FormInformationRequired(slots, "label", "字段 label 不能为空")
     _validate_field_name(name, context, seen_names)
 
     if "required" in slots and type(slots["required"]) is not bool:
@@ -609,7 +628,8 @@ def _compile_field(
         props["placeholder"] = placeholder
     raw_options = slots.get("options")
     if component in OPTION_COMPONENTS:
-        props["options"] = _normalize_options(raw_options, context)
+        validate_writable_props(component, {"options": raw_options}, context.get("capabilities"), creation=True, context=context)
+        props["options"] = normalize_field_options(slots, context)
     elif isinstance(raw_options, list) and raw_options:
         raise ValueError(f"{component} 不支持 options")
     validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
@@ -863,6 +883,8 @@ def _normalize_options(value: Any, context: Mapping[str, Any]) -> list[dict[str,
     for item in value:
         if not isinstance(item, Mapping):
             raise ValueError("option 必须是对象")
+        if not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
+            raise ValueError("option.label 和 option.value 必须为非空文本")
         label = _text(item.get("label"))
         option_value = _text(item.get("value"))
         if not label or not option_value:

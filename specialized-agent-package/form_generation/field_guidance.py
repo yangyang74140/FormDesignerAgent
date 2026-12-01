@@ -102,10 +102,17 @@ def freeze_draft(value, host):
     if not isinstance(value["prefill"], str) or not value["prefill"].strip():
         raise ValueError("字段引导需要一句话预填")
     begin = value["begin"]
-    if (not isinstance(begin, dict) or begin.get("mode") != "append"
-            or begin.get("result_kind") != "form_fields"
-            or set(begin) - {"mode", "result_kind", "summary", "title", "target"}):
-        raise ValueError("字段引导仅支持已有表单 form_fields + append")
+    if not isinstance(begin, dict):
+        raise ValueError("字段引导 begin 必须为对象")
+    unknown = set(begin) - {"mode", "result_kind", "summary", "title", "target", "request_intent"}
+    if unknown:
+        raise ValueError("字段引导 begin 包含未支持槽位：" + "、".join(sorted(unknown)))
+    if begin.get("mode") != "append":
+        raise ValueError("字段引导 begin.mode 必须为 append，不能替换已有表单")
+    if begin.get("result_kind") not in ("form_fields", "form_changes"):
+        raise ValueError("字段引导 begin.result_kind 必须为 form_fields 或 form_changes")
+    if "request_intent" in begin and begin["request_intent"] != "field_change":
+        raise ValueError("字段引导 begin.request_intent 仅支持 field_change")
     normalized = normalize_host_context(host)
     if not normalized.get("currentSchema", {}).get("fields"):
         raise ValueError("字段引导需要已有表单")

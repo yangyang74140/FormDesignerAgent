@@ -9,10 +9,11 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 - `manifest.yaml`：员工身份、人设、执行边界和委派说明。
 - `bootstrap.py`：平台要求的 `register_specialized_agent(context)` 入口。
-- `agent_definition.py`：append 意图、Plan、结构化输出和单一提案 Pipeline。
+- `agent_definition.py`：表单专属 replace 意图、Plan、结构化输出和单一提案 Pipeline。
 - `form_generation/proposal.py`：统一提案入口、状态路由和字段动作编译。
 - `form_generation/drafts.py`：单一动作草稿封装、动作 ID 与依赖结构校验。
 - `form_generation/guidance.py`：场景推荐校验、检查点输入与平台等待式澄清、答案映射和取消。
+- `form_generation/completion.py`：生成结构缺口的冻结 IR、原生逐题补齐与整批复验，完整前不交付确认卡。
 - `form_generation/field_guidance.py`：既有表单的字段槽位冻结、原生分组回答、补丁整体复验、候选换组和回退。
 - `form_generation/field_clarification.py`：无表单确认后的部分字段、逐题循环、模糊回答重问、暂停恢复与整体编译。
 - `form_generation/action_rules/`：表单动作注册表与组件动作、规则/公式动作校验。
@@ -73,7 +74,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 缺少 `form.add_component`、动作版本、组件目录或空白画布证明时，编译器拒绝生成完整表单。字段 `name`、`clientRef`、选项值和可写属性均由 Python 编译器校验。
 
-组件候选按本地九种组件与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。其余非法字段值或引用继续按校验失败中止。
+组件候选按本地九种组件与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。可补齐的字段名称、类型及真实选项缺口进入[结构完整性澄清](#提案确认前的结构完整性1236)，其他非法字段值或引用继续按校验失败中止。
 
 目录授权针对本轮新增或修改，不要求完整快照中的未修改节点也在新增目录中。例如画布已有 `DepartmentSelect`，用户要求“生成学生信息表：字段有姓名”时，保留部门节点，仅追加已授权的 `Input` 姓名字段；不能因此整批拒绝，也不生成额外部门字段。既有节点仍须满足单层结构、非空组件名与唯一非空 ID，命名、位置、字段数和非空画布禁止覆盖等检查保留。请求新增或修改未授权组件仍明确拒绝。详见[组件动作边界](./specs/actions.md#组件动作)。
 
@@ -156,11 +157,33 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 ## 运行编排
 
+### 默认表单业务域（1.2.35）
+
+2026-12-01 用户确认：当前员工是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成。“生成／创建／新增一个学生表”均按设计器中的学生信息表单理解；动词和省略“表单”二字不改变业务域。澄清仅围绕当前需求缺少的表单项、名称、描述、校验、选项、组件、分组、布局和提交后联动等配置，不询问 MySQL、SQL 建表、Markdown 表格、Excel/CSV 或输出文件格式。已知信息不重复问，不把全部方向变成必答清单；明确域外请求说明职责限制，不切换到通用生成。
+
+`register_agent()` 使用 SDK 已声明的 `use_replace_intent(families=[form_family])` 完整提供表单主意图集合，替代先前仍保留公共意图的 append 配置；唯一 design_form intent 和 fallback 均指向原有表单 Pipeline。表单域规则同时进入 manifest 人设／委派、family boundary、intent description、Plan success_criteria 和 Native Capability task/prompt_rules；三种动词都有识别示例与字段澄清示例。关键词只作模型识别辅助，不使用关键词代码猜测用户需求或更改无表单前置确认。
+
+这些业务方向不自动授权配置：名称／描述写入、格式校验、分组、布局和提交后联动仍须有本地处理器、受控 IR 及本轮宿主能力，缺失明确说明限制，不收集无法执行的配置。既有单层 Flow、PC 属性修改和接口依赖项暂缓约束保持有效。
+
+验证边界：本地测试覆盖 replace 注册声明、规则传递、示例 IR 到原生澄清与回答后编译；没有确定性自然语言领域分类器或任意话术拦截器。第三方指南将 replace 限定为注册期／builder-local 验证，未验收真实平台 Run E2E。重新打包部署后须用真实模型验证三种动词均路由 form_design/design_form、进入表单 Pipeline 并产生业务相关的 interrupt；若平台在 Pipeline 前仍生成域外问题，需在平台的意图／Plan 澄清层排查，不能宣称包内校验已覆盖该层。
+
 仓库运行时代码不读取或注入 README/specs 的 Markdown 全文：`generate_form_proposal()` 向 Native Capability 提供用户输入、当前宿主上下文、固定 prompt_rules 和示例。Markdown 打包供维护参考，不代表自动进入模型上下文；平台内部是否另行加载文件不由本仓库证明。manifest 人设与 prompt_rules 有部分语义重合，但不是完整文档反复拼接。
 
 本轮名称补全直接增强已有宿主属性条目的 label/aliases/options，不新增全量名称表、不加载文档。组件知识说明只额外提供简短 `component_reference` 索引供模型路由；选定组件后由 Python 从同一注册表生成说明，不在每轮上下文注入全量属性表。`model_host_context()` 目前按端／布局过滤宿主目录，并非只裁到当前选中组件；完整快照与宿主已发送的其他目录仍会进入模型上下文，因此包体积与每轮上下文成本需分别衡量。权威快照不被模型可见名称覆盖。
 
-`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_preparation`（内部生成并冻结提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、原 `form.proposal.generate` 最终步骤（交付或根据答案重新编译）。前两步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。具体步骤 key 以注册常量为准。
+`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_preparation`（内部生成并冻结提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、`form_proposal_revalidation`（普通场景答案合并后的内部生成与编译，冻结新缺口）、原 `form.proposal.generate` 最终步骤（按冻结 IR 补齐或交付）。前三步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。1.2.36 新增复验检查点，将场景回答后的模型生成与后续等待分开；等待恢复不需重新调用模型。具体步骤 key 以注册常量为准。
+
+### 提案确认前的结构完整性（1.2.36）
+
+直接生成与澄清后生成都必须先通过 Python 编译器；是否问过问题、是否已确认场景或平台计划，均不能替代字段结构校验。只有整批编译通过才输出 ready 和新建／变更确认卡。字段定义要求合法且唯一的 name/client_ref、名称和本轮授权组件；选项组件必须有非空的真实 label/value 选项，业务值不可重复，数量遵守宿主限制。
+
+`completion.py` 将可补齐的业务信息缺口转成 `needs_clarification` / `clarificationKind=form_completion` / `FORM_INFORMATION_REQUIRED`：form_fields 无字段、字段定义缺名称或类型、选项缺失／空值／非法对象／空显示名或业务值／重复值／超过数量限制。原始新增选项组件及已有节点的 options 更新（含 update_component.changes.options）同样检查选项，防止通过原始动作绕过。其他非法身份、引用、位置、未知属性或缺少能力仍按既有失败／unsupported 规则处理，不把系统错误伪装成可用业务选择。
+
+非执行 `formCompletion` 冻结整份输入 IR、当前待补齐位置和槽位、宿主指纹及编译标志；没有顶层 actions/mode/actionVersion/presentation。等待调用已有原生 clarification.request，每次只问一项，复用组件候选和选项解析规则；真实业务值必须由用户提供，不猜值、不将选项组件换成文本框，不用默认选项占位。回答只替换当前业务槽位，已有字段、选项中用户要求保留的内容、动作顺序、目标和其他配置不得静默改写；提示用户提供完整修正选项，避免丢失原有部分。无字段时先收集一个字段名称，再问类型；技术身份沿用确定性 field_N 分配并交原命名规则复验。
+
+回答后整批重编译；还有缺口继续提问，全部通过才产生可确认提案。初次准备和普通场景回答后的最终生成都接入该分支，不会因第一次场景澄清已结束而直接中止缺选项的提案。不再调用模型重写冻结 IR，也不接受部分 ready。取消为 no_change；暂停、轮次耗尽、缺少 SDK 均保留非执行草稿，必需选项不能“稍后编辑”后放行。本轮最多120题，max_rounds=128，问题 key 基于冻结内容及轮次稳定生成；宿主快照变化或非法选项身份阻断。formCompletion 仅为检查点／非执行状态，没有新增对外恢复参数或宿主动作，不能使用旧 fieldClarification 恢复入口恢复该类型。
+
+验证覆盖完整表单直通、三种选项组件、名称／类型／选项逐题补齐、多字段与混合删除的顺序、普通澄清后的补问、重放、取消和宿主变化。平台在进入本包 Pipeline 前的通用计划确认不由本包重新定义，实际等待恢复与 UI 仍需线上联调；用户编辑后的草稿、并发 revision 与宿主运行时状态仍须宿主复验，不能保证任意编辑或外部变化后 Apply 永不失败。
 
 ### 无表单实例时的字段操作前置确认
 
@@ -187,6 +210,8 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 ### 字段级分组引导（1.2.17）
 
 已有非空单层 Flow 表单插入字段组合，且字段槽位存在歧义时，模型应提供 `proposal.needs_clarification.slots.field_draft`。`field_guidance.py` 冻结一句话预填、完整字段组合、插入位置及真实候选；按字段将语义、控件类型、校验、数据来源、字段属性分别分组，只显示有歧义的组。明确需求继续直通；场景推荐仍为三个加其他。
+
+1.2.32 修复已有画布“新增一个字段”在准备阶段被中止的问题：field_draft.begin 的模型 Schema 与编译校验同步支持 `form_fields` 或 `form_changes` + 显式 `append`，允许可选 `request_intent=field_change`。此前这两类合法槽位均可能命中同一笼统报错，尚未进入澄清步骤。现分别报告非法模式、类型与未知槽位，并提供已有画布新增字段的生成示例；原生分组收集后仍整体复验再交付统一变更提案。范围及排查见[字段槽位草稿](./specs/actions.md#字段槽位草稿)。
 
 语义未定（如“添加一个字段”）推荐完整字段名称、控件和有依据的属性；手机号等语义明确时仅展示实际歧义槽位。完整语义候选与属性组不可重叠写入，跨控件残留属性只允许显式 unset 并整体复验。前置生成后检查结构化 clarification_kind；未分类普通澄清或字段引导缺草稿时，宿主上下文齐备才允许一次受控修复，再失败明确中止；等待重入不重跑模型。缺上下文明确报告，分类依赖受控模型语义判断，不以简单关键词替代。
 

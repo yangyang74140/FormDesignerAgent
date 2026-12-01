@@ -4,6 +4,7 @@ from typing import Any, Mapping
 import re
 
 from ..components import FLOW_COMPONENTS, OPTION_COMPONENTS
+from ..completion import normalize_field_options
 from ..host import CapabilityUnavailable, explicitly_unsaved, reject_properties, require_component, target_node_id, validate_writable_props
 
 
@@ -54,6 +55,9 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
     props = payload.get("props", {})
     validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
     validate_position(payload.get("target"), nodes, context)
+    if component in OPTION_COMPONENTS:
+        validate_writable_props(component, {"options": props.get("options")}, context.get("capabilities"), creation=True, context=context)
+        normalize_field_options(props, context)
 
 
 def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
@@ -65,6 +69,10 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
         raise ValueError("现有字段 props.name 不可修改")
     component = _text(nodes.get(node_id, {}).get("componentName"))
     validate_writable_props(component, changes, context.get("capabilities"), context=context)
+    if "options" in changes:
+        if component not in OPTION_COMPONENTS:
+            raise ValueError(f"{component} 不支持 options")
+        normalize_field_options(changes, context)
 
 
 def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
@@ -73,6 +81,7 @@ def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes:
     if component not in OPTION_COMPONENTS:
         raise ValueError(f"{component or node_id} 不支持 options")
     validate_writable_props(component, {"options": payload.get("options")}, context.get("capabilities"), context=context)
+    normalize_field_options(payload, context)
 
 
 def validate_move(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:

@@ -219,7 +219,7 @@ class RegisteredFieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_registered_pipeline_freeze_answer_compile_no_second_generation(self):
         builder = MagicMock()
-        for method in ("use_append_intent", "use_plan", "output_structured", "pipeline_step", "output_pipeline"):
+        for method in ("use_replace_intent", "use_plan", "output_structured", "pipeline_step", "output_pipeline"):
             getattr(builder, method).return_value = builder
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())

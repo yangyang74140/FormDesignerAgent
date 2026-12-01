@@ -145,7 +145,25 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 暂停或轮次耗尽输出 `clarificationKind=field_metadata`、`fieldClarification`，消费端需保留整份非执行 proposal 供恢复，并明确没有创建真实表单。可在新请求业务输入使用 `{resume_field_clarification: 上次proposal}`；Agent 校验除 requestId 外的宿主快照并重新原生确认，再继续已知值之后的问题。这不是新增平台 invoke 参数、事件或 SDK 方法；调用者仍通过既有用户输入通道传递业务对象，消费端编辑器/UI 接入需单独实施。中途新需求先提示完成还是暂停，queuedRequests 仅待处理，当前仓库不自动替消费端发新 Run 或执行它们。最终 ready 不携带字段半成品副本。
 
+### 默认表单业务域与前置澄清（Agent 1.2.35）
+
+用户说“生成／创建／新增学生表”时，默认指设计器表单，澄清不得推荐 MySQL、SQL 建表、Markdown 表格、Excel/CSV 或文件格式；只问当前表单项、名称／描述、校验、选项、组件、分组、布局和提交后联动等相关缺失信息。未支持的配置明确说明限制，不因方向属于表单业务就开放能力。
+
+先前 append 仍保留公共意图集合，未命中 form_design 时可能进入公共表格生成及其前置问题。1.2.35 改用 SDK replace 声明只提供表单主意图集合，并将领域规则传入人设、委派、family、intent、Plan 和 Native Capability。仅凭 UI 中“需求分析／问题澄清”标题不能证明具体由哪一层产生问题；应核对本次 Run 的实际意图、输出策略和 PREPARE_STEP 是否已开始。`pipeline.step.aborted` 是另一路编译失败，不能将两者混为同一原因。
+
+开发指南仅说明 replace 的注册／builder-local 支持，未承诺真实平台 Run E2E；本仓库使用 SDK 替身验证注册和业务等待链路，不能替代真实模型及消费端验收。上线检查三种动词都落在 form_design/design_form 和原表单 Pipeline，字段澄清进入原生 interrupt、回答后产生唯一提案；已明确字段不重复问、无表单字段操作仍需原确认。若 Pipeline 前已出现域外问题，需平台修正其意图／Plan 澄清行为，不在 ai-chat 隐藏问题冒充修复，也不新增 SDK 参数。完整范围见 [Agent README](../specialized-agent-package/README.md#默认表单业务域1235)。
+
+### 生成提案前补齐结构（Agent 1.2.36）
+
+“选项组件必须包含至少一个 option”属于可补齐业务信息，1.2.36 将字段缺名称／类型、缺真实选项及不合法选项转为 `needs_clarification` / `clarificationKind=form_completion`，通过原生 clarification.request 逐题收集。无字段时先问一个字段名称再问组件类型；选项组件必须补足真实显示名和业务值，不提供空选项方案、不猜序号、不自动改成文本组件。原始新增选项组件及 options 更新动作也不能绕过此校验。
+
+准备阶段冻结完整 IR，没有执行动作或可应用卡；回答只补当前槽位，整批编译成功才输出 ready 和原有确认卡。即使已回答过场景问题，最终生成遇到结构缺口也会继续原生澄清，不因方案或计划已确认就接受空 options。取消为 no_change；暂停／轮次耗尽／缺少 SDK 保留非执行 formCompletion；不开放“忽略必需选项稍后编辑”。此状态只供检查点保存，不能交给 Apply，不能套用旧 fieldClarification 恢复入口。
+
+本仓库只控制表单 Pipeline 内部的完整性校验及提问，不能修改平台先于该 Pipeline 展示的计划确认。真实 Run 需验收：直接生成合法提案无多余提问；三种选项组件缺值会等待原生 interrupt；回答不足继续提问，完整后仅交付一次最终提案；用户编辑后的最终 actions 仍由宿主复验 revision、结构、能力和完整候选状态。详见 [结构完整性](../specialized-agent-package/README.md#提案确认前的结构完整性1236)。
+
 ## 2.2 字段级槽位引导（Agent 1.2.17）
+
+1.2.32 修复已有字段画布再次请求“新增一个字段”时，准备步骤因 field_draft.begin 类型或槽位不匹配而直接 `pipeline.step.aborted` 的问题。嵌套 Schema 与校验统一接受 form_fields/form_changes + 显式 append，以及可选 request_intent=field_change；不接受未知槽位或替换已有表单。合法草稿进入下面的原生分组澄清链路，完成前无执行动作或应用卡。旧日志将类型、模式和未知槽位合并为一句话，无法仅据该事件确认模型究竟输出了哪一种非法 begin；新诊断按具体字段区分。此修复仅在 Agent，需重新打包部署插件；实际平台 interrupt、SSE 与 ai-chat 问题板块仍需联调验证。
 
 1.2.17 增加前置分类与一次修复：普通未分类澄清须先判定真实意图，字段新增缺草稿时修复成完整候选；上下文缺失或修复仍无效则失败，不发空选项字段问题。语义未定的候选可同时修改名称、控件及有依据属性，独立属性组保留；显式 unset 及整批复验防止跨控件残留被静默丢弃。修复在等待前完成，SDK 参数和平台事件均不变。
 

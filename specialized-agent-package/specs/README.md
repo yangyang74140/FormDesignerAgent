@@ -22,6 +22,7 @@ form_generation/
 ├── proposal.py          # 统一编译入口、字段动作编译与顺序
 ├── properties.py        # 属性提案编排、宿主授权、批次依赖
 ├── drafts.py            # 单一动作草稿、动作 ID 与依赖结构校验
+├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验
 ├── guidance.py          # 场景澄清及字段引导路由
 ├── field_guidance.py    # 既有非空表单的槽位分组映射、整体复验和回退
 ├── field_clarification.py # 无表单确认后的部分字段、逐题循环、暂停恢复与编译

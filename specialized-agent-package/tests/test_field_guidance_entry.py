@@ -61,6 +61,113 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(props["label"], "联系人")
         self.assertEqual(context.native_capability.generate.await_count, 2)
 
+    async def test_existing_canvas_addition_accepts_field_and_change_ir(self):
+        from test_form_field_list import apply_field_actions, assert_non_executable
+
+        for result_kind in ("form_fields", "form_changes"):
+            for with_intent in (False, True):
+                for relative in (False, True):
+                    with self.subTest(result_kind=result_kind, with_intent=with_intent, relative=relative):
+                        item = complete_candidate()
+                        begin = item["slots"]["field_draft"]["begin"]
+                        begin["result_kind"] = result_kind
+                        if with_intent:
+                            begin["request_intent"] = "field_change"
+                        if not relative:
+                            begin.pop("target")
+                        original_ir = deepcopy(item)
+                        context = self.context([item])
+                        context.inputs = "新增一个字段"
+                        original_host = deepcopy(context.context)
+                        prepared = await self.agent.prepare_form_requirement(context)
+                        self.assertEqual(prepared["status"], "completed", prepared)
+                        proposal = prepared["output"]["proposal"]
+                        self.assertEqual(proposal["status"], "needs_clarification")
+                        assert_non_executable(self, proposal)
+                        context.event_publisher.assert_not_awaited()
+                        context.inputs = prepared["output"]
+                        confirmed = await self.agent.collect_guidance(context)
+                        self.assertEqual(confirmed["status"], "completed", confirmed)
+                        context.clarification.request_group.assert_awaited_once()
+                        context.inputs = confirmed["output"]
+                        result = await self.agent.generate_confirmed_proposal(context)
+                        final = result["output"]["form_proposal"]
+                        self.assertEqual(final["status"], "ready")
+                        self.assertEqual(final["contractVersion"], "form_change_proposal.v1")
+                        self.assertEqual(final["actionVersion"], "form_change_actions.v1")
+                        self.assertEqual(final["mode"], "append")
+                        self.assertEqual(final["presentation"]["kind"], "shared.form-change-confirm")
+                        self.assertEqual(len(final["actions"]), 1)
+                        action = final["actions"][0]
+                        self.assertEqual(action["payload"]["props"]["label"], "联系人")
+                        self.assertEqual(action["payload"]["target"], {"kind": "root", "index": 1 if relative else 3})
+                        existing = original_host["currentSchema"]["fields"]
+                        candidate = apply_field_actions(existing, final["actions"])
+                        index = action["payload"]["target"]["index"]
+                        self.assertEqual(candidate[:index] + candidate[index + 1:], existing)
+                        self.assertEqual(context.context, original_host)
+                        self.assertEqual(item, original_ir)
+                        self.assertNotIn("fieldGuidance", final)
+                        context.native_capability.generate.assert_awaited_once()
+                        context.event_publisher.assert_awaited_once()
+
+    async def test_published_existing_canvas_example_reaches_native_guidance(self):
+        context = self.context([])
+        async def generate(**kwargs):
+            example = next(item for item in kwargs["examples"] if item["input"] == "当前画布已有字段，新增一个字段")
+            return kwargs["compiler"](example["output"], None)
+        context.native_capability.generate.side_effect = generate
+        prepared = await self.agent.prepare_form_requirement(context)
+        self.assertEqual(prepared["status"], "completed", prepared)
+        context.inputs = prepared["output"]
+        confirmed = await self.agent.collect_guidance(context)
+        self.assertEqual(confirmed["status"], "completed", confirmed)
+        context.clarification.request_group.assert_awaited_once()
+        context.native_capability.generate.assert_awaited_once()
+        context.event_publisher.assert_not_awaited()
+
+    async def test_change_field_guidance_does_not_bypass_capabilities(self):
+        for key in ("supportedProposalContracts", "supportedPresentationKinds", "supportedActionVersions"):
+            with self.subTest(key=key):
+                item = complete_candidate()
+                item["slots"]["field_draft"]["begin"]["result_kind"] = "form_changes"
+                context = self.context([item])
+                context.context["capabilities"][key] = []
+                result = await self.agent.prepare_form_requirement(context)
+                self.assertEqual(result["status"], "failed")
+                self.assertIn("统一变更", result["summary"])
+                context.clarification.request_group.assert_not_awaited()
+                context.event_publisher.assert_not_awaited()
+
+    def test_field_draft_begin_rejects_invalid_mode_kind_and_unknown_slots(self):
+        cases = (
+            ({"mode": "replace_empty_form"}, "mode"),
+            ({"mode": None}, "mode"),
+            ({"result_kind": "form_actions"}, "result_kind"),
+            ({"result_kind": "property_changes"}, "result_kind"),
+            ({"request_intent": "form_creation"}, "request_intent"),
+            ({"actions": []}, "actions"),
+            ({"field_requirements": {"fields": [{}]}}, "field_requirements"),
+        )
+        for patch, message in cases:
+            with self.subTest(patch=patch):
+                item = complete_candidate()
+                item["slots"]["field_draft"]["begin"].update(patch)
+                with self.assertRaisesRegex(ValueError, message):
+                    compile_items([item])
+
+    def test_field_draft_begin_schema_matches_accepted_ir(self):
+        capabilities = self.agent.proposal_capabilities()
+        state = next(item for item in capabilities if item["capability"] == "proposal.needs_clarification")
+        schema = state["slots_schema"]["properties"]["field_draft"]["properties"]["begin"]
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(set(schema["required"]), {"summary", "result_kind", "mode"})
+        props = schema["properties"]
+        self.assertEqual(props["result_kind"]["enum"], ["form_fields", "form_changes"])
+        self.assertEqual(props["mode"]["enum"], ["append"])
+        self.assertEqual(props["request_intent"]["enum"], ["field_change"])
+        self.assertEqual(set(props), {"summary", "title", "result_kind", "mode", "target", "request_intent"})
+
     async def test_repair_is_bounded_and_cannot_guess_ready(self):
         for second in (plain(), plain("field_addition"), {"capability": "proposal.no_change", "slots": {"summary": "完成"}}):
             context = self.context([plain("field_addition"), second])

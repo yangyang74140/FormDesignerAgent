@@ -96,9 +96,17 @@
 
 ## 引导确认（非执行产物）
 
+默认使用表单业务域，生成／创建／新增的动词不改变领域，“学生表”等按表单理解。澄清只围绕本次表单的业务用途、表单项、名称／描述、校验、选项、组件、分组、布局或提交后联动等缺失信息，不问 MySQL、SQL 建表、Markdown 表格、Excel/CSV 或输出文件格式，不重复已明确要求。业务方向不是新能力白名单：未支持配置须明确说明限制，不能通过追问暗示可执行。表单专属路由、提示约束和线上验证边界见 [默认表单业务域](../README.md#默认表单业务域1235)；该变更不新增动作、IR 槽位、卡片或平台事件。
+
 `proposal.needs_clarification` 的 IR 保留 summary/question/choices/code，增加可选 `scenario_options`：恰好三个只含非空 label/description 的具体场景，标签不能重复或包含“其他”，不能同时提供非空 choices。编译器追加第四项“其他”，输出 proposal.clarificationOptions，每项为稳定 id/label/description；场景项 ID 为 scenario-1 至 scenario-3，其他为 other。此列表只有询问语义，不是动作草稿或宿主执行能力声明。普通定位/属性澄清仍可只含 question/choices，不为凑四项捏造目标。
 
 前序内部步骤冻结候选，等待步骤调用平台原生 clarification.request；答案用冻结 ID 查回标签与说明，一并传入后续意图分析，避免选项的语义细节丢失；文本必须非空，未知 ID/答案类型失败关闭。其他入口通过第二个稳定问题收集用途。取消为 no_change，缺少平台澄清接口时保留 needs_clarification；两者均无动作和应用卡。最终编译收到原需求和答案，保留原始约束并按宿主能力重新校验。选择推荐不等于应用确认。恢复检查点及平台事件接入见包 README 与三端接入说明。
+
+### 生成结构缺口的前置澄清
+
+1.2.36 增加编译器驱动的结构补齐：`form_fields` 无字段、字段定义缺 label/component_name、选项组件缺少或非法 options 时，输出非执行 `clarificationKind=form_completion` 与 `FORM_INFORMATION_REQUIRED`，保留完整输入 IR 及待补齐槽位到 formCompletion。选项要求数组非空、每项 label/value 为非空文本、业务值唯一并满足宿主数量限制；该检查同时适用于原始新增及 options 更新动作。未知属性、能力缺失、非法身份／引用等继续拒绝，不用空选项或换组件消除错误。
+
+原生逐题收集真实业务信息，只替换冻结 IR 中当前槽位；补齐后整批重编译，其他缺口继续等待。没有经过澄清的生成和已有场景回答后的生成均适用，不以计划／场景确认代替可执行结构校验。只有整批 ready 才提供确认卡，缺口、取消或暂停均无顶层执行动作。不得猜 options.value、默认填一个选项、删掉问题字段或其他动作后生成部分方案。该分支不新增模型 capability、宿主动作、卡片或平台事件；状态字段、暂停与线上验证边界见 [结构完整性](../README.md#提案确认前的结构完整性1236)。
 
 ### 无表单实例的前置引导
 
@@ -150,7 +158,11 @@
 }
 ```
 
-begin 仅支持 form_fields/append，保留完整位置约束；fields 是完整待插入组合，不含旧字段。预填组合及每个推荐单独替换后的组合都必须可编译；本轮全部回答合并后再次整体校验，名称冲突、类型不兼容、未知属性、能力缺失等都阻止整批，不删除其他要求“修复”。基线只是候选预填，所有歧义组必须收到有效回答才能生成提案。原文语义与候选业务真实性由模型规则约束，编译器确定性校验结构、能力、身份、引用和最终候选；不能声称已证明自然语言需求完整性。
+begin 支持 `result_kind=form_fields` 或 `form_changes`，`mode` 必须显式为 append；仅允许 summary/title/result_kind/mode/target 及可选 `request_intent=field_change`。Native Capability 为此提供封闭的嵌套 Schema，不再只声明无约束 object；不接受 field_requirements、actions 或已有节点属性修改。fields 仍是完整待插入组合，不含旧字段；form_changes 在此只编译这些新增字段，不扩大引导的动作范围。保留完整位置约束；未指定位置省略 target，沿用最后一个字段后的追加规则。两种输入最终均要求统一变更能力并生成 `form_change_proposal.v1` / `form_change_actions.v1` / `shared.form-change-confirm`。
+
+1.2.32 修复前，begin 的统一变更类型或 request_intent 都会触发笼统的“字段引导仅支持已有表单 form_fields + append”，在准备步骤直接失败，尚未调用原生澄清。该日志本身不能区分类型、模式或多余槽位；修复后分别报告 begin 对象、未知槽位、mode、result_kind 和 request_intent 问题，不放宽覆盖非空画布或能力校验，也不通过丢键、默认模式或重试吞掉非法草稿。
+
+预填组合及每个推荐单独替换后的组合都必须可编译；本轮全部回答合并后再次整体校验，名称冲突、类型不兼容、未知属性、能力缺失等都阻止整批，不删除其他要求“修复”。基线只是候选预填，所有歧义组必须收到有效回答才能生成提案。原文语义与候选业务真实性由模型规则约束，编译器确定性校验结构、能力、身份、引用和最终候选；不能声称已证明自然语言需求完整性。
 
 每组只对应一个字段下标与一个槽位类别，同字段同类别不得重复：
 
@@ -176,7 +188,7 @@ begin 仅支持 form_fields/append，保留完整位置约束；fields 是完整
 
 组件、属性、动作或动作版本能力缺失时整批 `unsupported`，summary 与 diagnostics.message 说明原因，无执行动作或可应用确认卡。典型码：MISSING_COMPONENT_CATALOG、UNSUPPORTED_COMPONENT、MISSING_WRITABLE_PROPS、UNSUPPORTED_PROPERTY、ACTION_UNSUPPORTED、ACTION_VERSION_UNSUPPORTED。不得交付忽略不支持要求的部分 ready 提案。例如未声明禁用语义时说明“暂时还不支持禁用”，不猜 disabled/readOnly/edit=false/access 或以禁止手工编辑替代；用户明确要求且授权的权限操作仍使用既有语义。
 
-非法 payload、引用或值由生产 handler 转为 `form_proposal_validation_failed` 并中止 Run；锚点缺失/歧义为 needs_clarification。其他属性诊断见属性规范。非 ready 状态不携带执行动作。
+可补齐的生成业务信息缺口（字段、名称、类型及真实选项）进入上述 form_completion 原生澄清，不再将缺少 option 直接作为 Run 失败。其余非法 payload、引用或值由生产 handler 转为 `form_proposal_validation_failed` 并中止 Run；锚点缺失/歧义为 needs_clarification。其他属性诊断见属性规范。非 ready 状态不携带执行动作。
 
 生成校验只针对生成时快照；用户可编辑 payload，因此宿主必须再次校验最终草稿的目标、revision、能力/动作版本、before、依赖、引用、确定性顺序、位置与最终候选。类型转换的默认值、迁移、有损决定以及删除引用完整性须由支持处理器验证，不能用 UI 投影伪造。全部成功才原子应用，以独立 Apply 幂等键防重放，形成真实撤销事务；应用只更新画布，保存另行完成。完整请求和回执边界见[三端接入说明](../../doc/ai-chat-property-edit-integration.md)。
 

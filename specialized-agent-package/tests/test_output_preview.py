@@ -39,17 +39,19 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
     def test_agent_registers_one_final_proposal_pipeline(self):
         builder = MagicMock()
         for method in (
-            "use_append_intent", "use_plan", "output_structured",
+            "use_replace_intent", "use_plan", "output_structured",
             "pipeline_step", "output_pipeline",
         ):
             getattr(builder, method).return_value = builder
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())
         steps = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
-        self.assertEqual(list(steps), [self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP, self.agent.FORM_PROPOSAL_STEP])
+        self.assertEqual(list(steps), [self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP, self.agent.VALIDATE_STEP, self.agent.FORM_PROPOSAL_STEP])
         self.assertEqual(steps[self.agent.PREPARE_STEP]["output_visibility"], "internal")
         self.assertEqual(steps[self.agent.GUIDANCE_STEP]["input_from"], "previous_step")
         self.assertEqual(steps[self.agent.GUIDANCE_STEP]["output_visibility"], "internal")
+        self.assertEqual(steps[self.agent.VALIDATE_STEP]["output_visibility"], "internal")
+        self.assertEqual(steps[self.agent.VALIDATE_STEP]["input_from"], "previous_step")
         step = steps[self.agent.FORM_PROPOSAL_STEP]
         self.assertEqual(step["output_visibility"], "final_artifact")
         self.assertEqual(step["reasoning_visibility"], "trace_only")
@@ -61,7 +63,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         pipeline = pipelines[self.agent.FORM_PROPOSAL_PIPELINE]
         self.assertEqual(pipeline["artifact_kind"], "form_proposal")
         self.assertEqual(pipeline["final_contract"], self.agent.FORM_PROPOSAL_CONTRACT)
-        self.assertEqual(pipeline["steps"], [self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP, self.agent.FORM_PROPOSAL_STEP])
+        self.assertEqual(pipeline["steps"], [self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP, self.agent.VALIDATE_STEP, self.agent.FORM_PROPOSAL_STEP])
 
     async def test_guidance_pipeline_preserves_request_and_emits_only_final(self):
         from test_form_field_list import blank_context
@@ -418,7 +420,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
             "block_id": "form_proposal", "title": "表单设计提案", "status": "needs_clarification", "proposal": proposal,
         })
 
-    async def test_compiler_validation_keeps_reason_without_executable_output(self):
+    async def test_empty_form_keeps_clarification_without_executable_output(self):
         from test_form_field_list import blank_context
 
         context = SimpleNamespace(inputs="生成表单", context=blank_context(), event_publisher=AsyncMock())
@@ -430,10 +432,12 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
 
         context.native_capability = SimpleNamespace(generate=generate)
         result = await self.agent.generate_form_proposal(context)
-        self.assertEqual(result["status"], "failed")
-        self.assertEqual(result["error_code"], "form_proposal_validation_failed")
-        self.assertIn("至少包含一个字段", result["summary"])
-        self.assertNotIn("output", result)
+        self.assertEqual(result["status"], "completed")
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "needs_clarification")
+        self.assertEqual(proposal["clarificationKind"], "form_completion")
+        self.assertIn("没有任何表单项", proposal["question"])
+        assert_non_executable(self, proposal)
 
     async def test_student_fields_with_snake_case_refs_emit_a_complete_confirmation_card(self):
         from test_form_field_list import blank_context
@@ -480,7 +484,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         from test_form_field_list import blank_context
 
         compiler_result = self.agent.compile_platform_proposal({
-            "capability": "proposal.begin", "slots": {"result_kind": "form_fields"},
+            "capability": "proposal.begin", "slots": {"result_kind": "invalid_kind"},
         }, blank_context())
         self.assertEqual(compiler_result["status"], "failed")
         self.assertTrue(compiler_result.get("abort_run"), compiler_result)

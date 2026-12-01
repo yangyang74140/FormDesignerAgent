@@ -215,12 +215,21 @@ class FormFieldListTests(unittest.TestCase):
             ({**base, "client_ref": "bad ref", "options": [{"label": "A", "value": "a"}]}, "clientRef"),
             ({**base, "name": "Type", "options": [{"label": "A", "value": "a"}]}, "不符合规则"),
             ({**base, "name": "id", "options": [{"label": "A", "value": "a"}]}, "保留名"),
-            ({**base, "options": []}, "至少一个 option"),
-            ({**base, "options": [{"label": "A", "value": "a"}, {"label": "B", "value": "a"}]}, "value 重复"),
         )
         for field, message in invalid_cases:
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
                 compile_fields([field])
+
+    def test_missing_and_invalid_options_require_clarification_without_actions(self):
+        base = {"client_ref": "choice", "component_name": "SelectSingle", "label": "类型", "name": "type"}
+        for options, message in (([], "至少一个 option"),
+                                 ([{"label": "A", "value": "a"}, {"label": "B", "value": "a"}], "value 重复")):
+            with self.subTest(options=options):
+                result = compile_fields([{**base, "options": options}])
+                self.assertEqual(result["status"], "needs_clarification")
+                self.assertIn(message, result["question"])
+                self.assertEqual(result["clarificationKind"], "form_completion")
+                assert_non_executable(self, result)
 
     def test_duplicate_names_and_client_refs_are_rejected(self):
         first = {"client_ref": "field-one", "component_name": "Input", "label": "姓名", "name": "name"}

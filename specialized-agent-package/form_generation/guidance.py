@@ -7,6 +7,7 @@ import json
 
 PREPARE_STEP = "form_requirement_preparation"
 GUIDANCE_STEP = "form_requirement_confirmation"
+VALIDATE_STEP = "form_proposal_revalidation"
 GUIDANCE_CONTRACT = "form_requirement_context.v1"
 FORM_CREATION_KIND = "form_creation_required"
 FORM_CREATION_OPTIONS = [
@@ -81,6 +82,9 @@ async def collect_guidance(context):
     if not isinstance(data, dict) or not isinstance(data.get("proposal"), dict):
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
     proposal = data["proposal"]
+    if proposal.get("status") == "needs_clarification" and "formCompletion" in proposal:
+        from .completion import collect_completion
+        return await collect_completion(context, data)
     if proposal.get("status") == "needs_clarification" and "fieldGuidance" in proposal:
         from .field_guidance import collect_field_guidance
         return await collect_field_guidance(context, data)
