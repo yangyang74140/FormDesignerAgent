@@ -49,7 +49,7 @@
 | action | payload 与含义 | 能力与校验边界 |
 | --- | --- | --- |
 | `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 十种生成组件范围（含 Radio.Group）；宿主组件目录、可写属性及位置 |
-| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；仅属性登记的 RangePicker/CascaderSelect/Upload 及 CustomText/CustomButton/Divider/ImageUpload/CustomParagraph/CustomSlider/Rating 须用语义属性路径，禁止原始 props 绕行 |
+| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；[组件目录](./components/README.md)中所有仅属性登记组件须用语义属性路径，禁止原始 props 绕行 |
 | `form.update_component_options` | 目标身份；`options` | 仅 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti；宿主 options 可写声明及真实选项身份；该原始动作不等同于语义属性补丁处理器 |
 | `form.move_component` | 目标身份；`target` | 节点存在、位置合法；完整顺序和引用由宿主复验 |
 | `form.remove_component` | 目标身份 | 删除已有画布节点；引用检查和事务由宿主执行 |
@@ -88,7 +88,7 @@
 | `form.upsert_linkage` | 目标引用；`dataSourceId` 或 `dataSource` | 指定数据源必须注册；不得假定服务存在 |
 | `form.set_formula` | 目标引用；`formula`，可含 function/functionName | 不允许直接自引用；指定函数必须注册 |
 
-受控引用键为 fieldId、nodeId、fieldRef、clientRef、sourceFieldId、targetFieldId，不按任意字符串猜引用。以上三种扩展动作的既有基础校验并非完整严格 payload schema；缺少资源名称不表示执行器接受该语义。必须由真实支持处理器完成完整候选、引用和规则校验，否则不开放能力。
+受控引用键为 fieldId、nodeId、fieldRef、clientRef、sourceFieldId、targetFieldId，不按任意字符串猜引用。2026-12-01 新17类属性组件通过同名定义 `DEFERRED_EXTENSION_ACTIONS` 声明对应目标的公式／关联配置拒绝；通用扩展检查真实 nodeId、fieldId、useSelection、targetFieldId、fieldRef／clientRef 所定位组件，不能借旧动作绕过本地接口暂缓。旧组件未声明此局部限制时保留既有入口。以上三种扩展动作的既有基础校验并非完整严格 payload schema；缺少资源名称不表示执行器接受该语义。必须由真实支持处理器完成完整候选、引用和规则校验，否则不开放能力。
 
 ## 属性与撤销动作
 

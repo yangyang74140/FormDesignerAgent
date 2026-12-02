@@ -7,6 +7,15 @@ from typing import Any, Mapping
 from ..common import PropertyRule, boolean, default_snapshot, enum, number, simulate_default, string, validate_default
 from ..validation import reject, validate_schema
 
+RAW_PROPERTY_NAMES = ("label", "required", "placeholder")
+RAW_CREATE_PROPERTY_NAMES = (*RAW_PROPERTY_NAMES, "name")
+
+COMMON_PROPERTY_NAMES = (
+    "label", "enableCustomTitle", "customTitle", "description", "descriptionDisplay",
+    "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",
+    "readOnlyDisplay", "titleAlign", "titlePosition", "size", "relatedField",
+)
+
 PROPERTIES = {
     "placeholder": string(reset="请输入数字", has_reset=True, label="占位提示", aliases=("占位符", "提示文字")),
     "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", description='面板模式为无、自定义、公式编辑器；本地接受 {mode:"undefined"} 或 {mode:"custom",value:有限数字}，0 合法。value 是存储值，百分比显示乘100、千分比乘1000；不接受字符串或布尔；clear/reset 成对清理模式与内容，unset 不支持。公式编辑器配置依赖接口，当前暂不支持通过 Agent 配置'),

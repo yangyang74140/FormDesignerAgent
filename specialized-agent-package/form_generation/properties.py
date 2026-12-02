@@ -448,7 +448,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             rules = get_component_rules(node["componentName"])
             rules.validate(node, prop, value, definition)
             rules.validate_compound(node, prop, value, definition, nodes, candidate)
-            _references(value, candidate, definition)
+            if rules.uses_canvas_references(prop):
+                _references(value, candidate, definition)
         for node_id, prop, definition, index in conditions:
             node = next(n for n in candidate if n["id"] == node_id)
             prerequisite = get_component_rules(node["componentName"]).properties[prop].prerequisite

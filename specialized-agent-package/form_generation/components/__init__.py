@@ -35,6 +35,23 @@ COMPONENT_LABELS = {
     "ImageUpload": "图片上传",
     "CustomParagraph": "描述文本",
     "CustomSlider": "轮播图",
+    "PersonSelect": "人员选择",
+    "DepartmentSelect": "部门选择",
+    "CorrespondenceUnit": "收发文单位",
+    "AreaCascader": "国家地区",
+    "CustomProgress": "进度条",
+    "PowerPoint": "幻灯片",
+    "CustomDatasourceCascader": "数据级联",
+    "RepeatCycle": "重复周期",
+    "MessageRemind": "消息提醒",
+    "RichText": "富文本",
+    "SerialNo": "编号",
+    "Calculate": "运算组件",
+    "AssociateProcess": "关联流程",
+    "AssociateForm": "关联表单",
+    "AssociateDocument": "关联文档",
+    "AssociateData": "关联数据",
+    "ProjectId": "项目ID",
 }
 
 __all__ = [

@@ -9,8 +9,12 @@ from typing import Any, Mapping
 from .common import ACCESS, ACCESS_DEFAULTS, ALIASES, COMMON_PROPERTIES, STORAGE, PropertyRule
 from .definitions import (
     CascaderSelect, CheckboxGroup, CustomButton, CustomParagraph, CustomSlider, CustomText,
-    DatePicker, Divider, ImageUpload, Input, InputTextArea, NumberPicker, RadioGroup,
-    RangePicker, Rating, SelectMulti, SelectSingle, Switch, TimePicker, Upload,
+    AreaCascader, AssociateData, AssociateDocument, AssociateForm, AssociateProcess, Calculate,
+    CorrespondenceUnit, CustomDatasourceCascader, CustomProgress, ProjectId,
+    DatePicker, DepartmentSelect, Divider, ImageUpload, Input, InputTextArea, MessageRemind,
+    PowerPoint, RepeatCycle, RichText, SerialNo,
+    NumberPicker, PersonSelect, RadioGroup, RangePicker, Rating, SelectMulti, SelectSingle, Switch,
+    TimePicker, Upload,
 )
 from .validation import reject, validate_schema
 
@@ -46,6 +50,17 @@ class ComponentRules:
         if len(matches) > 1:
             reject("AMBIGUOUS_PROPERTY", "属性名称对应多个语义，请明确所需配置。", True)
         return matches[0] if matches else prop
+
+    def uses_canvas_references(self, prop: str) -> bool:
+        return prop not in getattr(self._definition, "LOCAL_REFERENCE_PROPERTIES", ())
+
+    def validate_extension(self, action: str) -> None:
+        reason = getattr(self._definition, "UNSUPPORTED_EXTENSION_ACTIONS", {}).get(action)
+        if reason:
+            reject("UNSUPPORTED_CAPABILITY", reason)
+        reason = getattr(self._definition, "DEFERRED_EXTENSION_ACTIONS", {}).get(action)
+        if reason:
+            reject("CONFIGURATION_DEFERRED", reason)
 
     def property_metadata(self, prop: str) -> dict[str, Any]:
         rule = self._properties.get(self.canonical_property(prop))
@@ -271,6 +286,23 @@ _RULES = {
     "CheckboxGroup": _compose(CheckboxGroup),
     "SelectSingle": _compose(SelectSingle),
     "SelectMulti": _compose(SelectMulti),
+    "PersonSelect": _compose(PersonSelect),
+    "DepartmentSelect": _compose(DepartmentSelect),
+    "CorrespondenceUnit": _compose(CorrespondenceUnit),
+    "AreaCascader": _compose(AreaCascader),
+    "CustomProgress": _compose(CustomProgress),
+    "PowerPoint": _compose(PowerPoint),
+    "CustomDatasourceCascader": _compose(CustomDatasourceCascader),
+    "RepeatCycle": _compose(RepeatCycle),
+    "MessageRemind": _compose(MessageRemind),
+    "RichText": _compose(RichText),
+    "SerialNo": _compose(SerialNo),
+    "Calculate": _compose(Calculate),
+    "AssociateProcess": _compose(AssociateProcess),
+    "AssociateForm": _compose(AssociateForm),
+    "AssociateDocument": _compose(AssociateDocument),
+    "AssociateData": _compose(AssociateData),
+    "ProjectId": _compose(ProjectId),
 }
 PROPERTY_COMPONENTS = frozenset(_RULES)
 
