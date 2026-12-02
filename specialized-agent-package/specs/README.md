@@ -25,6 +25,7 @@ form_generation/
 ├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验
 ├── guidance.py          # 场景澄清及字段引导路由
 ├── field_guidance.py    # 既有非空表单的槽位分组映射、整体复验和回退
+├── field_questions.py   # 简短业务标题、自定义字段同组表单与确定性回答解析
 ├── field_clarification.py # 无表单确认后的部分字段、逐题循环、暂停恢复与编译
 ├── host.py              # 宿主目录和节点身份读取
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
