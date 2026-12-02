@@ -166,7 +166,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
             await self.agent.generate_form_proposal(context)
         kwargs = context.native_capability.generate.await_args.kwargs
         self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "component_reference", "form_creation_confirmed"})
-        self.assertEqual(len(kwargs["input_data"]["component_reference"]), 20)
+        self.assertEqual(len(kwargs["input_data"]["component_reference"]), 37)
         self.assertNotIn("properties", str(kwargs["input_data"]["component_reference"]))
         self.assertIs(kwargs["input_data"]["form_creation_confirmed"], False)
         properties = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]

@@ -2,6 +2,14 @@
 
 组合[公共属性规则](../properties.md)，额外定义数值配置、范围和金额展示。2026-11-30 按指定 `ts-ui-ai-form-frontend` 当前磁盘源码核验：`packages/form-designer/src/configs/component-metas/basic/number-picker.meta.ts` 的 meta、`sharedProperties.ts` 的完整组合、setter、PC 编辑／查看、移动注册／投影／Renderer、共享默认值／校验及真实 AI 目录。来源提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；设计器仅已有 `packages/form-designer/package.json` 用户改动，未修改或构建外部项目。
 
+## 当前面板范围（2026-12-01）
+
+用户确认保留25项面板配置：字段标题、自定义标题、数据库字段名称、描述信息、描述显示方式、占位提示、默认值、小数位数、类型、金额大写、千位分隔符、步长、单位、选择关联表单字段、必填、最小值、最大值、编辑、显示、禁止手工编辑、隐藏标题、只读显示、文字对齐方式、字段标题位置、组件尺寸。自定义标题文字、金额大写显示位置、必填及最小／最大值各自的提示内容包含在父项内，并非被排除。数据库字段名称限新增，关联字段和公式仍按接口依赖暂缓；本轮没有扩展宿主目录。
+
+NumberPicker 通过显式 `COMMON_PROPERTY_NAMES` 复用公共规则，保持既有32条本地语义与真实宿主交集，不自动继承未来新增公共属性。六个范围叶子保留既有规则知识及受控验证，真实目录普通修改使用复合 `numericRange`。原始 `form.update_component` 只允许 label/required/placeholder，新增在此基础上允许 name；高级数字配置必须走既有节点语义处理器，不能借宿主 writableProps 扩权写入任意样式、公式、value 或绕过保存锁。
+
+ai-chat 的确认投影补齐小数位数、类型、金额大写、金额大写显示、千位分隔符、步长、单位、数值范围八项中文名；数字类型及大写位置用面板中文选项，默认值与范围用中文摘要。只影响展示，payload、before、dependsOn 与提交动作保持原值；仍需消费更新构建，不代表授权或应用成功。
+
 ## 属性、名称与存储
 
 面板共有 **33 个唯一属性键、34 行 setter**：公共基础／布局／必填 16 键、数字 meta 11 键（`defaultValue` 按 custom/formula 重复两行）、共享数字范围 6 键。`name` 作为身份排除，模式键与内容合成 `defaultValue`；六范围叶子保留本地知识，同时形成宿主实际开放的 `numericRange`。组合后的 Agent 规则共 **32 个语义**，不是 33 个独立可写属性。

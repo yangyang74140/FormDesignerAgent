@@ -2,7 +2,7 @@
 
 生成与属性修改是不同的登记范围。下表列出 Agent 当前登记内容，**不是设计器真实组件全集，也不代表宿主已支持这些操作**。2026-11-30 按指定设计器源码复核并补齐多行文本、数字、时间的全量属性映射；来源、暂缓、身份保护及本地／外部差异见[三组件核验](../../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
 
-七类组件的历史宿主资料见仓库属性核验清单；后续全量复核见各族规范。2026-11-30 本地补齐单选框、复选框、下拉单选、下拉复选，随后补入日期区间、级联选择、附件属性规则，随后全量转换文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，当前共二十种组件、十种基础字段、二十类属性规则。真实宿主的七类属性处理器范围未因此扩大，操作仍以本轮 capabilities 和对应源码为准。
+七类组件的历史宿主资料见仓库属性核验清单；后续全量复核见各族规范。2026-11-30 本地补齐单选框、复选框、下拉单选、下拉复选，随后补入日期区间、级联选择、附件属性规则，随后全量转换文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，2026-12-01 再补入17种组件，共三十七种组件、十种基础字段、三十七类属性规则。真实宿主的七类属性处理器范围未因此扩大，操作仍以本轮 capabilities 和对应源码为准。
 
 | componentName | Agent 已登记生成 | Agent 已登记属性修改 | 属性定义文件 | 已有规则说明 |
 | --- | --- | --- | --- | --- |
@@ -26,8 +26,25 @@
 | ImageUpload | 未登记 | 支持（真实宿主属性目录未接入） | [ImageUpload.py](../../form_generation/components/definitions/ImageUpload.py) | [图片／轮播图](./media.md) |
 | CustomParagraph | 未登记 | 支持（真实宿主属性目录未接入） | [CustomParagraph.py](../../form_generation/components/definitions/CustomParagraph.py) | [静态内容](./static-content.md) |
 | CustomSlider | 未登记 | 支持（真实宿主属性目录未接入） | [CustomSlider.py](../../form_generation/components/definitions/CustomSlider.py) | [图片／轮播图](./media.md) |
+| PersonSelect | 未登记 | 本地规则（真实宿主未接入；目录配置暂缓） | [PersonSelect.py](../../form_generation/components/definitions/PersonSelect.py) | [组织选择](./organization.md) |
+| DepartmentSelect | 未登记 | 本地规则（真实宿主未接入；目录配置暂缓） | [DepartmentSelect.py](../../form_generation/components/definitions/DepartmentSelect.py) | [组织选择](./organization.md) |
+| CorrespondenceUnit | 未登记 | 本地规则（真实宿主未接入；目录配置暂缓） | [CorrespondenceUnit.py](../../form_generation/components/definitions/CorrespondenceUnit.py) | [组织选择](./organization.md) |
+| AreaCascader | 未登记 | 本地规则（真实宿主未接入） | [AreaCascader.py](../../form_generation/components/definitions/AreaCascader.py) | [国家地区／进度条／幻灯片](./region-progress-presentation.md) |
+| CustomProgress | 未登记 | 本地规则（真实宿主未接入） | [CustomProgress.py](../../form_generation/components/definitions/CustomProgress.py) | [国家地区／进度条／幻灯片](./region-progress-presentation.md) |
+| PowerPoint | 未登记 | 本地规则（真实宿主未接入；文件来源暂缓） | [PowerPoint.py](../../form_generation/components/definitions/PowerPoint.py) | [国家地区／进度条／幻灯片](./region-progress-presentation.md) |
+| CustomDatasourceCascader | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [CustomDatasourceCascader.py](../../form_generation/components/definitions/CustomDatasourceCascader.py) | [数据级联／重复周期／消息提醒](./cascade-cycle-reminder.md) |
+| RepeatCycle | 未登记 | 本地规则（真实宿主未接入） | [RepeatCycle.py](../../form_generation/components/definitions/RepeatCycle.py) | [数据级联／重复周期／消息提醒](./cascade-cycle-reminder.md) |
+| MessageRemind | 未登记 | 本地规则（真实宿主未接入） | [MessageRemind.py](../../form_generation/components/definitions/MessageRemind.py) | [数据级联／重复周期／消息提醒](./cascade-cycle-reminder.md) |
+| RichText | 未登记 | 本地规则（真实宿主未接入） | [RichText.py](../../form_generation/components/definitions/RichText.py) | [富文本／编号／运算](./rich-number-calculation.md) |
+| SerialNo | 未登记 | 本地规则（真实宿主未接入） | [SerialNo.py](../../form_generation/components/definitions/SerialNo.py) | [富文本／编号／运算](./rich-number-calculation.md) |
+| Calculate | 未登记 | 本地规则（公式／监控暂缓，真实宿主未接入） | [Calculate.py](../../form_generation/components/definitions/Calculate.py) | [富文本／编号／运算](./rich-number-calculation.md) |
+| AssociateProcess | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [AssociateProcess.py](../../form_generation/components/definitions/AssociateProcess.py) | [关联与项目](./associations.md) |
+| AssociateForm | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [AssociateForm.py](../../form_generation/components/definitions/AssociateForm.py) | [关联与项目](./associations.md) |
+| AssociateDocument | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [AssociateDocument.py](../../form_generation/components/definitions/AssociateDocument.py) | [关联与项目](./associations.md) |
+| AssociateData | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [AssociateData.py](../../form_generation/components/definitions/AssociateData.py) | [关联与项目](./associations.md) |
+| ProjectId | 未登记 | 本地规则（真实宿主未接入） | [ProjectId.py](../../form_generation/components/definitions/ProjectId.py) | [关联与项目](./associations.md) |
 
-基础字段生成之外的十类组件当前仅登记属性规则，知识说明可独立解释；不会因此获得 `form.field.define`、原始新增或转换目标授权。原始 `form.update_component` 不能绕过这些属性的专用语义校验，必须使用 `form.property.change`。
+基础字段生成之外的二十七类组件当前仅登记属性规则，知识说明可独立解释；不会因此获得 `form.field.define`、原始新增或转换目标授权。原始 `form.update_component` 不能绕过这些属性的专用语义校验，必须使用 `form.property.change`。
 
 当前 `form.field.define` 只接收 client_ref、component_name、label、name、required、placeholder、options。属性模块支持 precision 等配置，不代表字段定义 IR 已支持一次性生成所有这些属性。完整字段生成支持单层 Flow；不因属性注册表扩展而自动开放容器或 Grid。
 
@@ -37,7 +54,7 @@
 - 同名属性允许有不同定义：Input 的 format 是文本格式校验，DatePicker 的 format 是日期格式；SelectMulti 的 defaultValue 是数组，NumberPicker 的默认值内容是有限数值；Switch／Rating的defaultValue直接存布尔／数值，CustomText的textAlign为内容对齐。
 - `COMMON_PROPERTY_NAMES` 可按真实来源选择公共子集；缺省保持已有公共组合。组件 `canonical_property` 可在公共别名前处理同名不同义配置；`property_storage` 与专用 snapshot/simulate 共同说明真实存储，`resolve` 可根据已核验的组件回退读取有效值（真实宿主resolvedProperties优先），不自动放开写入。CustomText 的 textAlign 为内容对齐（含center），不能映为普通字段标题对齐。
 - 新增组件时在 `definitions/` 新增同名文件并在 `registry.py` 显式注册；`Input.TextArea` 的文件名为 `InputTextArea.py`、`Radio.Group` 的文件名为 `RadioGroup.py`，注册名保留 Schema 原名。复用公共与已有共享定义，避免复制整份公共属性；不为未实现的组件创建空定义。只有属性名没有类型、清空和默认值语义的定义不算完成。
-- 新增复杂属性时补专用校验与副本预览行为，同时要求宿主真实 handlerId；不要把复杂属性直接 spread 到 props。
+- 新增复杂属性时补专用校验与副本预览行为，同时要求宿主真实 handlerId；不要把复杂属性直接 spread 到 props。接口暂缓属性保留可解释知识并拒绝写操作，同名定义 `DEFERRED_EXTENSION_ACTIONS` 限制对应目标的通用公式／关联入口；无已实现处理器的独立扩展用 `UNSUPPORTED_EXTENSION_ACTIONS` 明确拒绝，不能把未实现冒充接口依赖。`LOCAL_REFERENCE_PROPERTIES` 仅用于经组件自身有界schema及专用校验的本地业务引用，例如关联流程固定列的fieldId；其他语义仍校验画布节点引用。
 - 用编译入口验证用户行为、宿主授权与错误结果；注册表测试验证返回值隔离及具体组件覆盖，不让测试依赖集中私有字典。
 
 现有宿主七类组件的全量属性、默认模板与核验记录见[属性清单](../../../doc/component-property-inventory.md)。该清单是资料来源，其中标为建议或待接入的部分仍需结合宿主实现核实；以下各族规范只说明 Agent 当前语义和限制。

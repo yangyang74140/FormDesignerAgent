@@ -326,6 +326,56 @@ class NumberConversionTests(unittest.TestCase):
                 self.rejected(compile_fields([{**field, prop: value}], blank_context()))
         self.assertEqual(compile_fields([field], blank_context())["status"], "ready")
 
+    def test_raw_host_props_cannot_expand_numeric_panel_scope(self):
+        def compile_raw(action, payload, context):
+            return PROPOSAL.compile_form_proposal({"plan_items": [
+                {"capability": "proposal.begin", "slots": {"result_kind": "form_actions"}},
+                {"capability": action, "slots": {"payload": payload}},
+            ]}, context)["output"]["form_proposal"]
+
+        for creation in (False, True):
+            for prop, value in (("style", {"height": 20}), ("height", 20), ("value", 1),
+                                ("precision", 2), ("minEnable", True), ("relatedField", {}),
+                                ("functionFormula", {})):
+                with self.subTest(creation=creation, prop=prop):
+                    context = number_host(real_catalog=True)
+                    context["capabilities"]["actions"] = ["form.add_component", "form.update_component"]
+                    metadata = context["capabilities"]["components"]["NumberPicker"]
+                    metadata["writableProps"] = ["label", "required", "placeholder", prop]
+                    metadata["create"] = {"writableProps": ["label", "name", "required", "placeholder", prop]}
+                    action = "form.add_component" if creation else "form.update_component"
+                    payload = {"clientRef": "amount", "componentName": "NumberPicker", "props": {"label": "金额", "name": "amount", prop: value}, "target": {"kind": "root"}} if creation else {"nodeId": "a", "changes": {prop: value}}
+                    result = compile_raw(action, payload, context)
+                    self.rejected(result, "UNSUPPORTED_PROPERTY")
+        context = number_host(real_catalog=True)
+        metadata = context["capabilities"]["components"]["NumberPicker"]
+        metadata["writableProps"] = ["label", "required", "placeholder", "style", "precision", "relatedField"]
+        metadata["create"] = {"writableProps": ["label", "name", "required", "placeholder", "style", "precision"]}
+        original = deepcopy(context)
+        visible = MODEL.model_host_context(context)["capabilities"]["components"]["NumberPicker"]
+        self.assertEqual(visible["writableProps"], ["label", "required", "placeholder"])
+        self.assertEqual(visible["create"]["writableProps"], ["label", "name", "required", "placeholder"])
+        self.assertEqual(context, original)
+        context["capabilities"]["actions"] = ["form.update_component"]
+        payload = {"nodeId": "a", "changes": {"placeholder": "请输入金额"}}
+        self.assertEqual(compile_raw("form.update_component", payload, context)["status"], "ready")
+
+    def test_expanded_host_metadata_cannot_add_numeric_properties(self):
+        context = number_host()
+        definitions = context["capabilities"]["components"]["NumberPicker"]["properties"]
+        extras = {"style": {"height": 20}, "height": 20, "value": 1, "disabled": True,
+                  "functionFormula": {}, "monitoredFields": [], "isUnique": True}
+        for prop in extras:
+            definitions[prop] = {"operations": ["set", "query"], "handlerId": "test-only.v1",
+                                 "valueSchema": {"type": "object" if isinstance(extras[prop], dict) else "array" if isinstance(extras[prop], list) else "boolean" if type(extras[prop]) is bool else "number"}}
+        original = deepcopy(context)
+        visible = MODEL.model_host_context(context)["capabilities"]["components"]["NumberPicker"]["properties"]
+        self.assertEqual(set(visible), EXPECTED_PROPERTIES)
+        self.assertEqual(context, original)
+        for prop, value in extras.items():
+            with self.subTest(prop=prop):
+                self.rejected(run([change("步长", 2), change(prop, value)], context), "UNSUPPORTED_PROPERTY")
+
     def test_no_change_and_stored_zero_are_preserved(self):
         context = number_host()
         context["currentSchema"]["fields"][0]["props"].update(step=0, defaultValueConfig="custom", defaultValue=0)

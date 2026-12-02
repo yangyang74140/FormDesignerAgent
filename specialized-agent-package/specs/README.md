@@ -58,6 +58,23 @@ form_generation/
         ├── CustomSlider.py
         ├── Rating.py
         ├── TimePicker.py
+        ├── AssociateProcess.py
+        ├── AssociateForm.py
+        ├── AssociateDocument.py
+        ├── AssociateData.py
+        ├── ProjectId.py
+        ├── PersonSelect.py
+        ├── DepartmentSelect.py
+        ├── CorrespondenceUnit.py
+        ├── RichText.py
+        ├── SerialNo.py
+        ├── Calculate.py
+        ├── AreaCascader.py
+        ├── CustomProgress.py
+        ├── PowerPoint.py
+        ├── CustomDatasourceCascader.py
+        ├── RepeatCycle.py
+        ├── MessageRemind.py
         ├── SelectSingle.py
         ├── SelectMulti.py
         └── _shared/
@@ -65,10 +82,12 @@ form_generation/
             ├── text.py      # 文本默认值、长度限制等共享处理
             ├── temporal.py  # 日期时间默认值、范围等共享处理
             ├── helper.py    # 辅助组件真实公共子集与共享行为
+            ├── association.py # 关联组件真实共享静态规则与暂缓处理
+            ├── organization.py # 组织选择真实共享规则与来源限制
             └── choice.py    # 选项身份、默认项等共享处理
 ```
 
-日期、日期区间、级联选择和附件的来源规则分别见[日期时间](./components/temporal.md)、[日期区间](./components/date-range.md)、[级联选择](./components/cascader.md)、[附件](./components/attachment.md)。本次新增三类只登记属性和知识说明，基础字段生成范围保持十种；说明索引与生成目录分别管理。随后八类转换见[静态内容](./components/static-content.md)、[按钮](./components/button.md)、[图片／轮播图](./components/media.md)、[开关／评分](./components/switch-rating.md)；当前二十类属性登记，辅助组件以真实公共子集组合，不能将文本内容对齐混为标题对齐。
+日期、日期区间、级联选择和附件的来源规则分别见[日期时间](./components/temporal.md)、[日期区间](./components/date-range.md)、[级联选择](./components/cascader.md)、[附件](./components/attachment.md)。本次新增三类只登记属性和知识说明，基础字段生成范围保持十种；说明索引与生成目录分别管理。随后八类转换见[静态内容](./components/static-content.md)、[按钮](./components/button.md)、[图片／轮播图](./components/media.md)、[开关／评分](./components/switch-rating.md)。2026-12-01 继续转换17种组件，见[关联与项目](./components/associations.md)、[人员／部门／单位](./components/organization.md)、[富文本／编号／运算](./components/rich-number-calculation.md)、[国家地区／进度条／幻灯片](./components/region-progress-presentation.md)、[数据级联／重复周期／消息提醒](./components/cascade-cycle-reminder.md)；共三十七类属性登记，基础字段仍十种。各组件以真实公共子集组合，接口依赖配置继续暂缓，新增登记不代表真实宿主已接入。
 
 对外继续使用 `compile_form_proposal()`。内部通过 `action_rules.validate_action()` 校验动作，通过 `components.get_component_rules(componentName)` 获取已组合的规则；`property_names(componentName)` 提供属性集合。注册表返回的规则用于读取快照、操作语义、校验、模拟和依赖处理，宿主授权仍由属性编排层验证。
 

@@ -17,6 +17,28 @@
 
 2026-11-27 名称一致性补充：本次七项属性的面板标准中文名、内部映射与当前宿主限制统一维护在[属性规范](../specialized-agent-package/specs/properties.md#设计器标准中文名)，不以简称“尺寸／标题位置／标题对齐”替换正式面板名。本清单“中文含义”也含解释性名称，不能都视作面板原文：例如 `textMaxLength` 在当前面板 label 是空白，`uniqueMessage` 是“不允许重复值”下的“提示内容”；解释语义须附父级位置，不能虚构新面板名。后续转换按[转换规范](../component-conversion.md#53-属性中文名与设计器一致)核验。
 
+## 2026-12-01 十七类组件属性转换
+
+本轮依据指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 的当前磁盘源码，调查起始HEAD为 `10a34790c2ea09e7b54e8f7eb1f82280b20c1a6b`，起始工作区干净。按项目要求先用CodeGraph，再核验meta展开、setter、PC编辑／查看、移动Flow／独立Grid、共享运行时及AI属性目录。设计器保持只读。
+
+| 范围 | 专有规则与来源处置 |
+| --- | --- |
+| 关联流程、关联表单、关联文档、关联数据、项目ID | [关联与项目](../specialized-agent-package/specs/components/associations.md)：187条来源、处理187、未处理0；115条本地语义 |
+| 人员选择、部门选择、收发文单位 | [组织选择](../specialized-agent-package/specs/components/organization.md)：223条来源、处理223、未处理0；71条本地语义 |
+| 富文本、编号、运算 | [富文本／编号／运算](../specialized-agent-package/specs/components/rich-number-calculation.md)：208条来源、处理208、未处理0；68条本地语义；标准组件名“运算组件”，“运算”为别名 |
+| 国家地区、进度条、幻灯片 | [地区／进度／幻灯片](../specialized-agent-package/specs/components/region-progress-presentation.md)：131条来源、处理131、未处理0；58条本地语义 |
+| 数据级联、重复周期、消息提醒 | [数据级联／周期／提醒](../specialized-agent-package/specs/components/cascade-cycle-reminder.md)：185条来源、处理185、未处理0；62条本地语义 |
+
+五组共934条来源记录，已处理934、未处理0；登记374条本地组件语义（含公共复用及暂缓知识，不等于374项可通过真实宿主写入）。处置为本地完成／外部待接340、已有公共规则复核46、接口配置暂缓100、有意排除448；来源数含条件setter、复合子键及运行时／内部候选，各组计数单位在专属规范注明，不能当作独立面板项数。逐项清单位于本次会话的五份 `*-source-inventory.json`，稳定事实保留于上述规范。
+
+公共定义复用 `common.py`，关联与组织选择在实际共享的 `_shared/association.py`、`_shared/organization.py` 中维护族行为，各组件使用同名定义；没有把专有属性集中到编译器。按真实面板子集登记名称、选项、类型与操作，复合属性保留专用handler和有界schema要求；字段身份、内部状态与仅运行时键有意排除。接口资料依赖项只登记知识与写入拒绝，详细条目见[待办](../component-property-backlog.md#34-新17类组件的接口配置2026-12-01)。
+
+本地组件／属性索引扩至37类，基础字段仍10种，既有七槽位不扩。知识说明通过注册规则按需产生，可在无query授权或无当前表单时解释，不读取真实属性值。已有属性修改、当前值查询、复制、撤销及混合变更仍各自检查目录、处理器、节点策略、revision、before和PC Flow；原始props、平面options及新增／转换动作不能绕过仅属性登记范围。新组件的通用公式／关联扩展按局部声明拒绝，旧组件原入口未统一变更。
+
+最终验证：`python3 -B -m unittest discover -s specialized-agent-package/tests -q` 共599项通过，包含本次专项、公开编译／模拟Pipeline、名称与权限隔离、四模式、原始动作／通用扩展绕行、单一动作协议、源码收集与包内相对导入检查。测试临时ZIP不作为交付产物；未替换已有上传ZIP。模拟生成器验证输入与编排，不代表真实模型识别已验收。
+
+真实设计器尚未接入这些组件的属性目录／执行闭环；Agent模型副本的标准名补全不自动改变确认卡投影。测试fixture只证明本地规则和编排，不证明真实模型、宿主Apply、实际消费产物或部署。本轮不运行外部项目构建、不调用目录／上传／公式／排程服务，不打包或提升版本。
+
 ## 2026-11-30 八类组件全部属性转换复核
 
 本次继续按同一指定设计器、HEAD和只读范围，核验文本、按钮、分割线、图片、开关、描述文本、轮播图、评分。真实“图片”身份为 `ImageUpload`，面板名“图片上传”；文本是辅助组件 `CustomText`，与单行文本 `Input` 分开。来源清单按meta公共筛选、setter与条件、隐藏运行时、PC／移动及独立Grid入口建立，不从Agent注册表反推全集。
@@ -540,6 +562,10 @@ type RelatedFieldValue = {
 公共属性补齐时本地26条语义、真实目录从20增至23；随后用户明确24项面板清单，本地移除独立 showLimitHint/textMaxLength 与 relatedField 后为23条，与真实目录对应。计数器继续走复合 textLengthLimit；数据库字段名称保留新增命名，已有身份保护不变，不能借额外授权开放内部样式。下方2026-11-30的目录缺口和数量保留为当日历史，不能继续用来判断本次多行文本当前范围；NumberPicker、TimePicker、DatePicker 的三项缺口不因本次消失。
 
 真实 context→Python→19动作确认草稿→测试 Store 预览/最终复验/原子应用/幂等/撤销通过，保存快照不变；宿主聚焦160项、Agent相关88项、设计器类型检查和构建通过。原登记修复未修改聊天消费端或 Renderer；后续24项面板范围收口已同步 ai-chat 中文投影与 Agent 运行时限制，范围见[中文确认说明](./ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-面板范围与中文确认)。未验收实际模型、线上部署或用户表单。详情见[接入说明](./ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)。
+
+## 2026-12-01 数字面板范围与确认展示补充
+
+用户确认 NumberPicker 仅覆盖25项面板配置及其子配置，完整清单见[数字规则](../specialized-agent-package/specs/components/number.md#当前面板范围2026-12-01)。保留32条现有本地语义，新增显式公共子集和原始基础键边界；高级数字配置不能借宿主 raw writableProps 绕行。自定义标题、文字、只读显示的宿主缺口、关联字段／公式暂缓、已有 name 保护及保存锁不变，本轮没有新增真实宿主授权。ai-chat 已补齐八项数字属性中文名、类型和大写位置选项及默认值／范围摘要，需消费更新构建；历史32／22数量不作为当前线上部署证明。
 
 ## 2026-11-30 三组件全量转换复核
 

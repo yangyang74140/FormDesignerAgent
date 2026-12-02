@@ -39,15 +39,23 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 2026-11-30 按指定设计器全量复核多行文本 `Input.TextArea`、数字 `NumberPicker`、时间 `TimePicker`：补齐真实中文名、选项、默认、知识说明、类型和最终候选校验，复用公共与族规则。来源逐项对账见[属性核验清单](../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)，专有语义见[文本](./specs/components/text.md)、[数字](./specs/components/number.md)、[日期时间](./specs/components/temporal.md)。接口依赖配置按约定暂缓；新增七槽位、PC Flow 属性门禁和真实目录授权仍分别生效。2026-12-01 用户明确多行文本仅保留24项面板配置，数据库字段名称限新增命名，其余对应23条已有节点语义；移除独立计数器叶子和关联字段入口，计数器只走复合 textLengthLimit，内部样式不开放。完整清单及条件见[多行文本范围](./specs/components/text.md#多行文本字段配置)。2026-12-01 指定本地宿主已为 Input.TextArea 补入自定义标题、文字及只读显示，复用 Input 的标量定义；完整14项请求经真实 context、Python 编译和宿主控制器验证为19条动作，预览不改画布、原子应用后可一步撤销且不保存。NumberPicker、TimePicker 等组件的同名本地规则仍不代表真实宿主目录已接入，具体缺口维护在[属性待办](../component-property-backlog.md)，本次接入见[多行文本公共属性](../doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)。本次只交付 Agent 源码，不代表真实模型、外部应用或部署验收。
 
+2026-12-01 数字 `NumberPicker` 按用户25项面板清单及其子配置固定公共组合，保留32条本地语义，身份保护、接口暂缓、保存锁与宿主缺口不变。原始新增／修改仅限既有基础字段键，其他配置走语义处理器，宿主扩权不能开放任意样式或运行时键。ai-chat 补齐八项数字属性中文名、类型／金额大写选项及默认／范围摘要，需更新消费构建。完整范围见[数字规范](./specs/components/number.md#当前面板范围2026-12-01)。
+
 2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。真实宿主的单／复选框 create 白名单、属性目录及颜色开关处理器仍待接入，接口依赖配置继续暂缓，新增七槽位及 PC Flow 属性门禁保持现有范围。
 
 2026-11-30 转换日期 `DatePicker`、日期区间 `RangePicker`、级联选择 `CascaderSelect`、附件 `Upload` 的属性规则，分别见[日期](./specs/components/temporal.md#datepicker-完整来源复核2026-11-30)、[日期区间](./specs/components/date-range.md)、[级联选择](./specs/components/cascader.md)、[附件](./specs/components/attachment.md)。后三类只登记属性及说明路径，未扩展基础字段生成和七槽位 IR；真实宿主属性目录仍需接入。完整来源处置与已知缺口见[核验清单](../doc/component-property-inventory.md#2026-11-30-日期日期区间级联选择附件转换复核)和[属性待办](../component-property-backlog.md)，接口依赖配置继续暂缓。
 
 2026-11-30 继续全量转换文本 `CustomText`、按钮 `CustomButton`、分割线 `Divider`、图片上传 `ImageUpload`（图片）、开关 `Switch`、描述文本 `CustomParagraph`、轮播图 `CustomSlider`、评分 `Rating`。规则见[静态内容](./specs/components/static-content.md)、[按钮](./specs/components/button.md)、[图片／轮播图](./specs/components/media.md)、[开关／评分](./specs/components/switch-rating.md)。辅助组件按真实来源选择公共子集；内容对齐、图标大小、默认布尔／数值等使用组件自己的语义。真实宿主仍缺这八类属性目录，基础字段仍十种；接口依赖配置暂缓，知识与可执行授权分别校验。
 
+## 2026-12-01 十七类组件属性转换
+
+按指定设计器源码继续转换关联流程、人员选择、部门选择、关联表单、关联文档、富文本、编号、运算、国家地区、进度条、幻灯片、数据级联、项目ID、关联数据、收发文单位、重复周期、消息提醒。组件身份、标准名称、条件与专有语义见[组件目录](./specs/components/README.md)和对应五组规范；来源处置及宿主缺口见[属性核验清单](../doc/component-property-inventory.md#2026-12-01-十七类组件属性转换)。本地属性／说明登记扩至37类，基础字段生成仍为10种及既有七槽位。
+
+每个组件按真实面板选择公共子集，复合配置使用专用校验与副本模拟；接口资料依赖项保留知识和明确配置拒绝，具体暂缓与恢复条件记在[属性待办](../component-property-backlog.md)。属性登记不合成本轮目录、处理器或节点授权；原始新增、转换、props更新与平面选项动作不能绕过本地范围。属性修改、当前值查询、复制及撤销仍仅PC Flow，说明路径不读取当前值。指定设计器和ai-chat本轮保持只读，确认卡、真实Apply及部署需另有接入证据。
+
 ## 组件与属性知识说明
 
-“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含二十种组件，十种支持基础字段生成、二十种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
+“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含三十七种组件，十种支持基础字段生成、三十七种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
 
 说明使用已有 `{form_proposal: proposal}`、`form_agent_proposal.v1`、`status=no_change`，内容在 summary，无 actions、presentation 或新增卡片；不改画布、不要求空表确认、不读取属性当前值或 resolvedProperties。属性规则不是宿主写入授权，也不保证覆盖设计器全部组件或面板项。当前值查询仍用 `property_query + form.property.query`，保留 readable/query、节点策略、revision 与 PC Flow 校验。详情见[说明查询契约](./specs/properties.md#组件与属性知识说明2026-11-30)。新增模块为 `form_generation/reference.py`，回归入口为 `tests/test_component_reference.py`。
 

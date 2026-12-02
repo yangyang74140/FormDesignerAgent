@@ -72,7 +72,7 @@ def _property_description(component: str, prop: str) -> str:
 def _component(slots: Mapping[str, Any], context: Mapping[str, Any]) -> str | None:
     name = slots.get("component_name")
     if name is not None:
-        aliases = {"下拉多选": "SelectMulti", "复选框组": "CheckboxGroup", "图片": "ImageUpload"}
+        aliases = {"下拉多选": "SelectMulti", "复选框组": "CheckboxGroup", "图片": "ImageUpload", "运算": "Calculate"}
         name = aliases.get(name, name)
         matches = [key for key, label in COMPONENT_LABELS.items() if name in (key, label)]
         if len(matches) != 1:

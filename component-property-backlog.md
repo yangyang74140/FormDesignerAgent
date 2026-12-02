@@ -10,6 +10,7 @@
 - 历史基线本地已登记九类属性组件：`Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`Radio.Group`、`CheckboxGroup`、`SelectSingle`、`SelectMulti`；十种基础字段中仅 `Switch` 暂无属性规则。2026-11-30 四选项组件全量复核新增本地单选框／复选框属性路径，真实宿主仍只有原七类属性目录。未列出的组件或属性不表示已支持，也不根据名称猜测其配置。
 - 2026-11-30 本次补入日期区间 `RangePicker`、级联选择 `CascaderSelect`、附件 `Upload`，属性登记增至十二类；日期 `DatePicker` 补齐名称、默认、联动与动态上下界校验。新三类仅属性／知识路径，真实宿主目录未接入，基础字段生成仍为十种，不能借原始 props 动作绕过语义规则。
 - 2026-11-30 继续全量复核文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，本地属性登记增至二十类、基础字段仍十种；真实宿主原七类目录未自动扩大。辅助组件不继承无依据的全部公共项，开关必填排除、文本内容对齐与评分图标大小分别维护。
+- 2026-12-01 继续转换17类组件，本地属性／知识登记共37类，基础字段仍10种；各类具体静态配置、接口暂缓、运行时边界和宿主缺口见第3、4节新增条目及[本次核验](./doc/component-property-inventory.md#2026-12-01-十七类组件属性转换)。未据此扩大真实宿主授权。
 - 已有属性修改、字段新增、知识说明、当前值查询、复制／撤销分别记录。某属性在新增时不能表达，不代表已有节点一定不能修改；反过来也一样。
 - 用户当前决定：选择关联表单字段、监控字段、函数公式等**配置本身需要接口资料或远程校验的属性，暂不实现 Agent 配置**。它们仍需被盘点、解释已知限制并保留待办；一般全量转换不会自动解除暂缓。
 - 本文中的“监控字段”“函数公式”为用户原称呼；未在当前资料中唯一核验的面板标准名、组件、键名和接口明确保留待核验，不伪造别名或协议。
@@ -74,7 +75,7 @@
 
 后续恢复除真实接口外，还需核验公式结构、参数与返回类型、允许的函数和字段引用、循环依赖、错误语义、模式切换清理、宿主处理器及适用契约。不得透传任意 JavaScript、字符串化公式对象或凭函数名称构造调用。
 
-当前代码保留通用 `form.set_formula` 的资源引用检查，这是既有扩展入口，不等于默认值公式已支持。本次仅记录暂缓，不移除该入口，也未新增覆盖所有公式路径的运行时禁止校验；后续若要统一禁用或接入，应同步实现、测试和规范，不能只依据本文宣称已拦截。
+历史组件保留通用 `form.set_formula` 的资源引用检查，这是既有扩展入口，不等于默认值公式已支持。2026-12-01 新17类组件按同名定义的 `DEFERRED_EXTENSION_ACTIONS` 拒绝对应目标的公式／关联通用扩展绕行；此局部门禁不移除旧组件入口，也不是覆盖所有公式路径的统一禁止校验。后续若要统一禁用或接入，须另行同步实现、测试和规范。
 
 证据入口：[默认值历史结构](./doc/component-property-inventory.md#61-文本--数字--日期--时间)、[文本规则](./specialized-agent-package/specs/components/text.md)、[数字规则](./specialized-agent-package/specs/components/number.md)、[日期时间规则](./specialized-agent-package/specs/components/temporal.md)、[既有扩展校验](./specialized-agent-package/form_generation/action_rules/extensions.py)。
 
@@ -98,12 +99,37 @@
 
 其他配置过程中依赖接口的属性，调查发现后按实际组件逐项增加，不能把本节当作所有远程属性的封闭名单；也不能仅凭“运行时会调用接口”把普通配置统统移入暂缓。
 
+### 3.4 新17类组件的接口配置（2026-12-01）
+
+以下来源按当前约定暂缓。恢复时须明确具体组件／属性，核验真实远程资料、身份／权限、受控结构、版本与专用处理器；普通静态配置可独立实现，不以其运行时服务为前提。详细来源逐项处置见本次五组组件规范和[核验清单](./doc/component-property-inventory.md#2026-12-01-十七类组件属性转换)。
+
+| ID | 组件／属性 | 已核验的接口依赖与当前处置 | 恢复条件与证据 |
+| --- | --- | --- | --- |
+| association-process-source | AssociateProcess：关联流程／associateProcess、选择关联表单字段／relatedField、隐藏公式来源 | 真实流程／表单字段身份需要接口，全部写操作拒绝；固定12业务列的显示列／排序及常量数据过滤可独立本地配置，不误列接口项 | 恢复后核验来源身份、权限和切换清理；见[关联与项目](./specialized-agent-package/specs/components/associations.md) |
+| association-form-source | AssociateForm：关联表单／associateForm、标题栏／titleBar、显示列设置／displayColumnConfig、排序设置／sortConfig、数据过滤／dataFilterConfig、relatedField | 表单与字段元数据接口决定配置内容，全部写操作拒绝；不允许手填字段列或ID | 核验表单目录、字段版本／类型、引用与专用处理器；固定流程列规则不能移用于远程表单列 |
+| association-document-folder | AssociateDocument：新增时默认文件夹／defaultFolderWhenAdd、relatedField | 文件夹及来源字段依赖真实目录接口；全部写操作拒绝，静态预览／显示等独立实施 | 恢复后核验文件夹权限、身份及来源映射，不把显示配置当文件访问授权 |
+| association-data-types | AssociateData：数据类型／dataType、类型／optionType | 选项由数据类型／来源资料接口提供，不能臆造枚举或手填对象 | 恢复后核验实际类型目录与消费者、有界结构及失效语义 |
+| association-hidden-formula | AssociateProcess／AssociateForm／AssociateDocument／AssociateData／ProjectId：隐藏functionFormula、defaultValueConfig | 共享公式资料依赖接口，无本组件独立可写默认来源模式；不新增公式或直接修改来源键，通用公式／关联扩展按局部声明拒绝 | 恢复具体组件入口后核验公式／来源，静态属性不以执行服务为前提 |
+| rich-serial-calculate-formula | RichText／SerialNo／Calculate：functionFormula；Calculate监控类型／monitoredType、监控字段／monitoredFields；隐藏defaultValueConfig | 公式／监控配置依赖字段与函数资料接口，全部写操作拒绝；RichText／SerialNo无直接公式面板，不给它们添加计算监控配置 | 恢复后核验公式结果、引用和监控协议；编号静态规则与真实编号分配服务、富文本静态内容与文件上传分别处理；见[富文本／编号／运算](./specialized-agent-package/specs/components/rich-number-calculation.md) |
+| organization-person-source | PersonSelect：默认值／defaultValue、人员指定范围／personScope、选择关联表单字段／relatedField、隐藏functionFormula | 人员／组织、角色岗位、来源表单字段及公式资料须真实接口；全部写操作拒绝，不手填成员ID；静态multiple、显示方式等可独立配置 | 明确恢复具体项后核验身份、权限与范围结构；见[组织选择](./specialized-agent-package/specs/components/organization.md) |
+| organization-department-source | DepartmentSelect：默认值／defaultValue（存储defaultValueSetting＋defaultValue）、部门选择范围／departmentSelectRange、relatedField及隐藏functionFormula | 部门目录、范围及来源字段需真实资料；全部写操作拒绝，默认开关／模式不得拆开绕行 | 同上，独立核验部门值类型、范围和原子默认处理 |
+| organization-unit-source | CorrespondenceUnit：默认值开关／enableDefaultValue、默认单位／defaultValue、隐藏functionFormula | 单位选择依赖单位树资料，关闭开关清空对象也整体暂缓；不新增默认来源对象或URL；静态数据超链接规则可配置但Renderer未消费 | 明确恢复后核验单位树、对象身份、权限及开关联动；见组织选择规范 |
+| region-progress-source | AreaCascader／CustomProgress：选择关联表单字段／relatedField、functionFormula | 关联及公式资料依赖接口；写操作和对应通用扩展拒绝。地区本地静态目录的普通默认值、进度条静态默认进度不因此暂停 | 按具体关联／公式项恢复，不能把移动地区运行时接口当PC静态配置前提；见[地区／进度](./specialized-agent-package/specs/components/region-progress-presentation.md) |
+| powerpoint-new-images | PowerPoint：图片添加／images中的新本地图及系统图，隐藏functionFormula | 新上传／系统素材选择依赖接口，拒绝猜URL／ID／文件对象；已有本节点本地图允许排序、改名、删除，系统图仅删除；不支持跨节点复制 | 接真实上传／素材权限与身份，保留来源切换及图集原子处理；见幻灯片规范 |
+| datasource-cascader-source | CustomDatasourceCascader：关联表单／associateForm、父级ID／parentId、数据标题（label）／selectLabel、数据内容（value）／selectValue、自定义标识／isCustom、条件配置／condition | queryFormTree/getAssociateFormList提供真实应用表单，getUserBackendFormColList提供字段；切表应原子清空五项映射，所有写操作拒绝；customOption为本地JSON，不依赖接口 | 恢复具体来源后核验映射对象、版本与原子清理；见[数据级联](./specialized-agent-package/specs/components/cascade-cycle-reminder.md) |
+| cascade-cycle-reminder-formula | CustomDatasourceCascader／RepeatCycle／MessageRemind：隐藏functionFormula、defaultValueConfig来源模式 | 公式资料按约定暂缓，不新增defaultValueConfig独立写语义，保护已有formula；三类通用set_formula拒绝，数据级联另拒绝远程linkage | 明确恢复具体入口；周期整体静态对象与提醒roles本地枚举不以排程／消息服务为配置前提 |
+
+
 ## 4. 其他已知配置缺口与操作限制
 
 本节不是接口暂缓项，保留它们是为了后续区分补实现与改变约定。每项仅陈述当前路径，不代表其他路径全部不可用。
 
 | ID | 组件／范围 | 属性或请求 | 当前状态与边界 | 后续处理方向 |
 | --- | --- | --- | --- | --- |
+| advanced-17-property-host | 本次新增17类属性组件，见组件目录 | 全部新增已有节点属性路径 | Agent本地规则、标准名、知识与静态／复合校验已完成；真实宿主仍七类目录，17类properties、节点授权及必要专用handler未接入；测试fixture不代表实际授权 | 按各组件规则接入有界schema、真实handler、编辑后草稿复验、确认投影／回执；外部项目本轮只读，不能声称已应用或部署 |
+| advanced-17-field-create | 同上17类 | 新增字段／原始新增／转换目标 | 本地仅属性登记；十种基础生成与七槽位不扩，额外宿主create授权也不放行；raw props／平面options修改拒绝 | 若用户另要求新增，先核验字段值类型、create授权与受控IR／引导，不通过生成后补改绕行 |
+| advanced-17-mode-consumers | 同上17类 | 移动端／Grid、确认卡名称与运行时消费差异 | 属性操作仍PC Flow，说明可跨模式；单位数据超链接、移动周期／提醒描述、幻灯片3D效果及地区来源等差异见专属规范，不能从面板有配置推断各端已消费 | 明确外部实施范围后按设计器规约逐项接入验证，不在Agent中模拟控件或扩大模式 |
+| area-static-directory | AreaCascader | 本地静态地区目录的58条不可达记录 | 47,458条静态记录中47,400可达，52条缺父、6条自环；保留来源但默认值路径校验拒绝不可达项，不猜补父节点；目录需随真实设计器变更重新核验 | 后续更新地区资料时同步快照、摘要、层级／叶子校验及测试；移动远程地区源不作为PC静态配置前提 |
 | range-property-path | 日期区间 `RangePicker` | 全部已有属性语义与默认双端配置 | 本地已完成、外部待接入；22条规则、日期格式／双端默认值／星期／范围有独立验证；不能复用单日期 modeled-default/temporal-format/temporal-bound handler 代替区间处理 | 接入真实组件目录、双端schema和专用原子handler、DatePicker边界引用与最终草稿复验；基础字段生成未登记 |
 | cascader-property-path | 级联选择 `CascaderSelect` | 静态树／默认叶子路径／单多选等 | 本地已完成、外部待接入；25条规则含隐藏知识；树身份／未知元数据保留，有界新增，不允许删除／移位／改值；不是平面选项补丁 | 接入真实树目录、schema／专用handler／查询和应用；不得复用option-patches/select-default处理树；基础字段生成未登记 |
 | upload-property-path | 附件 `Upload` | 格式／大小／数量／显示设置／默认附件启停等 | 本地已完成、外部待接入；29条规则，不要求上传服务作为普通静态配置前提；显示设置和关闭默认附件清列表需原子handler | 接入真实目录／schema／专用handler和最终草稿应用；原始附件值与文件服务资料不开放；基础字段生成未登记 |
@@ -126,10 +152,10 @@
 | switch-rating-legacy-default | 开关／评分 | 隐藏defaultValueConfig／enableDefaultValue | 默认值请求遇undefined/formula或显式停用会明确澄清，不擅删历史键；其他无关配置保留 | 宿主按明确迁移范围解决默认来源遮蔽，并验证保存与运行时一致 |
 | switch-property-path | 开关 `Switch` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30登记18条语义，含开关类型、默认开启、代称和真实公共子集；必填／必填提示有意排除，历史未实现状态保留于本条。基础字段仍不输出placeholder/options | 真实宿主接入属性目录、布尔默认与权限处理；移动checkbox适配为Switch且不消费PC size，不据本地测试扩大模式 |
 | field-create-extra-props | 当前字段生成组件，属性是否适用须逐组件核验 | 组件尺寸、只读显示、小数位数等超出现有字段定义槽位的配置 | 受当前范围限制；`form.field.define` 仅声明 client_ref、component_name、label、name、required、placeholder、options，不表示所列高级属性都可用于每个组件 | 若要支持新建时配置，核验真实 create 授权、扩展受控 IR／引导与编译；不能用修改本批新节点绕行 |
-| property-rule-linkage | 二十类已登记属性组件；具体规则另核验 | 属性规则／条件联动配置 | 受当前范围限制；属性 rule/linkage 尚无约定的新可写协议 | 明确目标协议与处理器；依赖接口的子项仍按第 3 节暂缓，不混用已有通用动作 |
+| property-rule-linkage | 已登记属性组件；具体规则另核验 | 属性规则／条件联动配置 | 受当前范围限制；属性 rule/linkage 尚无约定的新可写协议 | 明确目标协议与处理器；依赖接口的子项仍按第 3 节暂缓，不混用已有通用动作 |
 | options-delete-identity | 单选框／复选框／下拉单选／下拉复选 | 增删已有选项、更换业务 value 或关联目录 | 受当前范围限制；当前语义属性路径保留真实身份，拒绝删除已有选项，不等于普通选项文字也不能改 | 需要完整引用检查、身份／默认项迁移与专用宿主支持；已保存字段的选项配置锁仍需遵守 |
 | existing-database-name | 有字段身份的既有节点 | 数据库字段名称／`name` 修改 | 受当前范围限制，属于有意保护；新增时可按规则生成，不是待补普通属性 | 除非用户明确修改身份契约，否则保留禁改，不能借中文别名绕过 |
-| semantic-property-modes | 二十类已登记属性组件 | 移动端或 Grid 下的语义属性修改／查询／复制／撤销 | 受当前范围限制；现有语义处理器仅 PC Flow | 需单独核验模式与应用处理器，不能只改 devices/layouts 或删除门禁 |
+| semantic-property-modes | 已登记属性组件 | 移动端或 Grid 下的语义属性修改／查询／复制／撤销 | 受当前范围限制；现有语义处理器仅 PC Flow | 需单独核验模式与应用处理器，不能只改 devices/layouts 或删除门禁 |
 | three-components-shared-host | `Input.TextArea`、`NumberPicker`、`TimePicker`、`DatePicker` | 自定义标题／自定义标题文字／只读显示 | 部分补齐；2026-11-30 真实目录仅 Input 登记，四类本地规则已复核。2026-12-01 经用户授权在指定宿主为 Input.TextArea 复用三项标量定义，真实 context 的目录、节点授权、stored、完整19动作编译与原子应用/撤销已验证；NumberPicker、TimePicker、DatePicker 仍待接入 | 多行文本本地完成，不代表已部署；其余逐组件核验目录、schema／operations、handler、最终候选、确认卡和应用，不自动复制授权。证据见[接入说明](./doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入) |
 | time-hour-step-host | `TimePicker` | `hourStep`（无面板标准名） | 本地已完成、外部未接入；默认模板和 PC／移动 Renderer 消费整数 1–23，默认 1；本地规则／说明／拒绝和独立来源测试已补，真实面板与 AI 目录未开放 | 按明确需求接入真实 schema／handler／operations，不能只在测试 fixture 增授权；新增七槽位仍不表达步长 |
 | grouped-leaf-properties | 多行文本／数字 | 显示计数器存储叶子、最小值／最大值及提示叶子 | 受当前受控语义限制；本地叶子知识与校验已复核，真实目录通过 textLengthLimit／numericRange 成组处理，不授权独立叶子 | 普通配置使用已支持复合操作；不把缺叶子误报为整个功能未实现，不借原始动作拆开复合效果 |
@@ -137,7 +163,7 @@
 
 证据入口：[组件目录](./specialized-agent-package/specs/components/README.md)、[选项规则](./specialized-agent-package/specs/components/choice.md)、[属性规范](./specialized-agent-package/specs/properties.md)、[动作规范](./specialized-agent-package/specs/actions.md)。
 
-前轮复核四种选项组件及日期、日期区间、级联选择和附件，本轮继续复核文本、按钮、分割线、图片上传、开关、描述文本、轮播图和评分；尚未复核设计器其余全部组件，因此不对未列条目给出“都可配置”的结论。后续发现“本地已登记、宿主未接入”的具体属性时增加对应条目，不沿用过期的 Input 未开放列表。
+前轮复核四种选项组件及日期、日期区间、级联选择和附件，随后复核文本、按钮、分割线、图片上传、开关、描述文本、轮播图和评分；2026-12-01再复核本次17类组件。仍未审计设计器其余全部组件，因此不对未列条目给出“都可配置”的结论。后续发现“本地已登记、宿主未接入”的具体属性时增加对应条目，不沿用过期的 Input 未开放列表。
 
 ## 5. 不应误列为暂缓的事项
 
@@ -174,6 +200,8 @@
 
 | 日期 | 变化 | 证据与未完成范围 |
 | --- | --- | --- |
+| 2026-12-01 | 转换关联流程、人员、部门、关联表单／文档／数据、富文本、编号、运算、国家地区、进度条、幻灯片、数据级联、项目ID、收发文单位、重复周期、消息提醒；共37类属性登记、仍10种基础字段 | 934条来源均处理，374条本地语义含暂缓知识；静态配置与接口配置、真实宿主目录及运行时分别记录，外部只读；未打包、安装或部署 |
+| 2026-12-01 | 数字按用户25项面板清单及其子配置固定公共组合；原始动作限制为既有基础字段键；ai-chat 数字确认补齐八项中文名及复合值摘要 | 保留32条本地语义，数据库字段名称既有禁改，关联字段／公式暂缓，三项公共宿主缺口及PC Flow门禁不变；数值范围仍用复合入口，不宣称已部署 |
 | 2026-12-01 | 按用户明确24项面板清单收口多行文本；related-textarea 从内置语义移除，计数器只保留复合入口，内部样式与原始props绕行拒绝 | 数据库字段名称仍仅新增命名；Agent513项、宿主160项、确认投影22项通过，中文确认已本地构建，未打包／安装／部署；完整清单见文本规范 |
 | 2026-11-30 | 初建待办；登记关联字段、公式默认值、监控字段和本地已知操作限制；记录接口属性配置暂缓决定 | 当时仅核对本仓库规范与相关源码，未全量审计外部组件、未调用接口、未修改运行时限制或宿主代码 |
 | 2026-11-30 | 全量复核多行文本、数字、时间；更新具体暂缓项、公共目录缺口和新增 IR 边界 | 依据用户指定设计器当前磁盘源码，见[来源对账](./doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)与对应族规范；本次仅改 Agent，未调用接口、未扩张 IR／模式、未安装或部署 |

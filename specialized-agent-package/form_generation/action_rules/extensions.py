@@ -2,7 +2,9 @@
 
 from typing import Any, Mapping
 
-from ..host import target_node_id
+from ..components import PROPERTY_COMPONENTS, get_component_rules
+from ..components.validation import Rejected
+from ..host import CapabilityUnavailable, target_node_id
 
 
 def validate_config(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
@@ -12,6 +14,18 @@ def validate_config(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
 
 def _validate_extension(action: str, payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
     _validate_references(payload, nodes, batch_refs)
+    targets = {target_node_id(payload, context)}
+    targets.update(payload[key] for key in ("nodeId", "fieldId", "containerId", "targetFieldId", "fieldRef", "clientRef")
+                   if isinstance(payload.get(key), str))
+    if payload.get("useSelection") is True:
+        targets.add(target_node_id({"useSelection": True}, context))
+    for node_id in targets:
+        component = nodes.get(node_id, {}).get("componentName")
+        if component in PROPERTY_COMPONENTS:
+            try:
+                get_component_rules(component).validate_extension(action)
+            except Rejected as error:
+                raise CapabilityUnavailable(error.code, error.message) from error
     if action == "form.set_formula":
         formula = payload.get("formula") if isinstance(payload.get("formula"), Mapping) else {}
         references: set[str] = set()
