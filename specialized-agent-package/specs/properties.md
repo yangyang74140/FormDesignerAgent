@@ -65,6 +65,8 @@
 
 “禁用”没有已注册语义及写入规则时，必须说明“暂时还不支持禁用”，不能猜 disabled/readOnly 或擅自映射 edit=false、access、disableManualEdit。edit、display、disableManualEdit 只用于对应已确认的权限语义，并继续要求本轮属性目录与节点授权。无法表达的用户要求不能静默省略；含不支持项的修改批次不交付任何动作。拒绝原因同时出现在 summary 与 diagnostics.message，避免摘要仍显示请求已完成。
 
+值 schema 的对象字段校验失败使用 `INVALID_VALUE`，message 包含出错属性标准名／语义键、值路径（如 `$[0]`）以及缺失必需字段或不支持字段名，不复制提交值。该诊断只证明本次提交值与 schema 不匹配；缺少真实选项快照使用 `MISSING_OPTIONS`，选项身份不合法使用 `INVALID_OPTIONS`，节点／能力门禁各自使用对应诊断。最终解释不能把通用值错误推广为快照不存在或宿主服务拒绝读取；未完成的前置检查应如实标记未验证。
+
 ## IR 与统一动作
 
 输入 IR 不变：`proposal.begin.slots.result_kind` 使用 property_changes、property_query 或 property_undo。目标为 node_id、use_selection，或可唯一匹配的 node_label/node_name。node_label 可匹配 props.label，也可匹配 enableCustomTitle=true 且非空白的 customTitle；未开启或空白的自定义标题不作为别名。多个节点命中任一标题、或显式选择器指向不同节点时继续澄清，不静默优先匹配。编译后的动作绑定真实 nodeId，不能在应用时跟随新的 selection。

@@ -16,7 +16,7 @@ def reject(code: str, message: str, clarify: bool = False) -> None:
     raise Rejected(code, message, clarify)
 
 
-def validate_schema(value: Any, schema: Any) -> None:
+def validate_schema(value: Any, schema: Any, *, path: str = "$") -> None:
     """Validate the deliberately finite supported JSON-schema subset, fail closed."""
     if not isinstance(schema, Mapping) or not schema:
         reject("MISSING_VALUE_SCHEMA", "宿主未声明可验证的值类型。")
@@ -30,7 +30,7 @@ def validate_schema(value: Any, schema: Any) -> None:
             matches = 0
             for branch in schema[union]:
                 try:
-                    validate_schema(value, branch)
+                    validate_schema(value, branch, path=path)
                     matches += 1
                 except Rejected:
                     pass
@@ -65,14 +65,21 @@ def validate_schema(value: Any, schema: Any) -> None:
             reject("INVALID_VALUE", "数组不能包含重复值。")
         if "items" not in schema:
             reject("MISSING_VALUE_SCHEMA", "数组缺少元素 schema。")
-        for item in value:
-            validate_schema(item, schema["items"])
+        for index, item in enumerate(value):
+            validate_schema(item, schema["items"], path=f"{path}[{index}]")
     if isinstance(value, dict):
         props = schema.get("properties")
         if not isinstance(props, Mapping) or schema.get("additionalProperties") is not False:
             reject("UNBOUNDED_OBJECT", "复合值必须声明完整字段并禁止额外属性。")
-        if set(value) - set(props) or set(schema.get("required", [])) - set(value):
-            reject("INVALID_VALUE", "复合值字段缺失或不受支持。")
+        missing = sorted(set(schema.get("required", [])) - set(value))
+        extra = sorted(set(value) - set(props))
+        if missing or extra:
+            details = []
+            if missing:
+                details.append("缺少必需字段：" + "、".join(missing))
+            if extra:
+                details.append("不支持字段：" + "、".join(extra))
+            reject("INVALID_VALUE", f"提交值 {path} 不符合值 schema（{'；'.join(details)}）。")
         for key, child in value.items():
-            validate_schema(child, props[key])
+            validate_schema(child, props[key], path=f"{path}.{key}")
 

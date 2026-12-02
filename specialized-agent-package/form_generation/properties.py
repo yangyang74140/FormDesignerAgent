@@ -311,6 +311,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
     for key in ("result", "presentation", "actions", "mode", "actionVersion", "validation"):
         proposal.pop(key, None)
     proposal.update(contractVersion=CHANGE_CONTRACT, diagnostics=[])
+    property_context = ""
     try:
         if not isinstance(context, dict) or not isinstance(items, list) or not _json_safe(items) or not _context_json_safe(context):
             _reject("INVALID_INPUT", "属性请求或宿主上下文不是有限 JSON 数据。")
@@ -411,6 +412,9 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             capability = item.get("capability")
             if capability == "form.property.change":
                 prop = _canonical(slots.get("property"), node.get("componentName"))
+                component = node.get("componentName")
+                label = get_component_rules(component).property_metadata(prop).get("label", prop) if component in COMPONENTS else prop
+                property_context = f"{component} 的{label}（{prop}）"
                 definition = _definition(node, prop, caps, context)
                 op = slots.get("operation")
                 _operation_allowed(definition, op)
@@ -464,13 +468,17 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 "display": {"selectedByDefault": slots.get("selected", True), "effects": effects},
             })
             selected_values[identity] = (after, slots.get("selected", True), action_id)
+            property_context = ""
         for node_id, prop, value, definition in validations:
             node = next(n for n in candidate if n["id"] == node_id)
             rules = get_component_rules(node["componentName"])
+            label = rules.property_metadata(prop).get("label", prop)
+            property_context = f"{node['componentName']} 的{label}（{prop}）"
             rules.validate(node, prop, value, definition)
             rules.validate_compound(node, prop, value, definition, nodes, candidate)
             if rules.uses_canvas_references(prop):
                 _references(value, candidate, definition)
+            property_context = ""
         for node_id, prop, definition, index in conditions:
             node = next(n for n in candidate if n["id"] == node_id)
             prerequisite = get_component_rules(node["componentName"]).properties[prop].prerequisite
@@ -524,9 +532,10 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         proposal.pop("presentation", None)
         return proposal
     except _Rejected as error:
-        proposal.update(status="needs_clarification" if error.clarify else "unsupported", summary=error.message, diagnostics=[{"code": error.code, "message": error.message}])
+        message = f"{property_context}校验失败：{error.message}" if property_context and error.code == "INVALID_VALUE" else error.message
+        proposal.update(status="needs_clarification" if error.clarify else "unsupported", summary=message, diagnostics=[{"code": error.code, "message": message}])
         if error.clarify:
-            proposal.update(question=error.message, choices=[])
+            proposal.update(question=message, choices=[])
         proposal.pop("result", None)
         proposal.pop("presentation", None)
         return proposal

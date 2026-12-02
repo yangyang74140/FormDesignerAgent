@@ -2,9 +2,13 @@
 
 本规范记录 `SelectSingle`（下拉单选）和 `SelectMulti`（下拉复选）的专有语义。公共权限、标题、描述、尺寸及 PC Flow 属性操作边界复用[属性规范](../properties.md)，选项身份及实际共用处理复用[选项族规范](./choice.md)。标准名依据 2026-11-30 指定设计器当前磁盘源码；宿主可执行目录独立授权。旧资料的“下拉多选”只可用作识别别名，当前面板标准组件名是“下拉复选”。
 
+## 当前接入状态（2026-12-02）
+
+指定本地宿主已为下拉单选接入23条非暂缓属性语义／54条实际存储操作，下拉复选为25条／59条，全部操作证据已通过。包括适用公共自定义标题、文字、只读显示，以及颜色和本表静态父关系；此前缺少处理器的结论已被本轮补齐。数量仍只走 `selectionLimit` 复合语义，不开放三个底层叶子。创建与已有属性分别按本轮授权校验；query／copy未因写入接入而开放，暂缓来源、保存锁及PC Flow边界不变。完整证据见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。
+
 ## 来源与盘点口径
 
-只读来源根目录为 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，核验提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；当时仅 `packages/form-designer/package.json` 有既有用户改动，本轮未修改、构建外部设计器。源码位置以下均相对此根目录。逐项路径、符号、行号和处置放在会话 `files/dropdown-conversion-audit.json`。
+以下为2026-11-30转换时的来源记录，不是当前未接入结论。只读来源根目录为 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，核验提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；当时仅 `packages/form-designer/package.json` 有既有用户改动，本轮未修改、构建外部设计器。源码位置以下均相对此根目录。逐项路径、符号、行号和处置放在会话 `files/dropdown-conversion-audit.json`。
 
 - `packages/form-designer/src/configs/component-metas/basic/select-single.meta.ts`：6 个专有键，公共 16 个，合计 22 个唯一面板键。
 - `packages/form-designer/src/configs/component-metas/basic/select-multi.meta.ts`：7 个专有键；`sharedProperties.ts` 的 `buildValidationFields()` 额外提供 3 个数量校验键，公共 16 个，合计 26 个唯一面板键。
@@ -24,8 +28,8 @@
 | 复选 | `supportReverseSelect` | 支持反选 | 布尔，默认 true；PC 历史缺失值按 false 合并旧值，移动缺失值按 true；reset 显式写 true。开启允许取消已选项，并在全选菜单提供清空 |
 | 两者 | `options` | meta label 为两个空格，setter 内标题“自定义选项” | 保留真实 primaryKey/value、未知键、关联目录与父关系；真实 semantic 目录接收按 primaryKey 的补丁数组，不是完整 options 对象 |
 | 两者 | `defaultValue` | “自定义选项”内“设为默认”；目录名称“默认值” | 单选字符串／复选唯一字符串数组，使用业务 value；不能以 label 或序号替代。设置默认自动启用所选项并同步 activeKey；仅同步已存在的 defaultValueConfig |
-| 两者 | `enableColor` | 自定义选项／颜色 | 原子同步 `options.isColor` 与顶层 `enableColor`；关闭逐项 color=null；开启须已有明确色值或同批明确补丁，不由 Agent 生成随机色；真实目录尚缺此 handler |
-| 两者 | `relatedParentField` | 自定义选项／关联父字段 | 本表既有四类顶层选项字段的静态关系；专用处理器绑定真实父节点 ID/name 与父子业务 value，clear/reset/null 删除关系，未知选项配置保持；真实目录尚缺此 handler |
+| 两者 | `enableColor` | 自定义选项／颜色 | 原子同步 `options.isColor` 与顶层 `enableColor`；关闭逐项 color=null；开启须已有明确色值或同批明确补丁，不由 Agent 生成随机色；指定本地宿主已接入专用 handler |
+| 两者 | `relatedParentField` | 自定义选项／关联父字段 | 本表既有四类顶层选项字段的静态关系；专用处理器绑定真实父节点 ID/name 与父子业务 value，clear/reset/null 删除关系，未知选项配置保持；指定本地宿主已接入专用 handler |
 | 两者 | `relatedField` | 选择关联表单字段 | 配置本身需要接口提供来源表单／字段；按当前约定暂缓，现有条件规则不代表已接入 |
 
 `options` 的“选项名称／状态／颜色”通过同一个 patch 语义修改，`activeKey` 通过默认值语义修改；不开放任意数组路径。真实 semantic 目录每项 patch 仅允许 `primaryKey` 与至少一个 `label/disabled/color`，最多 1000 项；label 非空且不全为空白，最长 200；color 字符串最长 50。新增、删除、改业务 value、重建 primaryKey、迁移关联关系均不由此入口授权。完整 dataSource 对象只在宿主 schema 明确授权该结构时校验，不得据此覆盖真实补丁目录。
@@ -62,9 +66,9 @@
 
 | 模式 | 面板／Renderer 实际行为 | Agent 范围与真实宿主 |
 | --- | --- | --- |
-| PC Flow | meta 注册编辑 Renderer，`form-renderer/src/index.ts` 另注册 view；标题、描述、只读输入壳层／文本、尺寸、颜色、默认项、父子过滤均有消费 | 语义属性只在本模式；每项仍需目录、节点和 handler 授权。新增只可表达七槽位中的 label/name/required/placeholder/options |
+| PC Flow | meta 注册编辑 Renderer，`form-renderer/src/index.ts` 另注册 view；标题、描述、只读输入壳层／文本、尺寸、颜色、默认项、父子过滤均有消费 | 语义属性只在本模式；每项仍需目录、节点和 handler 授权。新增允许基础槽位及显式有界 props，两下拉可写交集仍为 label/name/required/placeholder/options |
 | PC Grid | 两 meta 均声明 flow/grid，`GridPreview.tsx` 复用 renderField；网格承载标题与单元格样式，面板隐藏 hideTitle/textAlign/labelPosition | Agent Grid 字段与属性操作拒绝；meta 可渲染不扩大授权 |
-| 移动 Flow | 两 meta 在 components/index.ts 注册；projection 声明 picker；fields.tsx 分发组件与查看态，index.tsx 创建运行时。抽屉搜索／清除／全选／反选作交互适配；popupMatchSelectWidth 忽略，size/readOnlyDisplay 面板隐藏且只读形式不完整对应 | 字段新增仍需本轮 create 目录且只限七槽位；语义属性修改／查询／复制／撤销拒绝 |
+| 移动 Flow | 两 meta 在 components/index.ts 注册；projection 声明 picker；fields.tsx 分发组件与查看态，index.tsx 创建运行时。抽屉搜索／清除／全选／反选作交互适配；popupMatchSelectWidth 忽略，size/readOnlyDisplay 面板隐藏且只读形式不完整对应 | 字段新增仍需组件与本轮 create 的端／布局授权，限两下拉受控静态键；语义属性修改／查询／复制／撤销拒绝 |
 | 移动 Grid | 独立 `MobileGridRenderer.tsx` 将单元格节点交给相同 MobileField 与 meta，保留二维布局／标题／样式；不能用 Flow 投影拒绝 Grid 推断组件不存在 | Agent Grid 拒绝；真实 AI create 目录也不开放 mobile/grid |
 
 PC 单选编辑过滤 disabled，移动单选显示禁用行；PC/移动复选编辑均过滤禁用项，查看保留真实选项文案。移动不消费 linkageDisabled。PC 默认收集 `field-runtime-default.ts` 会在空默认值时回退 activeKey；移动 `collectDefaultValues()` 直接收集非公式 props.defaultValue，不解析 activeKey。PC width 缺失回退、反选缺失回退与 meta 默认不同，须解释历史值，不能改写默认授权。
@@ -85,8 +89,8 @@ PC 单选编辑过滤 disabled，移动单选显示禁用行；PC/移动复选�
 
 ## 接入与验证边界
 
-真实 `property-engine-catalog.ts` 已有 placeholder/showSearch/popupMatchSelectWidth/options/defaultValue，单选另有 allowClear，复选另有 selectAll/supportReverseSelect/selectionLimit。options handler 为 `option-patches.v1`，default handler 为 `select-default.v1`，数量 handler 为 `selection-limit.v1`。公共 custom title/readOnlyDisplay、颜色、父子关系与数量叶子在这两个组件真实目录仍缺；本地规则存在不合成授权。
+真实 `property-engine-catalog.ts` 已有 placeholder/showSearch/popupMatchSelectWidth/options/defaultValue，单选另有 allowClear，复选另有 selectAll/supportReverseSelect/selectionLimit。options handler 为 `option-patches.v1`，default handler 为 `select-default.v1`，数量 handler 为 `selection-limit.v1`。2026-12-02批量接入已补齐公共 custom title/readOnlyDisplay、颜色及父子关系，数量底层叶子仍仅由复合语义替代，不单独开放。本地规则存在仍不能合成其他宿主的授权。
 
-真实 create 在 `designer-capabilities.ts` 只开放面板交集 label/name/required/placeholder/options；本次不扩展字段七槽位、模式、输出协议或动作名。当前值查询与复制按真实 operations；本地 fixture 能验证规则，不能证明宿主已实现 copy、确认卡已消费、真实模型能识别或已部署。应用、撤销、保存遵循既有单一 actions 契约。
+真实 create 在 `designer-capabilities.ts` 对两下拉开放面板交集 label/name/required/placeholder/options；当前字段IR支持基础槽位及组件显式有界props，仍不能通过高级已有属性授权扩大新增键、模式、输出协议或动作名。当前值查询与复制按真实 operations，本轮未新增 query／copy授权；真实context→Python→预览／应用／幂等／撤销／Store及逐操作证据见批量接入记录，不把本地 fixture 或源码接入当作真实模型或部署证明。应用、撤销、保存遵循既有单一 actions 契约。
 
 `tests/test_dropdown_conversion.py` 以手写源面板清单验证公共／专有映射、准确名称、公开编译、model_context、reference、补丁身份保留、单选空串与复选空数组、缺失/null/false、默认自动启用、保存锁、数量最终依赖和四模式拒绝。`tests/test_choice_relation_conversion.py` 另外从真实 interface 手写字段全集，验证四组件的关联父字段名称、知识、公开编译、原子副作用、clear/reset/unset/copy/query、缺 handler／保存锁、父子身份、循环、嵌套与缺选依赖。两下拉本地语义数分别为 24／29，包含暂缓的 relatedField 和仅 fixture 授权项，不能解释为真实目录全部已部署；面板来源数仍为 22／26。测试授权与真实目录差异显式区分。

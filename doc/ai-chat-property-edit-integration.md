@@ -36,7 +36,7 @@
 - `property-engine-catalog.ts` 注册20条非暂缓语义：公共15条（不含数据库字段名称）、排列方向、自定义选项、默认值、颜色、关联父字段。公共三项自定义标题／文字／只读显示复用既有标量；不继承下拉搜索、占位提示、反选或数量限制。context 自动导出真实目录、节点 allowedProperties、保存锁及 stored/resolvedValue，不由 Agent 合成。
 - `property-engine.ts` 接入选项补丁、单选默认值、`choice-color.v1` 和 `choice-parent-relation.v1`。默认项使用真实业务 value，同步 activeKey 与启用状态；clear/reset 删除单选局部默认值并清空激活项。颜色需要完整明确色值，关闭原子清空逐项颜色，不随机配色或迁移历史数组。父关系仅引用本表已有唯一顶层普通选项字段，校验父子业务值、循环以及缺选其他节点解除动作时的安全性；clear/reset 删除局部关系。before 保留真实存在性。
 - 选项、颜色、关联父字段继续受 saved/disabledName 保存锁。原始已有 Radio.Group options 替换明确拒绝，必须使用语义补丁；原始标题／必填修改不重建已有 options，不丢关系或未知配置。删除仍被父关系引用的字段拒绝。其他组件原始选项行为不变。
-- 选择关联表单字段、关联知识库目录、公式仍暂缓，数据库字段名称／节点和选项身份不可普通修改。CheckboxGroup 未开放；规则、复制及专用查询／撤销卡片不因本次目录接入获得新能力。
+- 选择关联表单字段、关联知识库目录、公式仍暂缓，数据库字段名称／节点和选项身份不可普通修改。此单选框先行接入时尚未开放复选框；同日后续批量接入已为复选框补齐21条非暂缓语义，见上方批量接入记录。规则、复制及专用查询／撤销卡片不因写入目录接入获得新能力。
 
 自动验证使用真实宿主 context → 当前 Python compile_form_proposal → 单一确认草稿 → 控制器 preview/apply/undo 和 Store；20项完整批次保持固定 nodeId，证明预览不改画布、原子应用、幂等、一步撤销及保存快照不变。基础创建通过真实字段 IR 和既有适配器验证。缺目录、限权、保存锁、歧义目标、缺选依赖、编辑后非法默认值、错误 before、过期 revision 均拒绝，不部分写入。验证数据均在离线测试 Store 中，不操作用户表单。
 
@@ -175,7 +175,7 @@ Agent 的标准中文名、识别别名与能力限制见[属性规范](../speci
 
 让用户用自然语言查询或调整组件配置，由 Agent 生成可勾选的属性建议卡片，用户选择后，设计器将对应修改事务性应用到画布 Schema。
 
-**历史状态（截至2026-11-30）**：真实宿主原有属性处理器覆盖七类组件：`Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`SelectSingle`、`SelectMulti`。当时 Agent 本地另登记 `Radio.Group`（单选框）、`CheckboxGroup`（复选框），真实宿主的单／复选框 create 白名单、属性目录与处理器仍未接入。该历史快照已被上方“2026-12-02 Radio.Group 宿主授权接入”覆盖：当前 `Radio.Group` 已有 Flow create 与20条非暂缓属性，`CheckboxGroup` 仍待接入。来源与差异见[四选项组件复核](./component-property-inventory.md#2026-11-30-四选项组件全量转换复核)，不能用历史本地注册或测试 fixture 当作三端已开放。
+**历史状态（截至2026-11-30）**：真实宿主原有属性处理器覆盖七类组件：`Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`SelectSingle`、`SelectMulti`。当时 Agent 本地另登记 `Radio.Group`（单选框）、`CheckboxGroup`（复选框），真实宿主的单／复选框 create 白名单、属性目录与处理器仍未接入。该历史快照已被上方“2026-12-02 批量组件双授权接入”覆盖：当前四选项组件均已在同日后续批量接入补齐，非暂缓属性语义分别20／21／23／25条，不能继续将整个单／复选框目录判为缺失。来源与差异见[四选项组件复核](./component-property-inventory.md#2026-11-30-四选项组件全量转换复核)，不能用历史本地注册或测试 fixture 当作三端已开放。
 
 能力范围：
 

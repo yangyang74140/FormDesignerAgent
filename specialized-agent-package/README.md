@@ -41,11 +41,17 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 2026-12-01 数字 `NumberPicker` 按用户25项面板清单及其子配置固定公共组合，保留32条本地语义，身份保护、接口暂缓、保存锁与宿主缺口不变。原始新增／修改仅限既有基础字段键，其他配置走语义处理器，宿主扩权不能开放任意样式或运行时键。ai-chat 补齐八项数字属性中文名、类型／金额大写选项及默认／范围摘要，需更新消费构建。完整范围见[数字规范](./specs/components/number.md#当前面板范围2026-12-01)。
 
-2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。**以下“真实宿主仍待接入”仅是2026-11-30历史状态，不是当前结论。** 2026-12-02 经用户授权，指定本地宿主已接入 `Radio.Group` 的 Flow 创建及20条非暂缓 PC Flow 属性（含颜色和静态父关系）；`CheckboxGroup` 仍待接入。接口依赖配置继续暂缓，新增七槽位及 PC Flow 属性门禁保持现有范围。详见[本地接入记录](../doc/ai-chat-property-edit-integration.md#2026-12-02-radiogroup-宿主授权接入)。
+2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。**“真实宿主仍待接入”仅是2026-11-30历史状态，不是当前结论。** 2026-12-02批量接入后，指定本地宿主四组件均已接入 Flow 创建及非暂缓 PC Flow 属性，分别20／21／23／25条，颜色和静态父关系均有专用处理器与实际存储证据。接口依赖配置继续暂缓；新增按受控 props、已有属性按语义目录分别授权，PC Flow 属性门禁不变。详见[本地接入记录](../doc/ai-chat-property-edit-integration.md#2026-12-02-radiogroup-宿主授权接入)。
 
 2026-11-30 转换日期 `DatePicker`、日期区间 `RangePicker`、级联选择 `CascaderSelect`、附件 `Upload` 的属性规则，分别见[日期](./specs/components/temporal.md#datepicker-完整来源复核2026-11-30)、[日期区间](./specs/components/date-range.md)、[级联选择](./specs/components/cascader.md)、[附件](./specs/components/attachment.md)。后三类只登记属性及说明路径，未扩展基础字段生成和七槽位 IR；真实宿主属性目录仍需接入。完整来源处置与已知缺口见[核验清单](../doc/component-property-inventory.md#2026-11-30-日期日期区间级联选择附件转换复核)和[属性待办](../component-property-backlog.md)，接口依赖配置继续暂缓。
 
 2026-11-30 继续全量转换文本 `CustomText`、按钮 `CustomButton`、分割线 `Divider`、图片上传 `ImageUpload`（图片）、开关 `Switch`、描述文本 `CustomParagraph`、轮播图 `CustomSlider`、评分 `Rating`。规则见[静态内容](./specs/components/static-content.md)、[按钮](./specs/components/button.md)、[图片／轮播图](./specs/components/media.md)、[开关／评分](./specs/components/switch-rating.md)。辅助组件按真实来源选择公共子集；内容对齐、图标大小、默认布尔／数值等使用组件自己的语义。真实宿主仍缺这八类属性目录，基础字段仍十种；接口依赖配置暂缓，知识与可执行授权分别校验。
+
+## 2026-12-02 选项补丁生成入口修复
+
+已有选项补丁需要引用真实 `primaryKey`，但原生成入口将它列入 SDK 递归 `forbidden_fields`，与 `option-patches.v1` 的必需字段冲突。现已移除这项全局禁令，保留补丁身份、键范围和宿主授权校验；新增选项仍只接受 label/value，不得生成 primaryKey。新增入口回归模拟文档规定的递归字段门禁，验证四类选项组件及19项单选框批次的固定目标、依赖与数据保留，原有仅直接调用编译器的测试无法发现此冲突。
+
+值结构校验失败会报告具体属性、对象值路径及缺失／多余键；最终回复不得将 `INVALID_VALUE` 推断为快照缺失、节点无授权或服务器拒绝读取，也不能建议先保存受保存锁保护的字段来修复结构错误。本次 SSE 记录不含原始模型 IR，审计快照被截断，因此无法据此认定线上具体丢失了哪个键。此修复与本地回归不代表真实平台部署验收；详细边界见[选项族规范](./specs/components/choice.md)。
 
 ## 2026-12-01 十七类组件属性转换
 
@@ -222,7 +228,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 平台原生 `clarification.request` 使用稳定 key `form_creation_confirmation`，仅接受固定选项，不接收自由文本作为确认。确认仅允许准备空白表单草稿；`hasCurrentForm=false`、`draftFormSchema.fields=[]` 不代表创建了真实画布或修改宿主 context。随后进入[逐题字段澄清循环](./specs/actions.md#确认后的逐题字段澄清循环)，字段信息完整才生成 `form_fields + replace_empty_form` 提案。初始状态项目新增 `field_requirements={fields:[部分字段对象],unsupported_reason?}`，只提取用户明确值；生成一个字段用 `[{}]`，生成姓名字段只保留 label，不猜 Input 或 required=false。生产回调缺此结构时失败关闭。新模块 `form_generation/field_clarification.py` 保存部分元信息、逐题等待与整体编译，原有非空画布分组引导不受影响。
 
-每次仅问一题，固定名称→组件类型→该组件已授权且可由新增七槽位表达的属性；模糊回答继续同一槽位的新轮次，不重复已明确值。必填、占位提示可延后，真实 options 是选项组件必需信息。用户选择“剩下稍后编辑”后，仅在名称/类型/真实 options 齐备时生成，未指定的 required 不补 false，summary 标明待编辑；基础元信息仍缺则保存非执行草稿。上传、日期时间、最大长度、数字范围和单位未开放到新增协议，明确拒绝而不猜配置。字段业务 name/client_ref 缺省可确定性分配，再走原命名规则校验，不由名称推断控件或属性。
+每次仅问一题，固定名称→组件类型→该组件已授权且可由基础槽位表达的待补属性；已明确的受控 props 保留并按组件创建规则复验，不能将已有属性目录当作新增授权。模糊回答继续同一槽位的新轮次，不重复已明确值。必填、占位提示可延后，真实 options 是选项组件必需信息。用户选择“剩下稍后编辑”后，仅在名称/类型/真实 options 齐备时生成，未指定的 required 不补 false，summary 标明待编辑；基础元信息仍缺则保存非执行草稿。其他创建配置仅取组件受控 schema 与本轮 create 授权的交集，例如附件静态按钮／数量和日期区间格式已有有界入口；未开放的复杂默认、最大长度、数字范围和单位等仍明确拒绝而不猜配置。字段业务 name/client_ref 缺省可确定性分配，再走原命名规则校验，不由名称推断控件或属性。
 
 等待每题使用字段草稿身份、轮次和已知内容生成稳定 key；全流程 max_rounds=128，每次恢复最多120条新问题，超预算/平台 exhausted 保留非执行草稿而非猜测生成。等待重放不调用模型；收集完直接结构化编译，只交付一次最终事件。取消返回 no_change，暂停保留 fieldClarification（含原需求、pendingIndex、fields、deferred、queuedRequests、状态）；中途新需求先询问继续当前字段还是暂停，不覆盖 pending。新需求记录为待处理，跨需求执行仍须消费端携带最新宿主 context 另发请求，不伪装已执行。下一次可用原业务输入 `{resume_field_clarification: 上次未完成的proposal}` 恢复，复验字段结构及除 requestId 外的宿主快照，再原生确认；revision/能力变化拒绝恢复。此为项目业务输入，不新增平台 SDK 方法或事件。无 SDK 保留非执行状态。详见[动作规范](./specs/actions.md#无表单实例的前置引导)。
 
@@ -252,7 +258,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 1.2.42 同步明确标题层级：ai-chat 外层折叠头固定显示“问题澄清”，内容区再显示“选择字段／自定义字段”及短问题；提示与文档不再将内部题组说明称为流程大标题。自定义字段、类型授权、原生回答和最终提案契约保持不变。
 
-目前字段定义七槽位的实际边界不变：校验仅能表达 required，数据来源组仅能表达有依据的静态 options，字段属性组仅 placeholder；不能设置动态数据源、11位/正则、禁用或其他字段属性。明确要求无法表达时必须 unsupported，不能通过更换类型或省略值降级。未明确的必填不自动设为 true，类型标签不能成为规则依据。
+字段定义当前使用基础槽位及组件显式有界 props：校验仅接受适用且授权的 required，数据来源组仅能表达有依据的静态 options，字段属性组除适用 placeholder 外可携带该组件已登记创建键。受控 props 仍须在冻结候选、回答合并和最终编译时复验，不能设置动态数据源、11位/正则、禁用或未登记的字段属性。明确要求无法表达时必须 unsupported，不能通过更换类型或省略值降级。未明确的必填不自动设为 true，类型标签不能成为规则依据。
 
 分组回答后用中文列出全部待新增字段的名称、组件、已确认必填状态、占位提示及选项，并询问是否生成提案；提供“按以上内容生成提案”“返回修改”“换一组推荐”。题面不输出 client_ref/name/component_name 等内部键或字段数组，并说明提案仍需后续确认应用。重新生成在已冻结且已验证的候选池中换一组，保留确认值并提供保留当前值入口；候选不足不会凭空追加。回退恢复本轮回答前的字段值与确认状态；四次分组修改为上限，超限失败关闭。所有问题/选项均绑定确定性的草稿 ID 与递增版本；重入只重放原生澄清记录，不重跑模型，旧版本回答、缺题和宿主快照变化均拒绝。具体 IR、接入限制及示例见[动作规范](./specs/actions.md#字段槽位草稿)和[三端接入说明](../doc/ai-chat-property-edit-integration.md#22-字段级槽位引导agent-1217)。
 

@@ -280,7 +280,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
         allowed_capabilities=proposal_capabilities(host_context),
         forbidden_fields=[
             "id", "schema", "form_schema", "javascript", "eval", "sql",
-            "dom", "react_state", "local_storage", "primaryKey", "nextValueSeed",
+            "dom", "react_state", "local_storage", "nextValueSeed",
         ],
         compiler=compile_with_host_snapshot,
         output_type="json",
@@ -330,6 +330,8 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "例如生成禁用的姓名字段：姓名应使用 Input；如果禁用能力未声明，返回 unsupported，明确姓名可用 Input 但暂时还不支持禁用。本轮不交付忽略禁用要求的可执行提案；不能声称已完成或静默降级。",
             "form.field.define 保留基础槽位，并仅对33类（不含Input/Input.TextArea/NumberPicker/TimePicker）开放受控props；必须遵守本轮组件专属schema，不接受任意JSON。辅助组件和ProjectId不强造name/required/options。槽位与props不得重复声明同一语义；接口资料、公式、文件URL和节点及选项身份不可夹带。任何用户明确要求但此操作无法表达的属性都要说明暂不支持，不能省略后返回 ready。",
             "属性目录提供值类型、枚举、范围、默认值和操作；开启必填转换 boolean，数字 0 是合法值，文本默认值 1 保留字符串；选项必须保留真实业务 value，不猜序号。",
+            "已有 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti 的 options 使用 option-patches.v1 时，value 是非空补丁数组，每项必须从同一真实目标的最新 options/dataSource 读取 primaryKey，并只携带需改的 label/disabled/color。primaryKey 是已有选项引用，不是可生成或修改的身份；新增选项仍只允许 label/value，不携带 primaryKey。补丁不夹带业务 value、activeKey、dataSource、isColor、nextValueSeed 或关联配置；默认值使用真实业务 value（单选字符串、多选字符串数组），颜色开关用独立 enableColor，不能包装进选项补丁。所有属性始终绑定原快照中同一真实 node_id，不因修改标题重新定位；选项、默认值和颜色同批保留依赖，整批候选校验，不静默省略或补造值。",
+            "校验失败只依据 diagnostics 的具体原因说明，INVALID_VALUE 表示提交值不符合 schema，不能据此断言宿主快照缺失、目标不存在、节点无授权或服务端拒绝访问；未验证的信息说明尚不能确定，不要求用户先保存字段、迁移数据或更换目标来修复值结构错误。",
             "数字上下限优先使用宿主成组 numericRange，value={min:{value:数字,message:提示},max:{value:数字,message:提示}}，省略未指定边界；最多选择数用 selectionLimit 的 {count:整数,message:提示}。不能改成未声明的底层叶子。严格大于0不等于最小值0，宿主未声明严格比较规则时必须澄清或不支持。",
             "textLengthLimit 对应面板的显示计数器及输入长度上限，set value 为正整数，不是开关布尔值；仅要求开启时使用真实快照的已有有效阈值，无法确定则澄清，不能猜上限；关闭使用 clear，重置使用 reset，均不携带 value。原状态由编译器写入 action.preconditions.before，新值只在 payload，不输出 after。宿主 resolvedProperties 使用 stored、resolvedValue、source。",
             "大一点、加一个规则等存在多种解释时使用 proposal.needs_clarification；宿主未声明的宽度、规则、联动或撤销使用 unsupported，不生成 JS 字符串表达式。",

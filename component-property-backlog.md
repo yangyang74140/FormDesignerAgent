@@ -145,12 +145,12 @@
 | upload-property-path | 附件 `Upload` | 格式／大小／数量／显示设置／默认附件启停等 | 本地已完成、外部待接入；29条规则，不要求上传服务作为普通静态配置前提；显示设置和关闭默认附件清列表需原子handler | 接入真实目录／schema／专用handler和最终草稿应用；原始附件值与文件服务资料不开放；基础字段生成未登记 |
 | cascader-mobile-display | 级联选择 `CascaderSelect` | 隐藏 `multipleContentDisplay` | 本地知识已登记，PC Flow写入明确拒绝；移动Renderer消费space/wrap，当前Agent语义属性不支持mobile | 如需移动属性操作，先核验并扩展专用处理器与模式契约，不能仅补devices授权 |
 | upload-legacy-default | 附件 `Upload` | 历史 `defaultAttachment` 遮蔽启停 | 相关默认附件请求明确澄清；本地不擅自删除兼容键，非默认请求不受影响 | 宿主按明确迁移需求解决冲突，勿用关闭新开关宣称旧默认已停用 |
-| checkbox-property-path | 复选框 `CheckboxGroup` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30 全量核验后登记公共属性、排列方式、反选、选项／默认值及颜色规则；历史仅基础生成状态保留于本条 | 真实宿主增加组件属性目录、专用 handler、模型输入与确认卡／应用证据；不能用本地 fixture 代替接入 |
-| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 历史外部待接入缺口于2026-12-02本地补齐：指定宿主 Flow create 白名单及20条非暂缓 PC Flow 属性、颜色和静态父关系处理器；真实 context→Python→Store 验证，不代表部署 | 使用更新宿主携最新 context 重发；保留保存锁、身份保护、模式与暂缓项，不扩展七槽位；当前宿主类型检查／构建受既有聊天包 loading 子入口缺失阻断 |
-| choice-color-handler | 四种选项组件 | 选项内颜色／`enableColor` 与 `options.isColor` | 本地有专用原子模拟、默认、缺色澄清和保存锁；真实目录未有颜色开关处理器，仅下拉支持单项 color 补丁；历史数组迁移未开放 | 接入有界 schema 和成组处理器、原子清色／启色、确认卡及最终草稿复验；开启缺色不能伪造随机色 |
-| choice-shared-host | 四种选项组件 | 自定义标题、文字、只读显示、公共名称等 | 本地已复核；下拉真实目录未登记自定义标题／文字／只读显示；2026-12-02 Radio.Group 公共子集已本地接入，复选框整个属性目录仍未接入；确认卡使用真实目录，模型补名不等于展示同步 | 接入真实目录和处理器，名称逐项对齐面板，并验证消费端安装产物 |
-| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；本地有界关系处理与最终候选校验；2026-12-02 指定宿主 Radio.Group 已接入专用目录／handler，其他三组件仍缺；不作为接口暂缓 | 接入真实 schema／operations／处理器、父子选项引用与循环复验，原子清空关系；新增七槽位仍不表达 |
-| choice-option-patches | 四种选项组件 | `options` 文字、启停、颜色与默认项 | 本地已完成数组补丁与原快照形态保留；真实下拉目录可用 option-patches.v1/select-default.v1，单／复选框待接入；query/copy 等按真实 operations，不继承测试授权 | 后续扩展完整选项编辑前核验身份／引用；默认项与显式停用冲突整批拒绝；原始选项动作尚非等价安全路径 |
+| checkbox-property-path | 复选框 `CheckboxGroup` | 已有节点的语义属性配置 | 2026-11-30历史缺口已于2026-12-02批量接入补齐：真实目录21条非暂缓语义、49条实际存储操作验证通过，公共属性、排列、反选、选项／默认值、颜色及静态父关系均有处理器 | 每轮验证真实目录和节点授权；保存锁、身份、引用、接口暂缓及PC Flow保持，未代表部署 |
+| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 历史外部待接入缺口于2026-12-02本地补齐：指定宿主 Flow create 白名单及20条非暂缓 PC Flow 属性、颜色和静态父关系处理器；真实 context→Python→Store 验证，不代表部署 | 使用更新宿主携最新 context 重发；保留保存锁、身份保护、模式与暂缓项，新增按受控创建矩阵独立校验；当前宿主类型检查／构建受既有聊天包 loading 子入口缺失阻断 |
+| choice-color-handler | 四种选项组件 | 选项内颜色／`enableColor` 与 `options.isColor` | 2026-12-02已补齐四组件真实目录、有界schema及颜色处理器，set/reset实际存储已验证；历史缺处理器状态关闭，历史数组迁移仍未开放 | 开启缺色须澄清、不随机配色；保留保存锁和最终候选复验 |
+| choice-shared-host | 四种选项组件 | 自定义标题、文字、只读显示、公共名称等 | 2026-12-02四组件适用公共子集均已接入；自定义标题／文字／只读显示及名称按真实目录，实际存储证据已覆盖，不再是整个目录缺失 | 同批依赖、节点授权及消费端安装独立验证；模型补名本身不授予能力 |
+| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；2026-12-02四组件专用目录／handler与set/clear/reset存储验证已完成，不作为接口暂缓 | 保留父子身份、业务值、循环与候选复验；不能表达安全跨节点依赖的改绑先解除再建立，新增props不开放父关系 |
+| choice-option-patches | 四种选项组件 | `options` 文字、启停、颜色与默认项 | 2026-12-02四组件真实选项补丁、默认值与颜色路径均已接入，209条属性操作（47＋49＋54＋59）整体存储证据全部通过；query/copy未因此开放 | 不增删选项、不改身份或顺序；默认项与显式停用冲突整批拒绝；原始选项动作不是等价安全路径 |
 | button-property-host | 按钮 `CustomButton` | 字段标题、自定义标题、显示、按钮文字／类型／尺寸／状态／颜色与事件 | 本地11条语义已登记，静态HTTP(S)外链及四种打开方式、参数、尺寸、名称、启停、排序已完成有界规则；真实宿主整个组件目录未接入。显示以access.visible为权威，旧props.display遮蔽保留澄清 | 接真实目录及按钮事件递归有界schema／专用原子处理器、旧显示兼容来源和最终草稿复验；不扩新增范围，不把配置视作执行事件 |
 | helper-property-host | 文本CustomText／分割线Divider／描述文本CustomParagraph | 全部本地辅助规则、主题与兼容颜色、内容对齐 | 本地24条规则已登记；真实宿主缺目录，需按真实公共子集和专用原子副作用接入；不能把textAlign内容居中当成标题对齐 | 真实目录／schema／handlers及resolvedProperties来源、勾选依赖与候选状态完整复验；保留富文本受控范围 |
 | media-property-host | 图片上传ImageUpload／轮播图CustomSlider | 上传类型／数量／默认开关、图集、速度及效果 | 本地23／8条语义已登记；真实宿主整个目录未接入，图片选择来源与静态配置分开 | 真实有界目录／handler、图片身份及清理语义、最终草稿复验；不将静态规则作为上传或文件权限授权 |
