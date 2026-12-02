@@ -74,11 +74,15 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(q["options"][-1]["label"] == "自定义" for q in questions))
         self.assertTrue(all(set(o) == {"id", "label"} for q in questions for o in q["options"]))
 
-    async def test_custom_values_are_json_not_natural_language(self):
+    async def test_custom_values_use_business_answers(self):
         context = self.context()
         async def answer(**kw):
-            if kw["key"].endswith(":custom"):
-                return {"kind": "group", "answers": {q["id"]: {"kind": "text", "text": '{"label":"家属联系人"}'} for q in kw["questions"]}}
+            if ":custom:form:" in kw["key"]:
+                return {"kind": "group", "answers": {q["id"]: (
+                    {"kind": "text", "text": "家属联系人"} if q["id"].endswith(":title") else
+                    {"kind": "selected", "selected_option_id": next(
+                        o["id"] for o in q["options"] if o["label"] == "单行文本")})
+                    for q in kw["questions"]}}
             result = choose(kw["questions"])
             question = kw["questions"][0]
             result["answers"][question["id"]]["selected_option_id"] = question["id"] + ":custom"
@@ -100,7 +104,7 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["output"]["fieldSelection"]["version"], 3)
         self.assertEqual(result["output"]["fieldSelection"]["fields"][0]["label"], "紧急联系人")
-        self.assertIn("紧急联系人", snapshots[1][0]["question"])
+        self.assertLessEqual(len(snapshots[1][0]["question"]), 16)
         self.assertNotEqual(snapshots[0][0]["id"], snapshots[1][0]["id"])
         self.assertTrue(any(o["label"] == "保留当前值" for o in snapshots[2][0]["options"]))
 
@@ -183,7 +187,7 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
             questions = kw["questions"]
             self.assertEqual(len(questions[0]["options"]), 1)
             self.assertEqual(questions[0]["options"][0]["label"], "自定义")
-            return {"kind": "group", "answers": {questions[0]["id"]: {"kind": "text", "text": '{"placeholder":"请填写联系人"}'}}}
+            return {"kind": "group", "answers": {questions[0]["id"]: {"kind": "text", "text": "请填写联系人"}}}
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["output"]["fieldSelection"]["fields"][0]["placeholder"], "请填写联系人")

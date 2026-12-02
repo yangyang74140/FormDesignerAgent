@@ -292,6 +292,48 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["status"], "needs_clarification")
         self.assertIn("数量超过", proposal["question"])
 
+    def test_option_questions_use_business_descriptions_instead_of_json(self):
+        ir = fields_ir(options=[{"label": "男", "value": "male"}, {"label": "女", "value": "male"}])
+        result = compile_items(ir["plan_items"], SimpleNamespace(context=blank_context()))
+        question = result["question"]
+        self.assertIn("男（保存值：male）", question)
+        self.assertIn("女（保存值：male）", question)
+        self.assertIn("选项名称=实际保存的值", question)
+        for internal in ("JSON", "label/value", '"label"', '"value"', "option.value", "对象数组"):
+            self.assertNotIn(internal, question)
+
+    async def test_binary_gender_text_is_limited_to_new_single_choice_without_existing_values(self):
+        cases = (
+            ("SelectSingle", "性别", [], True),
+            ("SelectSingle", "称谓", [], False),
+            ("CheckboxGroup", "性别", [], False),
+            ("SelectSingle", "性别", [{"label": "男", "value": "male"}, {"label": "女", "value": "male"}], False),
+        )
+        for component, label, options, binary_allowed in cases:
+            with self.subTest(component=component, label=label, options=options):
+                ir = fields_ir(component, options)
+                ir["plan_items"][2]["slots"]["label"] = label
+                context = self.context(ir, {"kind": "text", "text": "男、女"},
+                                       {"kind": "text", "text": "男=male\n女=female"})
+                result = await self.finish(context)
+                self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
+                actual = result["output"]["form_proposal"]["actions"][1]["payload"]["props"]["options"]
+                expected = [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}] if binary_allowed else [
+                    {"label": "男", "value": "male"}, {"label": "女", "value": "female"}]
+                self.assertEqual(actual, expected)
+                self.assertEqual(context.clarification.request.await_count, 1 if binary_allowed else 2)
+
+        ir = {"plan_items": [
+            {"capability": "proposal.begin", "slots": {"summary": "修改选项", "mode": "append", "result_kind": "form_actions"}},
+            {"capability": "form.update_component", "slots": {"payload": {
+                "nodeId": "draft-choice", "changes": {"label": "性别", "options": []}}}},
+        ]}
+        context = self.context(ir, {"kind": "text", "text": "男、女"},
+                               {"kind": "text", "text": "男=male\n女=female"}, host=host_context().context)
+        result = await self.finish(context)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
+        self.assertEqual(context.clarification.request.await_count, 2)
+
     async def test_host_change_during_answer_cannot_deliver_a_confirmation(self):
         context = self.context(fields_ir())
         prepared = await self.agent.prepare_form_requirement(context)

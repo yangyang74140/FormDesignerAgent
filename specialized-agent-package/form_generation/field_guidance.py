@@ -4,6 +4,10 @@ from copy import deepcopy
 import hashlib
 import json
 
+from .completion import FormInformationRequired
+from .field_questions import (CLARIFICATION_ROUNDS, collect_custom_values, group_question,
+                              review_question)
+
 SLOT_KEYS = {
     "semantics": {"label", "name", "component_name", "required", "placeholder", "options"},
     "control": {"component_name"},
@@ -11,8 +15,6 @@ SLOT_KEYS = {
     "data_source": {"options"},
     "properties": {"placeholder"},
 }
-SLOT_LABELS = dict(zip(SLOT_KEYS, ("字段语义", "控件类型", "校验", "数据来源", "字段属性")))
-
 
 def _digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:24]
@@ -89,6 +91,10 @@ def compile_draft(draft, fields, host):
         *({"capability": "form.field.define", "slots": deepcopy(field)} for field in fields),
     ]}, host)
     proposal = result.get("output", {}).get("form_proposal", {})
+    if "formCompletion" in proposal:
+        completion = proposal["formCompletion"]
+        field_index = completion["path"][1] - 1
+        raise FormInformationRequired(fields[field_index], completion["slot"], proposal["summary"])
     if proposal.get("status") != "ready":
         raise ValueError(proposal.get("summary") or result.get("summary") or "字段组合不能编译")
     return proposal
@@ -124,9 +130,10 @@ def freeze_draft(value, host):
     draft = deepcopy(value)
     draft.update(hostFingerprint=_digest(normalized), version=1)
     draft["draftId"] = "field-" + _digest(draft)
-    compile_draft(draft, fields, host)
+    _validate_fields(fields)
     seen = set()
     claimed = {}
+    candidates = []
     for group in groups:
         if (not isinstance(group, dict) or set(group) != {"field", "slot", "reason", "options"}
                 or type(group["field"]) is not int or not 0 <= group["field"] < len(fields)
@@ -155,12 +162,21 @@ def freeze_draft(value, host):
                 raise ValueError("推荐值不得重复")
             labels.add(label)
             patches.add(fingerprint)
-            compile_draft(draft, _patch(fields, group, option["patch"]), host)
+            candidates.append((group, option, _patch(fields, group, option["patch"])))
             writes.update(set(option["patch"]) - {"unset"})
             writes.update(option["patch"].get("unset", []))
         if writes & claimed.get(group["field"], set()):
             raise ValueError("完整语义候选与属性分组不能同时修改同一槽位")
         claimed.setdefault(group["field"], set()).update(writes)
+    compile_draft(draft, fields, host)
+    for group, option, candidate in candidates:
+        try:
+            compile_draft(draft, candidate, host)
+        except FormInformationRequired as error:
+            if error.slot not in SLOT_KEYS[group["slot"]] or error.slot in option["patch"].get("unset", []):
+                raise ValueError("候选缺少必要配置，当前分组无法补齐，请重新生成完整字段候选") from error
+            raise FormInformationRequired(option["patch"], error.slot, str(error),
+                                          label=error.field.get("label")) from error
     return draft
 
 
@@ -183,13 +199,13 @@ def _questions(draft, fields, confirmed, version, offset):
             if group["slot"] == "semantics":
                 keys = {"label", "name"} | {k for option in candidates for k in option["patch"] if k != "unset"}
             mapping[option_id] = {k: v for k, v in fields[group["field"]].items() if k in keys}
+            missing = keys - fields[group["field"]].keys()
+            if missing:
+                mapping[option_id]["unset"] = sorted(missing)
         options.append({"id": f"{question_id}:custom", "label": "自定义"})
         mapping[f"{question_id}:custom"] = None
-        questions.append({"id": question_id, "question": (
-            f'{draft["prefill"]}\n可改点：{fields[group["field"]]["label"]} · {SLOT_LABELS[group["slot"]]}。'
-            f'{group["reason"]} 当前值：' + json.dumps(
-                {k: v for k, v in fields[group["field"]].items() if k in SLOT_KEYS[group["slot"]]}, ensure_ascii=False)
-            + "。自定义可直接填写此槽位 JSON 对象。"),
+        questions.append({"id": question_id, "question": group_question(
+            group, group["field"] + 1, len(fields) > 1),
             "options": options, "allow_free_text": True})
         mappings[question_id] = (index, group, mapping)
     return questions, mappings
@@ -207,37 +223,39 @@ async def collect_field_guidance(context, data):
         for version in range(1, 5):
             questions, mappings = _questions(draft, fields, confirmed, version, offset)
             prefix = f'{draft["draftId"]}:v{version}'
-            answer = await facade.request_group(key=prefix, questions=questions, max_rounds=16)
+            answer = await facade.request_group(key=prefix, questions=questions, max_rounds=CLARIFICATION_ROUNDS)
             if _value(answer, "kind") == "cancelled":
                 return _cancel(data)
             answers = _value(answer, "answers")
             if _value(answer, "kind") != "group" or not isinstance(answers, dict) or set(answers) != set(mappings):
                 raise ValueError("字段回答必须匹配冻结草稿身份、版本及完整分组")
-            pending, custom = {}, []
+            pending, custom = {}, {}
             for question_id, (index, group, mapping) in mappings.items():
                 item = answers[question_id]
                 kind = _value(item, "kind")
                 if kind == "text":
-                    pending[index] = json.loads(_value(item, "text"))
+                    text = _value(item, "text")
+                    if not isinstance(text, str):
+                        raise ValueError("请使用本题选项或填写具体内容。")
+                    custom[index] = text
                 elif kind == "selected" and _value(item, "selected_option_id") in mapping:
                     patch = mapping[_value(item, "selected_option_id")]
                     if patch is None:
-                        custom.append({"id": question_id, "question": f'{SLOT_LABELS[group["slot"]]}自定义 JSON，支持键：' + ", ".join(sorted(SLOT_KEYS[group["slot"]])), "allow_free_text": True})
+                        custom[index] = None
                     else:
                         pending[index] = patch
                 else:
                     raise ValueError("候选不属于当前草稿版本，或回答类型不合法")
             if custom:
-                custom_answer = await facade.request_group(key=prefix + ":custom", questions=custom, max_rounds=16)
-                if _value(custom_answer, "kind") == "cancelled":
+                from .proposal import normalize_host_context
+                current = deepcopy(fields)
+                for index, patch in pending.items():
+                    current = _patch(current, draft["groups"][index], patch)
+                patches = await collect_custom_values(facade, prefix + ":custom", draft["groups"], current,
+                                                     custom, normalize_host_context(context))
+                if patches is None:
                     return _cancel(data)
-                values = _value(custom_answer, "answers")
-                if _value(custom_answer, "kind") != "group" or not isinstance(values, dict) or set(values) != {q["id"] for q in custom}:
-                    raise ValueError("自定义回答必须包含全部待补充槽位")
-                for question_id, item in values.items():
-                    if _value(item, "kind") != "text":
-                        raise ValueError("自定义值必须为结构化 JSON 文本")
-                    pending[mappings[question_id][0]] = json.loads(_value(item, "text"))
+                pending.update(patches)
             candidate = deepcopy(fields)
             writes = {}
             for index, patch in pending.items():
@@ -251,11 +269,11 @@ async def collect_field_guidance(context, data):
             history.append((deepcopy(fields), set(confirmed)))
             fields, confirmed = candidate, confirmed | set(pending)
             control = await facade.request(
-                key=prefix + ":review", question="字段组合已整体复验，仅生成待确认提案。" + json.dumps(fields, ensure_ascii=False),
-                options=[{"id": prefix + ":confirm", "label": "生成提案"},
-                         {"id": prefix + ":back", "label": "回退上次修改"},
-                         {"id": prefix + ":regenerate", "label": "重新生成推荐"}],
-                allow_free_text=False, max_rounds=16,
+                key=prefix + ":review", question=review_question(fields),
+                options=[{"id": prefix + ":confirm", "label": "按以上内容生成提案"},
+                         {"id": prefix + ":back", "label": "返回修改"},
+                         {"id": prefix + ":regenerate", "label": "换一组推荐"}],
+                allow_free_text=False, max_rounds=CLARIFICATION_ROUNDS,
             )
             if _value(control, "kind") == "cancelled":
                 return _cancel(data)

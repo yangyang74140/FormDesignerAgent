@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 
-from .components import FLOW_COMPONENTS, OPTION_COMPONENTS
+from .components import COMPONENT_LABELS as STANDARD_COMPONENT_LABELS, FLOW_COMPONENTS, OPTION_COMPONENTS
 from .host import CapabilityUnavailable, component_names, writable_props
 
 MAX_ROUNDS = 128
@@ -16,7 +16,8 @@ COMPONENT_LABELS = {
     "TimePicker": "时间", "NumberPicker": "数字", "Radio.Group": "单选框", "SelectSingle": "下拉单选",
     "SelectMulti": "下拉复选", "CheckboxGroup": "复选框", "Switch": "开关",
 }
-ALIASES = {**{v: k for k, v in COMPONENT_LABELS.items()}, **{k: k for k in FLOW_COMPONENTS},
+ALIASES = {**{v: k for k, v in STANDARD_COMPONENT_LABELS.items() if k in FLOW_COMPONENTS},
+           **{v: k for k, v in COMPONENT_LABELS.items()}, **{k: k for k in FLOW_COMPONENTS},
            "输入框": "Input", "文本框": "Input",
            "下拉多选": "SelectMulti", "复选框组": "CheckboxGroup"}
 VAGUE = {"随便", "随便一个框", "普通的", "就普通的", "都行", "不知道", "字段", "一个字段", "生成一个字段", "新增一个字段"}
@@ -73,12 +74,15 @@ def freeze_requirements(value, proposal_id, fingerprint):
 
 
 def available_components(host):
+    from .model_context import model_host_context
+
+    host = model_host_context(host)
     result = []
     for component in FLOW_COMPONENTS:
         if component not in component_names(host.get("capabilities")):
             continue
         try:
-            writable = writable_props(component, host.get("capabilities"), creation=True)
+            writable = writable_props(component, host.get("capabilities"), creation=True, context=host)
         except CapabilityUnavailable:
             continue
         minimum = {"name", "label"} | ({"options"} if component in OPTION_COMPONENTS else set())
@@ -102,21 +106,28 @@ def _slot(field, deferred, host):
     return None
 
 
+def _binary_gender(field):
+    return (field is not None and field.get("label") == "性别"
+            and field.get("component_name") in {"SelectSingle", "Radio.Group"} and not field.get("options"))
+
+
 def _question(field, slot, components):
     label = field.get("label", "待新增字段")
     if slot == "label":
         return "这个字段的展示名称是什么？请只填写名称，例如“姓名”。", []
     if slot == "component_name":
-        return f'“{label}”使用哪种组件类型？请选择具体类型，“普通的”不会被默认为输入框。', [
+        return f'“{label}”使用哪种组件类型？请选择具体类型。', [
             {"id": "component:" + c, "label": COMPONENT_LABELS[c]} for c in components]
     if slot == "options":
-        return f'“{label}”有哪些选项？请填写显示名=业务值，每行一项；也可提交 label/value 对象数组。业务值不能猜测。', []
+        if _binary_gender(field):
+            return '“性别”有哪些选项？只有男、女时可直接填写“男、女”，按同名文字保存。如需其他选项或指定保存值，请每行填写“选项名称=实际保存的值”。', []
+        return f'“{label}”有哪些选项？请每行填写“选项名称=实际保存的值”，例如“在职=employee”。请使用业务中真实约定的保存值。', []
     if slot == "required":
         return f'“{label}”是否必填？', [{"id": "required:yes", "label": "必填"}, {"id": "required:no", "label": "非必填"}]
-    return f'“{label}”的占位提示文字是什么？可以选择稍后编辑。', []
+    return f'“{label}”的占位提示文字是什么？请直接填写，例如“请输入联系人姓名”。', []
 
 
-def _parse(slot, text, components):
+def _parse(slot, text, components, *, field=None):
     if text in VAGUE or not text:
         raise ValueError("还不能确定具体值，请填写明确内容或选择候选。")
     if slot == "component_name":
@@ -137,6 +148,9 @@ def _parse(slot, text, components):
             return False
         raise ValueError("请明确选择必填或非必填，也可以稍后编辑。")
     if slot == "options":
+        labels = [part.strip() for part in re.split(r"[、,，\n;；]|和|与", text) if part.strip()]
+        if _binary_gender(field) and len(labels) == 2 and set(labels) == {"男", "女"}:
+            return [{"label": label, "value": label} for label in labels]
         if text.startswith("["):
             options = json.loads(text)
         else:
@@ -336,7 +350,7 @@ async def collect_field_metadata(context, data):
             elif kind != "text":
                 raise ValueError("字段回答类型不合法")
             try:
-                value = _parse(slot, text, components)
+                value = _parse(slot, text, components, field=field)
                 candidate = deepcopy(field)
                 candidate[slot] = value
                 validate_fields([candidate])

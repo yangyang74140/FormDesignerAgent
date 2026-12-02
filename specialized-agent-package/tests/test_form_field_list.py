@@ -222,8 +222,8 @@ class FormFieldListTests(unittest.TestCase):
 
     def test_missing_and_invalid_options_require_clarification_without_actions(self):
         base = {"client_ref": "choice", "component_name": "SelectSingle", "label": "类型", "name": "type"}
-        for options, message in (([], "至少一个 option"),
-                                 ([{"label": "A", "value": "a"}, {"label": "B", "value": "a"}], "value 重复")):
+        for options, message in (([], "至少提供一个选项"),
+                                 ([{"label": "A", "value": "a"}, {"label": "B", "value": "a"}], "保存值重复")):
             with self.subTest(options=options):
                 result = compile_fields([{**base, "options": options}])
                 self.assertEqual(result["status"], "needs_clarification")

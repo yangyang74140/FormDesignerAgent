@@ -380,7 +380,10 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
 
             if "scenario_options" in slots or "choices" in slots:
                 raise ValueError("字段槽位引导不能混入场景菜单或普通 choices")
-            base["fieldGuidance"] = freeze_draft(slots["field_draft"], context)
+            draft = freeze_draft(slots["field_draft"], context)
+            base["fieldGuidance"] = draft
+            base["summary"] = "选择新增字段。"
+            base["question"] = "选择字段"
         if "scenario_options" in slots:
             from .guidance import scenario_options
 

@@ -27,6 +27,18 @@ def complete_candidate():
     return item
 
 
+def gender_draft():
+    item = field_ir()
+    draft = item["slots"]["field_draft"]
+    draft["fields"] = [
+        {"client_ref": "person-name", "name": "person_name", "label": "姓名", "component_name": "Input"},
+        {"client_ref": "person-gender", "name": "person_gender", "label": "性别",
+         "component_name": "SelectSingle", "options": []},
+    ]
+    draft["groups"] = [{"field": 1, "slot": "data_source", "reason": "性别选项需要确认", "options": []}]
+    return item
+
+
 class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
@@ -41,6 +53,170 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
         context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
         context.event_publisher = AsyncMock()
         return context
+
+    async def finish(self, context):
+        prepared = await self.agent.prepare_form_requirement(context)
+        self.assertEqual(prepared["status"], "completed", prepared)
+        context.inputs = prepared["output"]
+        collected = await self.agent.collect_guidance(context)
+        self.assertEqual(collected["status"], "completed", collected)
+        context.inputs = collected["output"]
+        validated = await self.agent.prepare_confirmed_requirement(context)
+        self.assertEqual(validated["status"], "completed", validated)
+        context.inputs = validated["output"]
+        return await self.agent.generate_confirmed_proposal(context)
+
+    async def test_missing_gender_options_ask_once_and_preserve_both_new_fields(self):
+        from test_form_field_list import apply_field_actions, assert_non_executable
+
+        item = gender_draft()
+        original_ir = deepcopy(item)
+        context = self.context([item])
+        original_host = deepcopy(context.context)
+        context.inputs = "添加两个姓名和性别字段"
+        context.clarification.request.side_effect = lambda **kw: {"kind": "text", "text": "男、女"}
+        prepared = await self.agent.prepare_form_requirement(context)
+        self.assertEqual(prepared["status"], "completed", prepared)
+        pending = prepared["output"]["proposal"]
+        self.assertEqual(pending["clarificationKind"], "form_completion")
+        self.assertIn("性别", pending["question"])
+        self.assertEqual(pending["formCompletion"]["path"][-2:], ["fields", 1])
+        assert_non_executable(self, pending)
+        context.event_publisher.assert_not_awaited()
+        context.inputs = prepared["output"]
+        collected = await self.agent.collect_guidance(context)
+        self.assertEqual(collected["status"], "completed", collected)
+        context.inputs = collected["output"]
+        result = await self.agent.generate_confirmed_proposal(context)
+        final = result["output"]["form_proposal"]
+        self.assertEqual(final["status"], "ready")
+        self.assertEqual([a["payload"]["props"]["label"] for a in final["actions"]], ["姓名", "性别"])
+        self.assertEqual(final["actions"][1]["payload"]["props"]["options"],
+                         [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}])
+        self.assertEqual([a["payload"]["target"]["index"] for a in final["actions"]], [1, 2])
+        existing = original_host["currentSchema"]["fields"]
+        candidate = apply_field_actions(existing, final["actions"])
+        self.assertEqual(candidate[:1] + candidate[3:], existing)
+        self.assertEqual(context.context, original_host)
+        self.assertEqual(item, original_ir)
+        context.clarification.request.assert_awaited_once()
+        context.clarification.request_group.assert_not_awaited()
+        context.native_capability.generate.assert_awaited_once()
+        context.event_publisher.assert_awaited_once()
+
+    async def test_completion_retains_other_groups_and_replays_without_model_calls(self):
+        item = gender_draft()
+        item["slots"]["field_draft"]["groups"].append({
+            "field": 1, "slot": "validation", "reason": "是否必填待确认",
+            "options": [{"label": "非必填", "patch": {"required": False}}],
+        })
+        context = self.context([item])
+        context.clarification.request.side_effect = lambda **kw: (
+            {"kind": "selected", "selected_option_id": kw["options"][0]["id"]}
+            if kw["key"].endswith(":review") else {"kind": "text", "text": "男=male\n女=female"})
+        prepared = await self.agent.prepare_form_requirement(context)
+        context.inputs = prepared["output"]
+        checkpoint = deepcopy(context.inputs)
+        first = await self.agent.collect_guidance(context)
+        replay = await self.agent.collect_guidance(context)
+        self.assertEqual(first, replay)
+        self.assertEqual(context.inputs, checkpoint)
+        self.assertEqual(first["output"]["proposal"]["fieldGuidance"]["groups"][0]["slot"], "validation")
+        self.assertEqual(len(first["output"]["proposal"]["fieldGuidance"]["groups"]), 1)
+        calls = context.clarification.request.await_args_list
+        self.assertEqual(calls[:2], calls[2:])
+        self.assertEqual(*context.clarification.request_group.await_args_list)
+        context.inputs = first["output"]
+        result = await self.agent.generate_confirmed_proposal(context)
+        props = result["output"]["form_proposal"]["actions"][1]["payload"]["props"]
+        self.assertEqual(props["options"], [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}])
+        self.assertFalse(props["required"])
+        context.native_capability.generate.assert_awaited_once()
+
+    async def test_identical_incomplete_candidate_patches_have_distinct_completion_paths(self):
+        item = gender_draft()
+        draft = item["slots"]["field_draft"]
+        for field in draft["fields"]:
+            field.update(component_name="SelectSingle", options=[{"label": "原值", "value": "original"}])
+        draft["groups"] = [{"field": index, "slot": "data_source", "reason": "选项待确认",
+                            "options": [{"label": "业务选项", "patch": {"options": []}}]} for index in range(2)]
+        context = self.context([item])
+        async def answer(**kwargs):
+            if kwargs["key"].endswith(":review"):
+                return {"kind": "selected", "selected_option_id": kwargs["options"][0]["id"]}
+            return {"kind": "text", "text": "新值=explicit"}
+        context.clarification.request.side_effect = answer
+        result = await self.finish(context)
+        final = result["output"]["form_proposal"]
+        self.assertEqual(final["status"], "ready")
+        self.assertTrue(all(a["payload"]["props"]["options"] == [{"label": "新值", "value": "explicit"}]
+                            for a in final["actions"]))
+        calls = context.clarification.request.await_args_list
+        self.assertEqual(len(calls), 3)
+        self.assertIn("姓名", calls[0].kwargs["question"])
+        self.assertIn("性别", calls[1].kwargs["question"])
+        self.assertNotEqual(calls[0].kwargs["key"], calls[1].kwargs["key"])
+        context.clarification.request_group.assert_awaited_once()
+        context.native_capability.generate.assert_awaited_once()
+
+    async def test_missing_draft_options_preserve_pause_cancel_and_snapshot_checks(self):
+        from test_form_field_list import assert_non_executable
+
+        for choice in ("pause", "cancel", "stale"):
+            with self.subTest(choice=choice):
+                context = self.context([gender_draft()])
+                prepared = await self.agent.prepare_form_requirement(context)
+                self.assertEqual(prepared["status"], "completed", prepared)
+                context.inputs = prepared["output"]
+                context.clarification.request.side_effect = None
+                context.clarification.request.return_value = {"kind": "selected", "selected_option_id": choice}
+                if choice == "stale":
+                    context.context["target"]["revision"] = "changed"
+                result = await self.agent.collect_guidance(context)
+                if choice == "stale":
+                    self.assertEqual(result["status"], "failed")
+                    context.clarification.request.assert_not_awaited()
+                else:
+                    proposal = result["output"]["proposal"]
+                    self.assertEqual(proposal["status"], "no_change" if choice == "cancel" else "needs_clarification")
+                    assert_non_executable(self, proposal)
+                context.clarification.request_group.assert_not_awaited()
+                context.event_publisher.assert_not_awaited()
+
+    async def test_structural_completion_after_normal_answer_still_collects_field_selection(self):
+        item = gender_draft()
+        item["slots"]["field_draft"]["groups"] = [{
+            "field": 1, "slot": "validation", "reason": "是否必填待确认",
+            "options": [{"label": "非必填", "patch": {"required": False}}],
+        }]
+        context = self.context([plain("target"), item])
+        context.clarification.request.side_effect = lambda **kw: (
+            {"kind": "selected", "selected_option_id": kw["options"][0]["id"]}
+            if kw["key"].endswith(":review") else {"kind": "text", "text": "男=男\n女=女"})
+        result = await self.finish(context)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
+        self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 2)
+        self.assertEqual(context.native_capability.generate.await_count, 2)
+        context.clarification.request_group.assert_awaited_once()
+        context.event_publisher.assert_awaited_once()
+
+    async def test_binary_gender_generation_example_goes_directly_to_confirmation(self):
+        context = self.context([])
+        context.inputs = "添加两个姓名和性别字段"
+        async def generate(**kwargs):
+            example = next(item for item in kwargs["examples"] if "添加两个姓名和性别字段" in item["input"])
+            return kwargs["compiler"](example["output"], None)
+        context.native_capability.generate.side_effect = generate
+        result = await self.finish(context)
+        final = result["output"]["form_proposal"]
+        self.assertEqual(final["status"], "ready")
+        self.assertEqual(final["presentation"]["kind"], "shared.form-change-confirm")
+        self.assertEqual([a["payload"]["props"]["label"] for a in final["actions"]], ["姓名", "性别"])
+        self.assertEqual(final["actions"][1]["payload"]["props"]["options"],
+                         [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}])
+        context.clarification.request.assert_not_awaited()
+        context.clarification.request_group.assert_not_awaited()
+        context.native_capability.generate.assert_awaited_once()
 
     async def test_empty_clarification_repaired_before_wait_and_direct_compilation(self):
         context = self.context([plain(), complete_candidate()])

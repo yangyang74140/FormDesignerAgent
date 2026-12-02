@@ -208,8 +208,9 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
         collected = await collect_completion(step_context, data)
         if not _completed(collected):
             return collected
-        output = collected["output"]
-        return await _deliver_proposal(step_context, output["proposal"], output.get("diagnostics", []))
+        data = collected["output"]
+        if "fieldSelection" not in data:
+            return await _deliver_proposal(step_context, data["proposal"], data.get("diagnostics", []))
     if "formCreationConfirmation" in data:
         confirmation, proposal = data["formCreationConfirmation"], data["proposal"]
         host = normalize_host_context(step_context)
@@ -287,7 +288,9 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
         prompt_rules=[
             FORM_DOMAIN_RULE,
             "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。生成前检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；选项组件必须有非空、唯一真实业务值的 label/value 选项。缺少名称、类型或真实选项时进入表单业务澄清，不生成空 options，不猜业务值或把选项组件换成文本框。编译器会冻结待补齐 IR，通过原生问题收集后整批复验；不能忽略其他字段、属性、位置、依赖或原始要求。缺少能力、非法身份或引用不是业务缺口，继续按既有规则拒绝。",
+            "新增性别字段允许采用已确认的男、女两项，未指定业务编码时 label/value 分别均为男、女，不编造0/1或male/female。没有其他歧义且宿主授权具体单选组件时直接用 proposal.begin + form.field.define 生成完整提案，不为这两项强制制造 field_draft。用户或宿主已有真实选项、指定编码、其他范围或明确表示待确认时保留约束，不自动套用男女；信息确实不足时走原生业务澄清，不能报缺选项后终止，也不能改写已有性别字段。",
             "只输出严格 JSON，不要输出 Markdown、代码围栏、解释文字或最终 form_proposal。",
+            "JSON 仅用于内部受控数据。面向用户的 summary、question、prefill、reason 和确认说明只讲业务；外层流程大标题保留问题澄清，内容区题组说明和小题标题简短，例如选择字段、第1个字段选什么，不替换流程标题。不要展示 JSON、槽位键、client_ref、component_name、name、patch 或填写代码的要求。选择字段自定义时由 Python 同组收集字段标题和字段类型，其他配置按需询问，用户只需选择或填写普通文字，不猜默认组件；确认生成提案时用字段名称、组件中文名和已确认配置概述，不展示内部字段数组。不能把多个配置要求当作字段名称，也不能把自然语言转成未授权规则。",
             "当前模式只读取 canvas.deviceMode(pc/mobile)、canvas.layoutMode(flow/grid)，空值或未提供默认 pc/flow；非法值或布局冲突必须 unsupported。不得从 schema.grid 推断布局。组件、create 与属性的 devices/layouts 都要满足，create.writableProps 独立授权；Grid 画布操作不支持，语义属性修改、当前值查询、复制及撤销仅支持 PC Flow。component_description 只解释已登记规则，可在 mobile/Grid 下使用，不授权画布操作。任何操作要求被范围限制时整批拒绝，不得省略后 ready。",
             "根对象必须且只能是 {plan_items:[{capability, slots}, ...]}，即使只有一个项目也必须放进 plan_items 数组。",
             "根对象除 plan_items 外不得包含其他字段；不要把 capability、slots、summary、status、fields、actions、presentation、result 或 form_proposal 直接放在根对象。",
@@ -304,8 +307,8 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "用户已经说明请假、采购等用途，或给出明确字段清单时直接生成，不重复询问场景；任务是修改属性、移动或删除时不询问表单用途。已有明确要求但能力不足时返回 unsupported，不通过追问或推荐静默省略要求。",
             "收到 original_request 和 clarification_answer 时合并原始需求与当前回答，回答仅补齐或明确纠正对应需求，保留原始约束；不要重复询问已经回答的槽位。回答仍不足或相互冲突时返回 needs_clarification，不猜测剩余关键信息。",
             "已有表单插入字段组合，仅字段槽位有歧义时用 proposal.needs_clarification.slots.field_draft；明确字段要求仍直通，不强制问答。field_draft={prefill:一句话预填,begin:受限proposal.begin槽位,fields:完整form.field.define槽位数组,groups:歧义槽位数组}。begin.result_kind 使用 form_fields 或 form_changes，mode 必须 append；只允许 summary/title/result_kind/mode/target 及可选 request_intent=field_change，不能放 field_requirements、actions 或属性修改。保留真实插入位置，未指定位置省略 target；其余已明确要求全部保留。即使画布已添加字段，新增一个字段仍需先确认字段语义，不能直接交付 ready。",
-            "每个歧义组={field:字段0起始下标,slot:类别,reason:真实歧义原因,options:[{label:最终结果短标签,patch:结构化槽位补丁}]}。类别独立：semantics 在语义未定时给出完整 label/name/component_name 以及有依据的 required/placeholder/options；仅称谓歧义可只改 label/name。control 只改 component_name；validation 只改 required；data_source 只改静态 options；properties 只改 placeholder。完整语义候选不能与同字段其他组重复写属性。跨控件残余属性必须通过 patch.unset 显式列出 required/placeholder/options，不能静默清除用户约束；没有用户依据不得清除。不得修改client_ref或增加未知键。基线fields必须可编译，候选只是待确认预填，不表示已接受。",
-            "推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。label不以选择/设置/配置开头，尽量12至16字且可更短。自定义、保留当前值、重新生成和回退由Agent处理，不生成这些推荐。不根据手机号等名称猜必填、11位、正则或数据源；明确要求不能由这七个字段槽位表达时返回unsupported，不通过引导静默省略。静态options只使用用户或真实宿主提供的label/value；不把动态数据源伪装为静态选项。",
+            "每个歧义组={field:字段0起始下标,slot:类别,reason:真实歧义原因,options:[{label:最终结果短标签,patch:结构化槽位补丁}]}。类别独立：semantics 在语义未定时给出完整 label/name/component_name 以及有依据的 required/placeholder/options；仅称谓歧义可只改 label/name。control 只改 component_name；validation 只改 required；data_source 只改静态 options；properties 只改 placeholder。完整语义候选不能与同字段其他组重复写属性。跨控件残余属性必须通过 patch.unset 显式列出 required/placeholder/options，不能静默清除用户约束；没有用户依据不得清除。不得修改client_ref或增加未知键。基线fields与候选整批校验；缺选项等可补齐信息先冻结原IR进入业务澄清，补齐后才展示可编译候选。候选只是待确认预填，不表示已接受。",
+            "推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。label不以选择/设置/配置开头，尽量12至16字且可更短。自定义、保留当前值、重新生成和回退由Agent处理，不生成这些推荐。不根据手机号等名称猜必填、11位、正则或数据源；明确要求不能由这七个字段槽位表达时返回unsupported，不通过引导静默省略。静态options使用用户或真实宿主提供的label/value，新增性别可用前述男女同名值约定；不把该特例推广到其他字段，不把动态数据源伪装为静态选项。",
             "目标或属性歧义继续使用 question 和可选 choices；候选只引用真实快照与已支持语义，不为了凑四项虚构目标或能力。宿主上下文缺失不是业务场景缺失，不向用户询问 revision、节点 ID 或能力目录。",
             "宿主 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、supportedPresentationKinds 包含 shared.form-change-confirm 且 capabilities.supportedActionVersions（缺省时读取 context 顶层同名声明）包含 form_change_actions.v1 时，已有表单的混合修改使用 result_kind=form_changes、mode=append；按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。已有表单的纯字段或纯属性修改也编译为统一变更契约；空白新建使用独立的新建契约。",
             "未协商必需的新能力时所有可写路径必须明确 unsupported，不能回退旧卡片或版本、拆批或忽略部分需求。统一变更仅对既有节点使用属性动作；新字段属性只放在已授权的新增 props 中，字段 IR 仍仅支持已声明槽位。查询和撤销维持独立专用路径；属性 rule/linkage 暂无新协议，必须明确 unsupported。",
@@ -391,6 +394,23 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
                         },
                     ]
                 },
+            },
+            {
+                "input": "当前画布已有字段，添加两个姓名和性别字段（宿主授权 Input 和 SelectSingle；无其他选项或业务编码要求）",
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {
+                        "request_intent": "field_change", "summary": "新增姓名和性别，性别选项为男、女。",
+                        "result_kind": "form_fields", "mode": "append",
+                    }},
+                    {"capability": "form.field.define", "slots": {
+                        "client_ref": "person-name", "name": "person_name", "label": "姓名", "component_name": "Input",
+                    }},
+                    {"capability": "form.field.define", "slots": {
+                        "client_ref": "person-gender", "name": "person_gender", "label": "性别",
+                        "component_name": "SelectSingle",
+                        "options": [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}],
+                    }},
+                ]},
             },
             {
                 "input": "新增一个姓名字段（currentSchema.fields=[] 且 canvas.isBlank=true，尚未确认生成表单）",
