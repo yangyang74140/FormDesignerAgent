@@ -1,5 +1,7 @@
 # 图片上传 `ImageUpload` 与轮播图 `CustomSlider`
 
+2026-12-02 更新：两类已纳入受控创建，轮播按辅助类别不要求数据库name；静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)，本轮验证见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文新增／目录缺失为此前时点；新文件来源仍暂缓，已有图集删除／排序等静态编辑与上传分开授权。
+
 2026-11-30 按指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前磁盘源码转换。HEAD `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，仅 `packages/form-designer/package.json` 有既有改动；外部项目只读。本组只登记属性与知识，不扩展基础字段生成、选项目录、七槽位、动作协议或 PC Flow 属性范围。
 
 “图片”在该项目唯一对应 `ImageUpload`，真实面板名“图片上传”，类别 field；`CustomSlider` 为辅助组件 helper，真实面板名“轮播图”。它不是附件 Upload、PowerPoint 或可上传字段。来源为 `configs/component-metas/basic/image-upload.meta.ts`、`helpers/custom-slider.meta.ts`，展开 `sharedProperties.ts`、setter、PC 编辑／查看、移动公共入口及独立 Grid、共享 runtime／保存和 AI 目录。不能把已登记规则表当作来源全集。

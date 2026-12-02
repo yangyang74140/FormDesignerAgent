@@ -82,7 +82,11 @@ def writable_props(component: str, capabilities: Any, *, creation: bool = False,
             "MISSING_WRITABLE_PROPS",
             f"{component} 缺少有效的宿主可写属性目录，暂时无法生成属性配置。",
         )
-    local = get_component_rules(component).raw_property_names(creation=creation) if component in PROPERTY_COMPONENTS else None
+    if creation:
+        from .creation import creation_schemas
+        local = set(creation_schemas(component))
+    else:
+        local = get_component_rules(component).raw_property_names() if component in PROPERTY_COMPONENTS else None
     return set(raw) if local is None else set(raw) & local
 
 

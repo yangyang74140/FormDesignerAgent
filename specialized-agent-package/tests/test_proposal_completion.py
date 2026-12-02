@@ -129,6 +129,67 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("名称", calls[1].kwargs["question"])
         self.assertIn("选项", calls[2].kwargs["question"])
 
+    async def test_static_props_options_are_completed_without_exposing_internal_data(self):
+        from test_component_creation import context_for
+
+        ir = fields_ir()
+        field = ir["plan_items"][2]["slots"]
+        field["label"] = "任职状态"
+        field["props"] = {"options": [], "placeholder": "请选择任职状态"}
+        original = deepcopy(ir)
+        context = self.context(ir, {"kind": "text", "text": "在职=employee\n离职=former"},
+                               host=context_for("SelectSingle"))
+        result = await self.finish(context)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready")
+        props = proposal["actions"][1]["payload"]["props"]
+        self.assertEqual(props["options"], [{"label": "在职", "value": "employee"},
+                                           {"label": "离职", "value": "former"}])
+        self.assertEqual(props["placeholder"], "请选择任职状态")
+        question = context.clarification.request.await_args.kwargs["question"]
+        self.assertIn("任职状态", question)
+        for internal in ("JSON", "label/value", "对象数组"):
+            self.assertNotIn(internal, question)
+        self.assertEqual(ir, original)
+        context.clarification.request.assert_awaited_once()
+        context.native_capability.generate.assert_awaited_once()
+
+    async def test_static_props_gender_completion_keeps_same_text_and_existing_code_rules(self):
+        from test_component_creation import context_for
+
+        for options in ([], [{"label": "男", "value": "male"}, {"label": "女", "value": "male"}]):
+            with self.subTest(options=options):
+                ir = fields_ir()
+                ir["plan_items"][2]["slots"]["props"] = {"options": options}
+                context = self.context(ir, {"kind": "text", "text": "男、女"},
+                                       {"kind": "text", "text": "男=male\n女=female"},
+                                       host=context_for("SelectSingle"))
+                result = await self.finish(context)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready")
+                expected = [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}] if options else [
+                    {"label": "男", "value": "男"}, {"label": "女", "value": "女"}]
+                self.assertEqual(proposal["actions"][1]["payload"]["props"]["options"], expected)
+                self.assertEqual(context.clarification.request.await_count, 2 if options else 1)
+
+    async def test_component_completion_keeps_extended_candidates_and_standard_aliases(self):
+        from test_component_creation import context_for
+
+        for label, component in (("评分", "Rating"), ("单行文本", "Input"), ("多行文本", "Input.TextArea")):
+            with self.subTest(label=label):
+                ir = fields_ir()
+                field = ir["plan_items"][2]["slots"]
+                field.pop("component_name")
+                field["label"] = "补充信息"
+                context = self.context(ir, {"kind": "text", "text": label}, host=context_for("Rating"))
+                result = await self.finish(context)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready")
+                self.assertEqual(proposal["actions"][1]["payload"]["componentName"], component)
+                options = context.clarification.request.await_args.kwargs["options"]
+                self.assertIn({"id": "component:Rating", "label": "评分"}, options)
+                context.clarification.request.assert_awaited_once()
+
     async def test_no_fields_asks_name_then_type_without_defaulting_to_input(self):
         ir = fields_ir()
         ir["plan_items"] = ir["plan_items"][:1]
@@ -258,7 +319,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
     async def test_raw_option_completion_and_mixed_removal_preserve_original_order(self):
         for action in ("form.add_component", "form.update_component_options", "form.update_component"):
             with self.subTest(action=action):
-                payload = ({"clientRef": "new_choice", "componentName": "SelectSingle", "props": {"label": "分类", "options": []}, "target": {"kind": "root", "index": 1}}
+                payload = ({"clientRef": "new_choice", "componentName": "SelectSingle", "props": {"label": "分类", "name": "new_choice", "options": []}, "target": {"kind": "root", "index": 1}}
                     if action == "form.add_component" else {"nodeId": "draft-choice", **({"options": []} if action == "form.update_component_options" else {"changes": {"options": []}})})
                 ir = {"plan_items": [
                     {"capability": "proposal.begin", "slots": {"summary": "调整选项", "result_kind": "form_actions", "mode": "append"}},

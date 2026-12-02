@@ -6,6 +6,8 @@
 
 这里的“转换”是提取业务语义和实现约束，不是复制 React 控件、DOM、CSS 或整份 Schema，也不是把宿主全部 props 自动开放为可写属性。本文不是运行时能力注册表；写入 Markdown 不会使线上 Agent 自动读取规则或获得能力。
 
+2026-12-02 用户明确授权批量扩展33类组件的新增与已有属性配置；旧“十种基础字段／七槽位”是历史基线，不再作为永久创建白名单。当前创建键、组件类别及限制以包内[动作规范](./specialized-agent-package/specs/actions.md)和[组件目录](./specialized-agent-package/specs/components/README.md)为准。该授权不解除第6.6节接口配置暂缓，不扩大原始修改／转换或端与布局范围；本地静态创建规则、真实宿主 create 目录与已有属性 properties 仍独立验收。
+
 用户提供以下信息即可开始：
 
 1. 真实设计器项目的绝对路径。

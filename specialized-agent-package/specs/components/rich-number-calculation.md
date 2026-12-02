@@ -1,5 +1,7 @@
 # 富文本、编号与运算组件
 
+2026-12-02 更新：三类已纳入受控创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)，Calculate不开放required。下文十种／七槽位／未接入为此前转换时点，最新接入与验证见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。本地编号来源／日期／前后缀不属接口暂缓；安全静态HTML用户决定见本页RichText章节，函数公式及监控暂缓独立保持。
+
 核验日期：2026-12-01。只读设计器为 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，HEAD `10a34790c2ea09e7b54e8f7eb1f82280b20c1a6b`，核验时工作区无改动。Schema 身份分别为 `RichText`（富文本）、`SerialNo`（编号）、`Calculate`（PC 面板“运算组件”，移动 meta“运算”）；历史 `CustomCalculate` 仅是外部兼容渲染身份，本次不另注册。
 
 来源入口：`packages/form-designer/src/configs/component-metas/basic/rich-text.meta.ts`、`advanced/serial-no.meta.ts`、`advanced/calculate.meta.ts`；公共组合来自 `modules/property-panel/sharedProperties.ts`，Grid 过滤来自 `gridLayoutPropertyRules.ts`。不复制 Renderer、DOM 或源实现。
@@ -28,7 +30,13 @@
 | pasteConfig | 粘贴设置 | original保留源格式／clean不保留格式／text只粘贴文本；默认original，不改已存正文 |
 | enableLinkParser | 识别链接 | 布尔默认true；“解析超链接”为识别别名，纯文本只读展示识别http/https，不修改存储 |
 
-HTML 为真实 setter 的配置值，不执行公式、不从字符串推测节点 ID，不请求远程上传。代码不声称 HTML 安全审核或服务端约束已经执行。Renderer 的图片上传需要文件接口与 formId，这是上传阶段依赖，不作为普通静态内容和展示配置前提。默认值 setter 本身只有静态编辑器，没有上传图片菜单；图片来源扩展需真实选择/上传上下文，不能伪造文件凭据。
+HTML 为真实setter配置值，不执行公式、不从字符串推测节点ID，不请求远程上传。2026-12-02 用户明确选择“安全静态HTML”：默认值现经 `_shared/safe_html.py` 拒绝式校验，危险或不支持内容整批返回 `RICHTEXT_UNSAFE_HTML`，不strip、不改写为纯文本、不交付部分动作。set/copy/reset共用规则；clear使用专用空串，不采纳宿主任意clearValue；不等于服务端审核或运行时渲染链已重构。原空p/div段落归空行为保留，安全非空原字符串原样传递。
+
+安全子集为p/div/span、h1–h6、strong/em/b/i/u/s/strike、ul/ol/li、table/thead/tbody/tfoot/tr/th/td/caption/colgroup/col、blockquote/pre/code、br/hr、a/img、sub/sup；严格嵌套和闭合，void仅br/hr/img/col。属性必须带引号且不得重复，仅全局style/title，加a的href/target/rel、img的src/alt/width/height、单元格colspan/rowspan、ol.start及col.span/width。拒绝on*、脚本／iframe／SVG／表单／未知标签、注释、声明、处理指令、无引号属性及不完整结构。
+
+style仅显式颜色／背景色、对齐、字重／字形／装饰、受控字体族、字号、宽高、行高、垂直对齐、white-space、margin/padding、border-spacing/collapse及有界语法border。长度为非负px/pt/em/rem/%或0（宽高可auto），颜色限定命名集合、hex或合法rgb/rgba；完整精确枚举见safe_html.py。拒绝未知CSS键、重复声明、反斜杠转义、注释、url/expression/变量／@规则等，不让编码绕过属性值校验。
+
+链接href只允许显式http/https/mailto/tel，图片src仅http/https；不允许相对／协议相对、data/javascript/file、URL账户密码、空白控制字符、反斜杠或危险百分号编码。属性先HTML实体解码校验，安全原文不重编码；target仅_blank/_self，rel限noopener/noreferrer/nofollow。该路径仅配置，不访问URL、不保证图片来源授权或链接目的站点安全；文件选择／上传仍按接口约定暂缓。新增静态props不开放默认HTML，不能借原始新增绕过。Renderer 的图片上传需要文件接口与 formId，这是上传阶段依赖，不作为普通静态内容和展示配置前提。默认值 setter 本身只有静态编辑器，没有上传图片菜单；图片来源扩展需真实选择/上传上下文，不能伪造文件凭据。
 
 历史 `defaultValueConfig=formula` 会让共享公式链读取静态默认内容，候选校验明确拒绝这类改写并说明宿主需先处理兼容配置。`defaultValueConfig=undefined` 或 `enableDefaultValue=false` 虽不会阻止富文本运行时读取内容，但真实 `form-schema/src/default-values.ts:sanitizeSchemaDefaultValues` 在保存/导出时会删除该默认值（`designer-form.ts`、`export-utils.ts` 均调用）。这类历史关闭状态下，非空静态默认内容明确拒绝 `RICHTEXT_DEFAULT_SHADOWED`，清空仍允许；Agent不暗改隐藏模式。隐藏 `functionFormula` 由共享运行时扫描，登记知识但按约定暂缓，全部 set/clear/unset/reset/copy 拒绝。默认值公式对象、mode/value 对象和 `__FORMULA__` 标记不能借静态默认值入口绕过。
 

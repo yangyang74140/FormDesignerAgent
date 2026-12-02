@@ -15,6 +15,10 @@
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |
 
+## 2026-12-02 创建与属性批量接入
+
+用户已选择33类组件同时打通新增与已有属性配置。历史“十种／七槽位／仅属性登记”记录按其日期理解；当前创建目录、静态props与类别规则以[动作规范](./actions.md)及[组件目录](./components/README.md)为准。创建与已有属性分别授权，不用属性登记扩大create，不用create扩大原始修改／转换；接口配置暂缓、身份／保存锁、整批候选及PC Flow属性门禁不变。原 Input、Input.TextArea、NumberPicker 收口保持。本地实现、真实宿主集成和实际部署须分别提供证据。
+
 ## 代码结构
 
 ```text

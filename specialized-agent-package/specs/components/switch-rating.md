@@ -1,5 +1,7 @@
 # 开关与评分属性规则
 
+2026-12-02 更新：两类均有受控创建，开关required仅false、评分按真实静态键；见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)及[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文仅属性／宿主目录缺失为此前时点；已有语义及PC Flow、接口暂缓不因创建扩展改变。
+
 2026-11-30 依据指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前磁盘源码，HEAD `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`。仅外部 `packages/form-designer/package.json` 存在既有修改，本次不修改外部项目。真实身份 `Switch`／开关、`Rating`／评分，均为 field，meta 声明 flow/grid；不因本地登记即授予宿主执行权限。
 
 ## 来源与完整性

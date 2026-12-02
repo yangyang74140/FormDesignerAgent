@@ -1,5 +1,7 @@
 # 级联选择 CascaderSelect
 
+2026-12-02 更新：已纳入受控创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)，实际接入验证见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文仅属性／七槽位／目录缺失为此前时点；本地树和默认路径不属接口暂缓，但创建不直接传复杂树／默认，已有属性走专用语义。
+
 2026-11-30 按指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前磁盘源码核验，HEAD 为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，仅 `packages/form-designer/package.json` 有原有未提交改动。外部项目保持只读。真实身份是 `CascaderSelect`，不是 `AreaCascader` 或远程树组件 `CustomDatasourceCascader`。
 
 规则在 [CascaderSelect.py](../../form_generation/components/definitions/CascaderSelect.py)，独立来源回归在 [test_cascader_conversion.py](../../tests/test_cascader_conversion.py)。本次登记属性和知识说明，保持已有 `FLOW_COMPONENTS` 与七槽位字段 IR；没有新增字段生成或平面选项注册。

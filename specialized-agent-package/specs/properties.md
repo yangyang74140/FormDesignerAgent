@@ -2,6 +2,12 @@
 
 本规范维护三十七类已登记组件的属性语义，完整范围见[组件目录](./components/README.md)，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 和 relatedField 从该组件规则移除，宿主额外授权不重新开放。详见[多行文本清单](./components/text.md#多行文本字段配置)。
 
+## 批量接入的双授权边界（2026-12-02）
+
+用户明确选择批量打通33类组件的创建及已有属性配置。已有属性继续使用本文件的语义规则与 `properties`、operations、handler、节点策略授权；创建独立读取 `create.writableProps`，不得由属性规则或测试fixture补成宿主能力。新增静态配置与已有节点属性配置不是同一个值通道：创建必须通过本地有界创建规则，已有节点仍用 `form.property.change`；禁止后补修改本批clientRef绕过创建限制。
+
+33类已有本地语义共673条，包含公共复用、复合语义及暂缓知识，不等于673项均可写。接口依赖来源／字段／函数、远程人员部门目录、文件选择与监控配置继续按约定暂缓；静态开关、文字、数值及本表引用不得仅因运行时依赖接口被误拒。原 Input、Input.TextArea、NumberPicker 收口不变，Grid／mobile属性操作、系统节点只读、保存锁、revision、before、依赖和整批候选校验不因本轮批量接入放宽。逐类创建与宿主验证现状见[组件目录](./components/README.md)，历史“未接入”记录须按其核验日期理解，不用旧计数推断当前可写目录。
+
 ## 规则的组织方式
 
 组件规则按公共定义、实际复用的族定义和具体组件定义组合。每个组件在 `form_generation/components/definitions/` 下有同名属性文件，例如 `NumberPicker.py`；`Input.TextArea` 映射为 `InputTextArea.py`。运行时注册表提供单个组件的完整属性定义；编译器无需维护一份汇总各组件的巨型属性字典。值校验、默认值和清空、预览联动应使用同一条规则链。
@@ -45,6 +51,10 @@
 
 名称元数据只是模型输入，不新增最终 proposal/display/payload 字段或第二份执行清单。确认卡仍从唯一 actions 与真实目录投影；消费端及宿主目录的展示名也须对齐面板。2026-11-30 单行文本只读显示的本地三端接入见[接入说明](../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)，其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。
 
+## 宿主目录schema与数据预算
+
+宿主有界树schema展开会比真实值更深。属性编译仅对 `capabilities.components`（含同级目录别名）及 `capabilities.propertyCatalog.components` 中明确 `properties.<property>.valueSchema/schema`、`create.properties.<property>.valueSchema/schema` 的元数据子树使用128层有限JSON预算。IR、currentSchema、resolvedProperties、默认值及目录其他内容仍保持30层；原型键、非有限数及每容器1000项限制不放宽。不能在default/stored/nodes里藏schema获得更深数据权限。该预算不替代真实值的有界schema与专用handler校验。
+
 ## 宿主目录与策略
 
 宿主提供 `capabilities.catalogVersion` 和 `components.<componentName>.properties`。每个语义定义可声明 operations、valueSchema、handlerId、default、clearValue、reset、conditions、布局和设备限制；supported=false 明确关闭。
@@ -86,7 +96,7 @@
 ]}
 ```
 
-- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；省略时列出三十七种已登记组件、十种基础字段及三十七种属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
+- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；省略时列出三十七种已登记组件及其受控创建／属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
 - `use_selection=true` 或 `node_id` 仅从真实快照定位组件类型；无选择、目标不存在或与指定类型冲突返回 needs_clarification。明确组件类型无需节点、revision、catalogVersion、capabilities 或 resolvedProperties；空画布不触发表单创建引导。
 - 编译器复用组件注册表的类型、枚举、默认、重置、prerequisite、保存锁、专用处理器需求和描述元数据。描述放在公共／族／组件同名规则中，不另建重复属性表，不读取 Markdown。模型每轮只得到简短 component_reference 索引，按语义选择该路径，由 Python 确定性生成说明。
 - 说明沿用 `{form_proposal: proposal}`、`protocol=form-agent.v1`、`contractVersion=form_agent_proposal.v1`、`status=no_change`，文字在 summary；没有 actions、presentation、mode、actionVersion 或新输出结构。此处 no_change 表示只回答知识，最终用户回答须根据 summary 展开属性与规则，不能仅显示“无需修改”。平台最终 output 和 form.proposal.completed 不变，无新增宿主动作、确认卡或平台事件。

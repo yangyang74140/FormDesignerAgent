@@ -5,19 +5,21 @@ import hashlib
 import json
 import re
 
-from .components import COMPONENT_LABELS as STANDARD_COMPONENT_LABELS, FLOW_COMPONENTS, OPTION_COMPONENTS
+from .components import CREATION_COMPONENTS, COMPONENT_LABELS as REGISTERED_LABELS, OPTION_COMPONENTS
+from .creation import creation_schemas, props_schema, requires_name
 from .host import CapabilityUnavailable, component_names, writable_props
 
 MAX_ROUNDS = 128
 MAX_QUESTIONS = 120
-FIELD_KEYS = {"client_ref", "name", "label", "component_name", "required", "placeholder", "options"}
+FIELD_KEYS = {"client_ref", "name", "label", "component_name", "required", "placeholder", "options", "props"}
 COMPONENT_LABELS = {
     "Input": "单行输入框", "Input.TextArea": "多行输入框", "DatePicker": "日期",
     "TimePicker": "时间", "NumberPicker": "数字", "Radio.Group": "单选框", "SelectSingle": "下拉单选",
     "SelectMulti": "下拉复选", "CheckboxGroup": "复选框", "Switch": "开关",
 }
-ALIASES = {**{v: k for k, v in STANDARD_COMPONENT_LABELS.items() if k in FLOW_COMPONENTS},
-           **{v: k for k, v in COMPONENT_LABELS.items()}, **{k: k for k in FLOW_COMPONENTS},
+COMPONENT_LABELS = {**REGISTERED_LABELS, **COMPONENT_LABELS}
+ALIASES = {**{v: k for k, v in REGISTERED_LABELS.items() if k in CREATION_COMPONENTS},
+           **{v: k for k, v in COMPONENT_LABELS.items()}, **{k: k for k in CREATION_COMPONENTS},
            "输入框": "Input", "文本框": "Input",
            "下拉多选": "SelectMulti", "复选框组": "CheckboxGroup"}
 VAGUE = {"随便", "随便一个框", "普通的", "就普通的", "都行", "不知道", "字段", "一个字段", "生成一个字段", "新增一个字段"}
@@ -25,11 +27,23 @@ LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我�
 PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
 
 
+def partial_props_schema():
+    properties = {}
+    for component in CREATION_COMPONENTS:
+        for key, schema in creation_schemas(component).items():
+            if key not in properties:
+                properties[key] = schema
+            elif properties[key] != schema:
+                properties[key] = {"anyOf": [properties[key], schema]}
+    return {"type": "object", "additionalProperties": False, "properties": properties}
+
+
 def requirements_schema():
     return {"type": "object", "additionalProperties": False, "required": ["fields"], "properties": {
         "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "properties": {
-                **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options"}},
+                **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "props"}},
+                "props": partial_props_schema(),
                 "required": {"type": "boolean"},
                 "options": {"type": "array", "items": {"type": "object", "additionalProperties": False,
                     "required": ["label", "value"], "properties": {"label": {"type": "string"}, "value": {"type": "string"}}}},
@@ -44,10 +58,20 @@ def validate_fields(fields):
         raise ValueError("待澄清字段必须为1至20个部分字段对象")
     for field in fields:
         if not isinstance(field, dict) or set(field) - FIELD_KEYS:
-            raise ValueError("待澄清字段只能使用已支持的七个字段槽位")
+            raise ValueError("待澄清字段只能使用基础槽位及受控props")
         for key, value in field.items():
             if key == "required":
                 valid = type(value) is bool
+            elif key == "props":
+                valid = isinstance(value, dict)
+                if valid and field.get("component_name"):
+                    from .components.validation import validate_schema, Rejected
+                    if field["component_name"] in {"Input", "Input.TextArea", "NumberPicker", "TimePicker"}:
+                        raise ValueError("此组件不开放props扩展")
+                    try:
+                        validate_schema(value, props_schema(field["component_name"]))
+                    except Rejected as error:
+                        raise ValueError(str(error)) from error
             elif key == "options":
                 valid = isinstance(value, list) and all(
                     isinstance(o, dict) and set(o) == {"label", "value"}
@@ -78,14 +102,14 @@ def available_components(host):
 
     host = model_host_context(host)
     result = []
-    for component in FLOW_COMPONENTS:
+    for component in CREATION_COMPONENTS:
         if component not in component_names(host.get("capabilities")):
             continue
         try:
             writable = writable_props(component, host.get("capabilities"), creation=True, context=host)
         except CapabilityUnavailable:
             continue
-        minimum = {"name", "label"} | ({"options"} if component in OPTION_COMPONENTS else set())
+        minimum = ({"name", "label"} if requires_name(component) else {"label"}) | ({"options"} if component in OPTION_COMPONENTS else set())
         if minimum <= writable:
             result.append(component)
     return result
@@ -96,12 +120,12 @@ def _slot(field, deferred, host):
         if key not in field:
             return key
     writable = writable_props(field["component_name"], host.get("capabilities"), creation=True)
-    if field["component_name"] in OPTION_COMPONENTS and not field.get("options"):
+    if field["component_name"] in OPTION_COMPONENTS and not field.get("options", field.get("props", {}).get("options")):
         return "options"
     for key in ("required", "placeholder"):
         if key == "placeholder" and field["component_name"] == "Switch":
             continue
-        if key in writable and key not in field and key not in deferred:
+        if key in writable and key not in field and key not in field.get("props", {}) and key not in deferred:
             return key
     return None
 
@@ -133,7 +157,7 @@ def _parse(slot, text, components, *, field=None):
     if slot == "component_name":
         if text in {"单选", "多选"}:
             raise ValueError("请明确选择单选框／下拉单选，或复选框／下拉复选。")
-        if text in {"上传", "上传组件", "文件上传", "日期时间", "日期时间选择器", "Upload", "DateTimePicker"}:
+        if text in {"上传", "上传组件", "日期时间", "日期时间选择器", "DateTimePicker"}:
             raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "当前新增字段契约暂不支持该组件：" + text)
         component = ALIASES.get(text)
         if component is None:
@@ -227,10 +251,10 @@ def compile_collected(state, context):
     for index, field in enumerate(fields):
         if not field.get("label") or not field.get("component_name"):
             raise ValueError("至少确认字段名称与组件类型后才能生成，不能猜测缺失元信息")
-        if field["component_name"] in OPTION_COMPONENTS and not field.get("options"):
+        if field["component_name"] in OPTION_COMPONENTS and not field.get("options", field.get("props", {}).get("options")):
             raise ValueError("选项组件必须先提供真实选项，不生成空选项字段")
         for key, used in (("name", names), ("client_ref", refs)):
-            if key not in field:
+            if key not in field and (key != "name" or requires_name(field["component_name"])):
                 number = index + 1
                 while f"field_{number}" in used or f"field_{number}" in host.get("fieldNameRules", {}).get("reserved", []):
                     number += 1

@@ -10,6 +10,38 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-02 批量组件双授权接入
+
+用户明确要求一次性处理清单33类组件，并选择“同时打通清单内组件的新增与属性配置”。Agent与指定本地宿主分别实施；本节不把授权意图或代码变更当作联调、安装或部署证明。逐类最新范围与创建边界见[组件目录](../specialized-agent-package/specs/components/README.md)和[动作规范](../specialized-agent-package/specs/actions.md)；下文更早各轮“十种／七槽位／未接入”均保留其历史时点，不再作为永久白名单。
+
+共同验收要求：
+
+- 创建独立协商 `create.writableProps`；已有节点仍通过 `properties`、真实handler、operations和节点策略授权，不互相补权。
+- 动作仍为 `form.add_component`，静态配置只在其 `payload.props`；输入 `form.field.define` 可有显式有界props，不新增第二份执行清单或对本批clientRef后补属性动作。
+- 基础槽位与props重复表达相同语义明确拒绝；普通字段核心信息、真实非空选项和业务值唯一性不能绕过。辅助类别按真实meta处理，不强造数据库name、required或options；系统节点只读和身份保护不放宽。
+- 字段IR与原始新增复用同一创建校验；远程来源、公式、监控、文件对象、节点和选项持久身份不能夹带。已有属性继续校验before、依赖、保存锁、引用和整批最终候选；原始修改／转换范围独立保留。
+- 单层Flow生成、PC Flow语义属性、固定target/revision、编辑后宿主复验、原子应用、独立Apply幂等、一步撤销与保存分离保持。接口配置暂缓不解除，静态配置不冒充业务运行时已经执行。
+
+本轮未升级版本、重新打包或覆盖现有ZIP／样例。使用源码更新仍需分别加载Agent、宿主与必要的消费产物，并携最新context重新发起；旧unsupported不会自动转为确认草稿。
+
+用户本轮另确认富文本默认值开放安全静态HTML；两端唯一合同为Agent `definitions/_shared/safe_html.py`，精确标签、属性、CSS、URL、实体／编码、闭合及危险内容拒绝规则见[富文本规范](../specialized-agent-package/specs/components/rich-number-calculation.md#richtext7项面板专有配置与隐藏公式知识)。安全内容保持原值，非法整批拒绝；不退化为纯文本、strip或自动修复。创建不开放默认HTML，公式暂缓独立保留。宿主主会话已明确采用同一合同，73条共享正反例两端全部一致，Agent另独立重验73/73通过；实际存储及操作覆盖按机器报告的component/property/operation、storedBefore/After记录，不以合同确认代替通过证据。本轮不顺带改Renderer。
+
+指定本地宿主当前609条已授权语义，未授权差集不等同未理解；接口暂缓、移动专有、内部配置及SelectMulti数量限制复合替代叶子分别保留。真实目录不新增query/readable，Agent逐条当前值query按预期拒绝，resolvedProperties只作为上下文；复制来源、专用查询／撤销卡不因批量创建与配置接入自动开放。宿主599项属性测试通过（579扩展、11结构、9本表引用），完整合并报告另含1312条操作级stored前后证据，与609目录全部advertised操作逐项闭合（expected1312／verified1312／missing0）；每条有真实public engine、testName及status。该覆盖仍受每条操作前置条件约束，不宣称所有状态无条件可写；最终跨端总验收由协调会话汇总。
+
+## 2026-12-02 Radio.Group 宿主授权接入
+
+用户明确授权在 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前分支本地修改，基线 `dev-1.6.1` / `10a34790c2ea09e7b54e8f7eb1f82280b20c1a6b`，修改前工作区干净。Agent 工作区原有 manifest 与 ZIP 改动保留，不重发 Agent 包、不修改 ai-chat、不部署。
+
+- `designer-capabilities.ts` 接入 Radio.Group 的基础 Flow 创建授权；复用真实 meta、移动注册及既有简化选项适配器，不开放 Grid，也不扩展七槽位。已有高级属性仍只 PC Flow。
+- `property-engine-catalog.ts` 注册20条非暂缓语义：公共15条（不含数据库字段名称）、排列方向、自定义选项、默认值、颜色、关联父字段。公共三项自定义标题／文字／只读显示复用既有标量；不继承下拉搜索、占位提示、反选或数量限制。context 自动导出真实目录、节点 allowedProperties、保存锁及 stored/resolvedValue，不由 Agent 合成。
+- `property-engine.ts` 接入选项补丁、单选默认值、`choice-color.v1` 和 `choice-parent-relation.v1`。默认项使用真实业务 value，同步 activeKey 与启用状态；clear/reset 删除单选局部默认值并清空激活项。颜色需要完整明确色值，关闭原子清空逐项颜色，不随机配色或迁移历史数组。父关系仅引用本表已有唯一顶层普通选项字段，校验父子业务值、循环以及缺选其他节点解除动作时的安全性；clear/reset 删除局部关系。before 保留真实存在性。
+- 选项、颜色、关联父字段继续受 saved/disabledName 保存锁。原始已有 Radio.Group options 替换明确拒绝，必须使用语义补丁；原始标题／必填修改不重建已有 options，不丢关系或未知配置。删除仍被父关系引用的字段拒绝。其他组件原始选项行为不变。
+- 选择关联表单字段、关联知识库目录、公式仍暂缓，数据库字段名称／节点和选项身份不可普通修改。CheckboxGroup 未开放；规则、复制及专用查询／撤销卡片不因本次目录接入获得新能力。
+
+自动验证使用真实宿主 context → 当前 Python compile_form_proposal → 单一确认草稿 → 控制器 preview/apply/undo 和 Store；20项完整批次保持固定 nodeId，证明预览不改画布、原子应用、幂等、一步撤销及保存快照不变。基础创建通过真实字段 IR 和既有适配器验证。缺目录、限权、保存锁、歧义目标、缺选依赖、编辑后非法默认值、错误 before、过期 revision 均拒绝，不部分写入。验证数据均在离线测试 Store 中，不操作用户表单。
+
+验证结果：宿主8组221项全部通过（含新增单选框10项），Agent选项／父关系／补丁兼容／宿主兼容／模式57项通过，7份更新文档本地文件链接及两仓差异空白检查通过。使用时需加载更新后的设计器并携最新 context 重发，旧 unsupported 不自动转为确认草稿。宿主 `typecheck` 和 `build` 当前均被既有 `AgentChatPanel.tsx` 的 `@react/ai-chat/loading` 缺失阻断：HEAD 已有该导入，但仓库 vendor 的 `react-ai-chat-0.1.21.tgz` 未导出 loading 子入口；本次不修改无关聊天依赖或伪造类型声明。测试通过不代表完整构建、真实模型、聊天安装产物或部署验收通过。
+
 ## 2026-12-01 十七类组件属性转换边界
 
 本轮仅在Agent登记关联流程、人员选择、部门选择、关联表单、关联文档、富文本、编号、运算、国家地区、进度条、幻灯片、数据级联、项目ID、关联数据、收发文单位、重复周期、消息提醒的属性规则与说明；真实身份、静态／复合配置及条件见[组件目录](../specialized-agent-package/specs/components/README.md)中的五组规范。属性登记共37类，基础字段仍10种；本轮没有扩大字段IR、生成目录或动作／展示协议。
@@ -17,6 +49,14 @@
 真实宿主没有为这17类提供属性目录与对应执行闭环。新增本地规则不授予scalar或复合处理器能力，复杂配置须注册真实有界schema、适用handler和最终候选复验；不能直接spread props。接口资料依赖配置继续暂缓，不能手填来源ID、对象、文件地址或公式绕过。普通静态配置不以运行时服务为前提，实际排程、提醒、编号分配与远程查询仍由宿主业务执行。
 
 知识说明只输出既有no_change/summary，独立于当前值读取授权。修改使用唯一顶层actions及before、dependsOn；查询、复制、撤销分别要求原有能力与PC Flow范围。确认卡名称来自真实宿主目录及消费端投影，Agent模型副本补中文名不表示ai-chat已同步。来源对账与本地验证记录见[核验清单](./component-property-inventory.md#2026-12-01-十七类组件属性转换)；本轮未修改外部项目、安装产物、打包或部署。
+
+## 2026-12-02 TimePicker 中文确认
+
+用户反馈分钟步长、秒步长、最早／最晚时间及默认值在确认卡显示内部英文。通过 ai-chat 真实 `confirmationGroups` 路径复现：四个专有属性名缺少映射，默认值标题已是中文，但默认值与范围对象仍落入通用 JSON 展示。已在指定本地 ai-chat `src/form/confirmation.ts` 为 TimePicker 补齐“分钟步长／秒步长／最早时间／最晚时间”，复用既有“默认值”名称；默认值模式显示“无／自定义：时间／系统时间”，范围按“关闭／固定值／字段值／动态值：填写时”解释。缺失与关闭分开，未知／非法结构保留原值，不把其他组件的同名属性套用为时间语义。
+
+这是消费端展示修复，原始 property/value、before、dependsOn、选择与桥提交保持不变，不计算系统时间，不修改 Agent、宿主授权或格式保存锁。已有组件属性变更使用 `shared.form-change-confirm`，新建 `shared.form-create-confirm` 仍只接受纯新增；不为显示问题更换协议。需使用更新后的 ai-chat 构建；本地修复不表示已替换宿主安装包或发布部署。
+
+验证：ai-chat 时间、数字、文本确认投影、真实组件静态渲染、属性桥及展示 kind 六组42项全部通过，新增时间回归3项；`typecheck:form`、`build:all`、改动文件定向格式检查及 UI 检测通过。全仓 `format:check` 仍报两份未修改 JSON（blank-canvas-context.json、component-list-test.json）的既有问题，本次不顺带修复。未进行浏览器、真实模型或宿主安装／应用验收。
 
 ## 2026-12-01 NumberPicker 面板范围与中文确认
 
@@ -135,7 +175,7 @@ Agent 的标准中文名、识别别名与能力限制见[属性规范](../speci
 
 让用户用自然语言查询或调整组件配置，由 Agent 生成可勾选的属性建议卡片，用户选择后，设计器将对应修改事务性应用到画布 Schema。
 
-真实宿主原有属性处理器覆盖七类组件：`Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`SelectSingle`、`SelectMulti`。2026-11-30 Agent 本地另登记 `Radio.Group`（单选框）、`CheckboxGroup`（复选框），并全量复核下拉两组件；此时本地为九类属性规则，真实宿主的单／复选框 create 白名单、属性目录与处理器仍未接入。来源与差异见[四选项组件复核](./component-property-inventory.md#2026-11-30-四选项组件全量转换复核)，不能用本地注册或测试 fixture 当作三端已开放。
+**历史状态（截至2026-11-30）**：真实宿主原有属性处理器覆盖七类组件：`Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`SelectSingle`、`SelectMulti`。当时 Agent 本地另登记 `Radio.Group`（单选框）、`CheckboxGroup`（复选框），真实宿主的单／复选框 create 白名单、属性目录与处理器仍未接入。该历史快照已被上方“2026-12-02 Radio.Group 宿主授权接入”覆盖：当前 `Radio.Group` 已有 Flow create 与20条非暂缓属性，`CheckboxGroup` 仍待接入。来源与差异见[四选项组件复核](./component-property-inventory.md#2026-11-30-四选项组件全量转换复核)，不能用历史本地注册或测试 fixture 当作三端已开放。
 
 能力范围：
 

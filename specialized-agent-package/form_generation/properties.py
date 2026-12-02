@@ -51,18 +51,39 @@ def property_capabilities() -> list[dict[str, Any]]:
     return [{"capability": name, "semantics": text, "slots_schema": {"type": "object", "required": required, "additionalProperties": False, "properties": props}} for name, required, props, text in definitions]
 
 
-def _json_safe(value: Any, depth: int = 0) -> bool:
-    if depth > 30:
+def _json_safe(value: Any, depth: int = 0, *, max_depth: int = 30) -> bool:
+    if depth > max_depth:
         return False
     if value is None or type(value) in (str, bool, int):
         return True
     if type(value) is float:
         return math.isfinite(value)
     if isinstance(value, list):
-        return len(value) <= 1000 and all(_json_safe(v, depth + 1) for v in value)
+        return len(value) <= 1000 and all(_json_safe(v, depth + 1, max_depth=max_depth) for v in value)
     if isinstance(value, dict):
-        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"} and _json_safe(v, depth + 1) for k, v in value.items())
+        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"} and _json_safe(v, depth + 1, max_depth=max_depth) for k, v in value.items())
     return False
+
+
+def _context_json_safe(value: Any, path: tuple[str, ...] = ()) -> bool:
+    # Unrolled catalog schemas are metadata, not executable property values.
+    catalog_path = path
+    if path[:3] == ("capabilities", "propertyCatalog", "components"):
+        catalog_path = ("capabilities", "components", *path[3:])
+    if (len(catalog_path) in {6, 7} and catalog_path[0] == "capabilities"
+            and catalog_path[1] in {"components", "componentCatalog", "componentCapabilities"}
+            and catalog_path[-1] in {"valueSchema", "schema"}
+            and (len(catalog_path) == 6 and catalog_path[3] == "properties"
+                 or len(catalog_path) == 7 and catalog_path[3:5] == ("create", "properties"))):
+        return _json_safe(value, max_depth=128)
+    if len(path) > 30:
+        return False
+    if isinstance(value, dict):
+        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"}
+                                         and _context_json_safe(v, (*path, k)) for k, v in value.items())
+    if isinstance(value, list):
+        return len(value) <= 1000 and all(_context_json_safe(v, (*path, "[]")) for v in value)
+    return _json_safe(value)
 
 
 def _id(prefix: str, value: Any) -> str:
@@ -291,7 +312,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         proposal.pop(key, None)
     proposal.update(contractVersion=CHANGE_CONTRACT, diagnostics=[])
     try:
-        if not isinstance(context, dict) or not isinstance(items, list) or not _json_safe(items) or not _json_safe(context):
+        if not isinstance(context, dict) or not isinstance(items, list) or not _json_safe(items) or not _context_json_safe(context):
             _reject("INVALID_INPUT", "属性请求或宿主上下文不是有限 JSON 数据。")
         context = deepcopy(context)
         context["canvas"] = canonical_canvas(context.get("canvas"))

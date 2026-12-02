@@ -1,5 +1,7 @@
 # 关联组件与项目ID
 
+2026-12-02 更新：本组已纳入用户授权的受控创建，逐类静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)。下文“不登记新增／真实目录未接入”为2026-12-01转换时点；当前本地宿主目录与实际验证见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。远程来源暂缓、PC Flow属性、会议日期跨节点协议限制及身份保护保持，不因批量授权抹去限制。
+
 2026-12-01 按指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 的当前磁盘源码核验，HEAD `10a34790c2ea09e7b54e8f7eb1f82280b20c1a6b`，读取时工作区干净。外部项目只读，未调用来源接口。本组身份如下，均为 `componentCategory=field`，meta 声明 Flow/Grid：
 
 | Schema 名 | 面板名 | Agent 属性语义数 | 基础字段生成 |

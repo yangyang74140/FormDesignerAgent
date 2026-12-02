@@ -100,7 +100,7 @@ class ExistingCanvasTests(unittest.TestCase):
             "label": "新部门", "name": "new_department",
         }])
         self.assertEqual(result["status"], "unsupported", result)
-        self.assertIn("首期不支持组件: DepartmentSelect", result["summary"])
+        self.assertIn("DepartmentSelect", result["summary"])
         assert_non_executable(self, result)
 
     def test_preserved_nodes_still_require_valid_structure_and_unique_identity(self):

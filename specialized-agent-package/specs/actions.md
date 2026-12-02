@@ -44,11 +44,20 @@
 
 `proposal.begin.slots.result_kind=component_description` 后接单项 `form.component.describe`，是 Agent 内部知识说明 IR，不是新增宿主动作。输出沿用 `form_agent_proposal.v1` 的 `no_change/summary`，无 actions、presentation、mode 或 actionVersion，不改变表单，不需要宿主新增卡片、Apply 协议或事件。只使用已登记规则，不把说明能力当作可写授权；当前值查询仍保留独立授权。slots、前置条件、未知项和范围见[说明查询契约](./properties.md#组件与属性知识说明2026-11-30)。
 
+## 受控创建扩展（2026-12-02）
+
+创建规则扩至37类已登记组件（原四类Input、Input.TextArea、NumberPicker、TimePicker保留原创建收口，另33类按指定宿主 `component-creation-catalog.ts` 对齐）。`form.field.define` 保留基础槽位，增加可选 `props`：必须是该组件显式静态创建键组成的有界对象，与真实 `create.writableProps` 取交集。字段IR与原始 `form.add_component` 共用创建校验，不开放任意JSON、身份、公式或远程资料。组件逐类键见[创建矩阵](./components/README.md#2026-12-02-受控创建矩阵)。
+
+- label仍为非空标题；普通字段name依宿主命名规则校验。CustomText、CustomButton、Divider、CustomParagraph、CustomSlider、PowerPoint不要求数据库name；ProjectId为宿主系统值字段的命名例外，同样不由模型构造name。无name不等于可以改系统身份或跳过clientRef。
+- 基础槽位和props表达同一键时明确拒绝，即使值相同也不隐式覆盖；未知静态键整批拒绝。字段核心信息和选项完整性检查同样适用于raw add。`options`仅四种平面选项组件允许，1–1000项，每项只含非空字符串label/value，业务值唯一；节点id、activeKey、颜色、来源对象及其他选项键不能夹带。宿主分配选项身份和默认模板。
+- 复杂默认、树、图集、公式、远程来源不由模型通过创建props补丁生成，未传键由真实meta初始化；这不表示模板业务资料已经有效或静态创建键能表达全部已有属性。新节点不使用property.change补改绕过。
+- 生成仍单层Flow；原始修改及类型转换保持原10类独立范围，不随创建目录扩大。属性操作仍PC Flow，已有专用语义校验与保存锁保持。
+
 ## 组件动作
 
 | action | payload 与含义 | 能力与校验边界 |
 | --- | --- | --- |
-| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 十种生成组件范围（含 Radio.Group）；宿主组件目录、可写属性及位置 |
+| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 37类受控创建范围；各组件静态键、宿主create目录、完整性及位置分别校验 |
 | `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；[组件目录](./components/README.md)中所有仅属性登记组件须用语义属性路径，禁止原始 props 绕行 |
 | `form.update_component_options` | 目标身份；`options` | 仅 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti；宿主 options 可写声明及真实选项身份；该原始动作不等同于语义属性补丁处理器 |
 | `form.move_component` | 目标身份；`target` | 节点存在、位置合法；完整顺序和引用由宿主复验 |
@@ -61,7 +70,7 @@
 
 字段生成、原始新增和转换要求组件在本轮非空 components/componentCatalog/componentCapabilities 目录中，`supported:false` 不开放；规则目录的兼容组件引用不授予组件能力。生成、原始新增、属性/选项更新要求明确且非空 writableProps；仅未提供该键时才读取 editableProps，显式空列表不回退。新增优先使用组件 create 中的可写目录，未提供 create 时读取组件根目录；属性/选项更新仍读取根目录。缺失、空列表或格式错误均拒绝，不从本地默认配置补授权。
 
-字段定义仍只接受 client_ref、component_name、label、name、required、placeholder、options；未知槽位不得静默丢弃。组件生命周期动作仅接受已定义 payload，转换不接受未定义 props 补丁。宿主声明额外属性不会自动扩展模型输入 IR。
+字段定义接受 client_ref、component_name、label、name、required、placeholder、options 及可选受控props；原四类创建收口不因props扩大。未知槽位不得静默丢弃。组件生命周期动作仅接受已定义payload，转换不接受未定义props补丁。宿主声明额外属性不会自动扩展本地创建schema或模型IR。
 
 组件目录约束本轮新增、转换或属性写入，不是完整 `currentSchema` 中全部既有节点的白名单。单层 Flow 中未被修改的既有 `DepartmentSelect` 等节点即使不在目录内或被标为 `supported:false`，也原样保留，不阻止追加已授权的 `Input` 姓名字段；既有节点仍需有非空组件名和唯一非空 ID，字段重名、引用、位置、数量和非空画布禁止覆盖等检查不变。保留既有节点不授予其新增或修改能力；请求操作这些组件时仍按对应动作能力拒绝。用户明确列出字段时只生成所列字段，不按表名补充其他字段。
 

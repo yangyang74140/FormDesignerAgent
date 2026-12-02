@@ -23,6 +23,8 @@ def normalize_field_options(field, host):
 
     try:
         return _normalize_options(field.get("options"), host)
+    except CapabilityUnavailable:
+        raise
     except ValueError as exc:
         raise FormInformationRequired(field, "options", str(exc)) from exc
 
@@ -41,6 +43,8 @@ def _paths(ir, target):
         if capability in {"proposal.begin", "form.field.define"}:
             if slots == target:
                 yield prefix + ["slots"]
+            elif capability == "form.field.define" and slots.get("props") == target:
+                yield prefix + ["slots", "props"]
         elif capability == "proposal.needs_clarification":
             draft = slots.get("field_draft", {})
             for field_index, field in enumerate(draft.get("fields", [])):
@@ -66,6 +70,13 @@ def _at(value, path):
     return value
 
 
+def _field_at(ir, path):
+    field = _at(ir, path)
+    if path[2:] == ["slots", "props"]:
+        return {**_at(ir, path[:-1]), **field}
+    return field
+
+
 def freeze_completion(ir, host, error, *, form_creation_confirmed, preserve_unspecified_properties):
     from .proposal import _compile_form_proposal, _positive_int
 
@@ -80,7 +91,7 @@ def freeze_completion(ir, host, error, *, form_creation_confirmed, preserve_unsp
              "hostFingerprint": _digest(host), "formCreationConfirmed": form_creation_confirmed,
              "preserveUnspecifiedProperties": preserve_unspecified_properties, "round": 0}
     state["draftId"] = "completion-" + _digest(state)[:24]
-    field = error.field
+    field = _field_at(ir, paths[0])
     label = error.label or field.get("label") or field.get("name") or field.get("client_ref") or "待新增字段"
     if error.slot == "options":
         from .field_clarification import _question
@@ -95,6 +106,7 @@ def freeze_completion(ir, host, error, *, form_creation_confirmed, preserve_unsp
         question = {
             "fields": "表单还没有任何表单项，请先填写一个需要新增的字段名称，例如学号。确认后继续选择组件类型。",
             "label": "这个字段的展示名称是什么？请填写明确的表单项名称。",
+            "name": "这个字段的数据库字段名称是什么？请按本表单命名规则填写。",
             "component_name": f'“{label}”使用哪种表单组件？请选择具体类型。',
         }[error.slot]
     result = _compile_form_proposal({"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
@@ -172,7 +184,7 @@ async def collect_completion(context, data):
             try:
                 path = state["path"]
                 item = state["ir"]["plan_items"][path[1]]
-                field = (_at(state["ir"], path) if item["capability"] == "form.field.define"
+                field = (_field_at(state["ir"], path) if item["capability"] == "form.field.define"
                          or path[2:5] == ["slots", "field_draft", "fields"] else None)
                 value = _parse("label" if slot == "fields" else slot, text, components, field=field)
                 if slot == "options":

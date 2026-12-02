@@ -479,7 +479,10 @@ class ButtonConversionTests(unittest.TestCase):
             context["capabilities"].update(actions=[action])
             context["capabilities"]["components"]["CustomButton"].update(writableProps=["onClick", "label", "options"], create={"writableProps": ["label"]})
             result = compile_items([{"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "mode": "append", "request_intent": "other"}}, {"capability": action, "slots": {"payload": payload}}], context)
-            self.rejected(result)
+            if action == "form.add_component":
+                self.assertEqual(result["status"], "ready", result)
+            else:
+                self.rejected(result)
 
 
 class ButtonModelPipelineTests(unittest.IsolatedAsyncioTestCase):

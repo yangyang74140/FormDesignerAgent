@@ -2,7 +2,15 @@
 
 本文描述 `Radio.Group`（单选框）与 `CheckboxGroup`（复选框）的本地 Agent 规则，依据指定设计器 2026-11-30 当前源码核验。组件身份保持 Schema 原值；`RadioGroup` 只是 Python 文件名，不是 Schema 类型。两者为内联选项组，不能按下拉组件复制占位提示、搜索、菜单宽度、全选、选择数量限制或卡片样式。
 
+## 2026-12-02 Radio.Group 本地宿主接入
+
+经用户授权，指定设计器已接入 Radio.Group 基础 Flow 创建及20条非暂缓 PC Flow 属性（公共15条、排列方向、选项补丁、单选默认值、颜色、静态关联父字段）。CheckboxGroup 仍未接入；以下2026-11-30来源记录保留为历史。保存锁、唯一身份、before、依赖、最终候选和原子应用不放宽。选项／颜色／父关系保存后禁改；已有 options 仅语义补丁，原始普通修改不重建选项，删除被父关系引用的字段拒绝。父关系使用本表真实唯一字段及业务值，无接口依赖；颜色不随机生成或迁移历史数组。接口暂缓项和七槽位不变。
+
+真实 context→Python→Store、预览／应用／幂等／撤销及不保存回归见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-radiogroup-宿主授权接入)。需加载更新宿主并发最新 context；未部署，当前完整类型检查和构建受既有聊天包 loading 子入口缺失阻断，不把单项通过当作可发布构建。
+
 ## 来源与接入边界
+
+> 本节中带有“未登记／未接入”的句子是2026-11-30来源核验时点的历史记录；当前 `Radio.Group` 状态以本文顶部的2026-12-02接入记录和真实宿主测试为准，`CheckboxGroup` 才仍保持未接入。不要用下方历史句子覆盖当前状态。
 
 只读来源根目录为 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend`，当前提交 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；调查开始时仅 `packages/form-designer/package.json` 已有未提交改动。本次未写入或构建设计器。
 
@@ -12,7 +20,7 @@
 - `packages/form-renderer/src/fields/{RadioGroupField,CheckboxGroupField}*.tsx`、`optionUtils.ts`、`field-runtime-default.ts`：PC 编辑、只读、查看、选项过滤和默认值。
 - `packages/mobile-renderer/src/components/{radio-group,checkbox-group}/`、`components/index.ts`、`projection.ts`、`fields.tsx`、`index.tsx`、`MobileGridRenderer.tsx` 及 `packages/mobile-preview/src/MobilePreviewRenderer.tsx`：移动注册、公共分发、Flow 与独立 Grid 入口。
 - `packages/form-runtime/src/index.ts` 与 `validation.ts`：静态默认值、必填、公式与计算配置的范围。
-- `packages/form-designer/src/modules/left-panel/ai/designer-capabilities.ts` 的 `VERIFIED_CREATION_COMPONENTS` 和 `property-engine-catalog.ts` 的 `createPropertyDefinitions` **都未登记这两个组件**。选项通用适配器虽认识组类型，也不能越过创建白名单或属性目录。
+- **历史快照（2026-11-30）**：当时 `designer-capabilities.ts` 的 `VERIFIED_CREATION_COMPONENTS` 和 `property-engine-catalog.ts` 的 `createPropertyDefinitions` 都未登记这两个组件。**当前（2026-12-02）**指定本地宿主已接入 `Radio.Group`；`CheckboxGroup` 仍未接入，不能用组类型通用适配器推断其授权。
 
 来源逐项对账保存在本会话 `files/choice-groups-conversion-audit.json`；独立回归 `tests/test_choice_group_conversion.py` 的面板全集直接转录来源，不由 `property_names()` 生成预期。测试 fixture 明确只授权本地规则验证，不表示真实目录支持或已经部署。当前本地语义登记数量为单选框 21、复选框 22；面板 `name` 有意保护，动态默认值、颜色和关联父字段各有独立语义，数量口径不同。
 
@@ -49,7 +57,7 @@
 
 | 模式 | 面板与设计／运行事实 | 当前 Agent 操作范围 |
 | --- | --- | --- |
-| PC Flow | 19／20 个完整面板键；自定义标题文字依赖开关，必填提示依赖必填；编辑过滤 disabled 选项，脏值剔除；只读／查看可显示保留值的文案和色标；方向和反选生效 | 本地生成／语义规则已登记；仍需本轮真实创建／属性目录及节点授权。当前真实目录未登记这两个组件 |
+| PC Flow | 19／20 个完整面板键；自定义标题文字依赖开关，必填提示依赖必填；编辑过滤 disabled 选项，脏值剔除；只读／查看可显示保留值的文案和色标；方向和反选生效 | 本地生成／语义规则已登记；**当前 Radio.Group 已有真实创建及20条非暂缓属性授权；CheckboxGroup 仍未登记**。 |
 | PC Grid | meta 声明 flow/grid，Grid 单元格复用 PC Renderer／ViewRenderer；标题格承载标题。面板隐藏 hideTitle/textAlign/labelPosition，选项及专有方向仍存在 | 字段 IR、原始生命周期、语义修改／查询／复制／撤销仍明确拒绝 Grid |
 | mobile Flow | 独立 meta 注册同一 componentName，projectFlowToMobile 分发内联 Renderer，公共 MobileField 处理权限、描述、错误和查看。面板隐藏 size/readOnlyDisplay；真实 relatedField 白名单目前放行两组。方向和复选反选已适配 | 本地基本字段生成按实际能力；语义操作仍只 PC Flow，不据移动可渲染开放修改 |
 | mobile Grid | 直接 Flow 投影拒绝 Grid，但存在独立 MobilePreviewRenderer → projectGridSchemaToMobile → MobileGridRenderer → MobileField → 同名 meta Renderer；二维标题／内容格、对齐、描述独立管理 | 明确拒绝 Grid 生成和语义操作；独立 Renderer 不构成 AI 应用能力 |
@@ -62,7 +70,7 @@ PC `field-runtime-default.ts` 对两组空 defaultValue 回退启用的 activeKe
 
 - `relatedField`／选择关联表单字段：setter 经 `getRelatedFieldTypeList` 获取来源字段资料，并同步表单 relatedFields；按约定暂缓。分组本地设置明确返回 `RELATED_FIELD_DEFERRED`，不通过 fixture 的远程标记开放，也不猜 ID。
 - `options[].associateDirectory`：单选 setter 可关联知识库目录，配置经 `DesignerFileAPI.getMoveTreeList`；复选 setter 不提供该入口。按接口依赖约定暂缓新增配置，既有值保持不变。
-- `relatedParentField`／关联父字段：本地通过共享 choice 规则独立实现，存储在 `options.relatedParentField`。setter 从当前 schema 收集四种选项组件，排除自身，配置不依赖远程接口；普通 `relatedField` 的接口暂缓拒绝只匹配该精确键，不阻止关联父字段。本地复验真实父节点、唯一字段身份、父子 option value、循环引用、默认项与最终候选；`clear` 删除局部关系，`reset` 的 null 和显式 set null 也归一为删除，保留 before 的真实存在性。仍需宿主为两个分组分别开放专用有界 schema/handler 与操作；真实目录当前缺少这些接入。既有关系在其他选项补丁中原样保留，不通过完整 options 对象夹带修改。
+- `relatedParentField`／关联父字段：本地通过共享 choice 规则独立实现，存储在 `options.relatedParentField`。setter 从当前 schema 收集四种选项组件，排除自身，配置不依赖远程接口；普通 `relatedField` 的接口暂缓拒绝只匹配该精确键，不阻止关联父字段。本地复验真实父节点、唯一字段身份、父子 option value、循环引用、默认项与最终候选；`clear` 删除局部关系，`reset` 的 null 和显式 set null 也归一为删除，保留 before 的真实存在性。仍需宿主为两个分组分别开放专用有界 schema/handler 与操作；2026-12-02 指定本地宿主已为 Radio.Group 接入，CheckboxGroup 仍缺少接入。既有关系在其他选项补丁中原样保留，不通过完整 options 对象夹带修改。
 - `defaultValueConfig=formula`、`functionFormula`：两个组件没有独立公式面板行；共享 runtime 可扫描公式配置。公式对象不是单选 value 或多选数组，按用户决定暂缓配置，不新增任意 JSON／脚本入口。移动旧映射文档的“没有公式执行链”不代表当前公共 runtime 完全没有公式 executor。
 - `monitoredFields/monitoredType`：共享 runtime 的 readMonitoredFormulaContent 仅 Calculate/CustomCalculate 使用；两组无对应面板 setter，是不适用来源，不把“监控字段”猜成分组可写属性。
 - `primaryKey/value/name/id/identifiers` 为身份，`nextValueSeed` 为宿主分配内部状态，`linkageDisabled` 是运行时联动标记；CSS/class/style、Grid 注入键、当前 value/disabled/readOnly/onChange 等运行时参数有意排除。标准 `direction`、选项颜色、默认项仍有本地规则，不因外部缺目录而跳过。

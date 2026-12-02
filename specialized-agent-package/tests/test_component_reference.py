@@ -39,8 +39,8 @@ class ComponentReferenceTests(unittest.TestCase):
             self.assertIn(component, text)
             self.assertIn(label, text)
         self.assertIn(f"{len(COMPONENTS.PROPERTY_COMPONENTS)} 类", text)
-        self.assertIn("10 种支持基础字段生成", text)
-        self.assertIn("当前未登记基础字段生成", text)
+        self.assertIn("37 种支持基础字段生成", text)
+        self.assertNotIn("当前未登记基础字段生成", text)
         self.assertIn("宿主", text)
 
     def test_input_all_registered_rules_without_query_permission_or_value_leak(self):

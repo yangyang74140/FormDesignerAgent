@@ -1,5 +1,7 @@
 # 日期区间：RangePicker
 
+2026-12-02 更新：已纳入受控创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)，实际接入验证见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文仅属性／七槽位／目录缺失为此前时点；已有复合默认与边界需专用handler，公式及关联来源暂缓。
+
 本组件按 2026-11-30 指定设计器 `ts-ui-ai-form-frontend` 当前磁盘源码核验，HEAD 为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；设计器仅已有 `packages/form-designer/package.json` 未提交修改，本次只读。组合[公共属性规则](../properties.md)，独立定义位于 `form_generation/components/definitions/RangePicker.py`。
 
 真实 Schema 身份为 `RangePicker`，面板名称“日期区间”，字段类别 `field`，设计器声明 Flow/Grid。只登记 Agent 属性与知识说明，不加入 `FLOW_COMPONENTS`，不扩展现有七槽位 `form.field.define`；当前不能通过该 IR 新增日期区间或表达其高级初始配置。语义属性修改、当前值查询、复制、撤销仍限 PC Flow，并分别依赖真实目录、operations、节点策略、revision、保存锁与处理器。

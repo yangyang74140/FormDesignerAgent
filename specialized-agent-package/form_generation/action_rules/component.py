@@ -3,7 +3,8 @@
 from typing import Any, Mapping
 import re
 
-from ..components import FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
+from ..components import CREATION_COMPONENTS, LIFECYCLE_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
+from ..creation import validate_creation
 from ..completion import normalize_field_options
 from ..host import CapabilityUnavailable, explicitly_unsaved, reject_properties, require_component, target_node_id, validate_writable_props
 
@@ -47,7 +48,7 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
     client_ref = _text(payload.get("clientRef"))
     if not client_ref or not CLIENT_REF_PATTERN.fullmatch(client_ref):
         raise ValueError("新增组件必须包含合法 clientRef")
-    if component not in FLOW_COMPONENTS:
+    if component not in CREATION_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持组件: {component}。")
     require_component(component, context.get("capabilities"), context=context, creation=True)
     if "props" in payload and not isinstance(payload["props"], Mapping):
@@ -58,6 +59,7 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
     if component in OPTION_COMPONENTS:
         validate_writable_props(component, {"options": props.get("options")}, context.get("capabilities"), creation=True, context=context)
         normalize_field_options(props, context)
+    validate_creation(component, props, context)
 
 
 def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
@@ -68,7 +70,7 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
     if "name" in changes or "identifiers" in changes:
         raise ValueError("现有字段 props.name 不可修改")
     component = _text(nodes.get(node_id, {}).get("componentName"))
-    if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
+    if component in PROPERTY_COMPONENTS and component not in LIFECYCLE_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 当前仅登记语义属性规则，请使用 form.property.change；不支持原始 props 修改。")
     validate_writable_props(component, changes, context.get("capabilities"), context=context)
     if "options" in changes:
@@ -81,7 +83,7 @@ def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes:
     node_id = target_node_id(payload, context)
     component = _text(nodes.get(node_id, {}).get("componentName"))
     if component not in OPTION_COMPONENTS:
-        if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
+        if component in PROPERTY_COMPONENTS and component not in LIFECYCLE_COMPONENTS:
             raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 不支持平面选项动作，请使用已登记的语义属性路径。")
         raise ValueError(f"{component or node_id} 不支持 options")
     validate_writable_props(component, {"options": payload.get("options")}, context.get("capabilities"), context=context)
@@ -98,10 +100,12 @@ def validate_remove(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
 
 def validate_convert(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
     node = nodes.get(target_node_id(payload, context), {})
+    if _text(node.get("componentName")) not in LIFECYCLE_COMPONENTS:
+        raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "此组件不在既有转换范围，请使用已登记语义属性路径。")
     if not explicitly_unsaved(node):
         raise ValueError("首期只允许转换明确标记为未保存的新字段")
     component = _text(payload.get("componentName") or payload.get("targetComponentName"))
-    if component not in FLOW_COMPONENTS:
+    if component not in LIFECYCLE_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持目标组件: {component}。")
     require_component(component, context.get("capabilities"), context=context, creation=True)
 

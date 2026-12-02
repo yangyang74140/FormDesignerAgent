@@ -9,11 +9,11 @@ from .field_questions import (CLARIFICATION_ROUNDS, collect_custom_values, group
                               review_question)
 
 SLOT_KEYS = {
-    "semantics": {"label", "name", "component_name", "required", "placeholder", "options"},
+    "semantics": {"label", "name", "component_name", "required", "placeholder", "options", "props"},
     "control": {"component_name"},
     "validation": {"required"},
     "data_source": {"options"},
-    "properties": {"placeholder"},
+    "properties": {"placeholder", "props"},
 }
 
 def _digest(value):
@@ -39,11 +39,15 @@ def _patch(fields, group, patch):
     if slot == "semantics":
         if not set(values) & {"label", "name"}:
             raise ValueError("语义候选必须包含字段名称")
-        if (set(values) - {"label", "name"} or unset) and not {"label", "name", "component_name"} <= set(values):
+        from .creation import requires_name
+        core = {"label", "component_name"} | ({"name"} if requires_name(values.get("component_name", fields[group["field"]].get("component_name"))) else set())
+        if (set(values) - {"label", "name"} or unset) and not core <= set(values):
             raise ValueError("完整语义候选必须同时给出 label/name/component_name")
     for key, value in values.items():
         if key == "required":
             valid = type(value) is bool
+        elif key == "props":
+            valid = isinstance(value, dict)
         elif key == "options":
             valid = isinstance(value, list) and all(
                 isinstance(item, dict) and set(item) == {"label", "value"}
@@ -65,8 +69,11 @@ def _validate_fields(fields):
     if not isinstance(fields, list) or not fields or not all(isinstance(field, dict) for field in fields):
         raise ValueError("字段草稿必须为非空对象数组")
     for field in fields:
-        required = {"client_ref", "component_name", "label", "name"}
-        if not required <= set(field) or set(field) - required - {"required", "placeholder", "options"}:
+        from .creation import requires_name, validate_creation
+        required = {"client_ref", "component_name", "label"}
+        if requires_name(field.get("component_name")):
+            required.add("name")
+        if not required <= set(field) or set(field) - required - {"required", "placeholder", "options", "props"}:
             raise ValueError("字段草稿只能包含既有七个字段槽位，明确要求无法表达时必须拒绝")
         if any(not isinstance(field[k], str) or not field[k].strip() for k in required):
             raise ValueError("字段身份、名称、标签及类型必须是非空文本")

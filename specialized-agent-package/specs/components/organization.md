@@ -1,5 +1,7 @@
 # 人员、部门与收发文单位
 
+2026-12-02 更新：三类已纳入受控创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)。下文十种／七槽位／未接入为此前转换时点；本轮实际接入与验证见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。人员审计开关和单位本地树级数不归为目录接口暂缓；默认人员／部门／单位选择等暂缓项及PC Flow门禁保持。
+
 真实组件身份为 `PersonSelect`（人员选择）、`DepartmentSelect`（部门选择）、`CorrespondenceUnit`（收发文单位）。规则位于各同名定义与 `definitions/_shared/organization.py`，属性与说明路径仍限既有契约；基础字段十种、七槽位 IR 不扩展。当前真实 AI `property-engine-catalog.ts` 仍只有七类组件，三类目录与专用 handler 均未接入；本地规则与测试授权不代表真实宿主已开放。
 
 ## 公共子集

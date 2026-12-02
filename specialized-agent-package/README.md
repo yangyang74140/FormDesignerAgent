@@ -41,7 +41,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 2026-12-01 数字 `NumberPicker` 按用户25项面板清单及其子配置固定公共组合，保留32条本地语义，身份保护、接口暂缓、保存锁与宿主缺口不变。原始新增／修改仅限既有基础字段键，其他配置走语义处理器，宿主扩权不能开放任意样式或运行时键。ai-chat 补齐八项数字属性中文名、类型／金额大写选项及默认／范围摘要，需更新消费构建。完整范围见[数字规范](./specs/components/number.md#当前面板范围2026-12-01)。
 
-2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。真实宿主的单／复选框 create 白名单、属性目录及颜色开关处理器仍待接入，接口依赖配置继续暂缓，新增七槽位及 PC Flow 属性门禁保持现有范围。
+2026-11-30 继续全量转换单选框 `Radio.Group`、复选框 `CheckboxGroup`、下拉单选 `SelectSingle`、下拉复选 `SelectMulti`：新增单／复选框属性注册与单选框生成链路，补全选项补丁、默认项启用／同步、颜色原子处理、排列和下拉专有配置。标准中文名与真实面板一致，保留下拉多选／复选框组为识别别名；来源、模式差异和限制见[选项族](./specs/components/choice.md)。**以下“真实宿主仍待接入”仅是2026-11-30历史状态，不是当前结论。** 2026-12-02 经用户授权，指定本地宿主已接入 `Radio.Group` 的 Flow 创建及20条非暂缓 PC Flow 属性（含颜色和静态父关系）；`CheckboxGroup` 仍待接入。接口依赖配置继续暂缓，新增七槽位及 PC Flow 属性门禁保持现有范围。详见[本地接入记录](../doc/ai-chat-property-edit-integration.md#2026-12-02-radiogroup-宿主授权接入)。
 
 2026-11-30 转换日期 `DatePicker`、日期区间 `RangePicker`、级联选择 `CascaderSelect`、附件 `Upload` 的属性规则，分别见[日期](./specs/components/temporal.md#datepicker-完整来源复核2026-11-30)、[日期区间](./specs/components/date-range.md)、[级联选择](./specs/components/cascader.md)、[附件](./specs/components/attachment.md)。后三类只登记属性及说明路径，未扩展基础字段生成和七槽位 IR；真实宿主属性目录仍需接入。完整来源处置与已知缺口见[核验清单](../doc/component-property-inventory.md#2026-11-30-日期日期区间级联选择附件转换复核)和[属性待办](../component-property-backlog.md)，接口依赖配置继续暂缓。
 
@@ -55,16 +55,24 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 ## 组件与属性知识说明
 
-“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含三十七种组件，十种支持基础字段生成、三十七种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
+“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含三十七种组件，当前均有受控创建登记、三十七种已登记属性规则；创建键与已有属性范围分别校验，未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
 
 说明使用已有 `{form_proposal: proposal}`、`form_agent_proposal.v1`、`status=no_change`，内容在 summary，无 actions、presentation 或新增卡片；不改画布、不要求空表确认、不读取属性当前值或 resolvedProperties。属性规则不是宿主写入授权，也不保证覆盖设计器全部组件或面板项。当前值查询仍用 `property_query + form.property.query`，保留 readable/query、节点策略、revision 与 PC Flow 校验。详情见[说明查询契约](./specs/properties.md#组件与属性知识说明2026-11-30)。新增模块为 `form_generation/reference.py`，回归入口为 `tests/test_component_reference.py`。
+
+## 2026-12-02 批量创建与属性接入
+
+用户已授权33类组件同时打通新增和已有属性配置。当前本地创建登记37类：原Input、Input.TextArea、NumberPicker、TimePicker保留基础创建收口，另33类使用与指定宿主 `component-creation-catalog.ts` 对齐的显式静态schema；详见[逐类创建矩阵](./specs/components/README.md#2026-12-02-受控创建矩阵)。`form.field.define`增加可选受控props，原始新增共用校验，不开放任意JSON或完整Schema。辅助及ProjectId命名例外不强造数据库name；Calculate不允许required、Switch仅false。旧修改／转换10类范围独立保留。
+
+基础槽位与props同语义重复明确拒绝；核心信息与真实选项完整性不能绕过。复杂默认与资料来源由真实meta初始化，不用后补修改本批clientRef绕过创建授权。33类props经真实宿主context编译均ready；创建边界修正后的全套回归635项通过。已有属性的目录、handler、节点策略与set/clear/reset实际存储仍单独验收，创建成功不能证明全部属性可改。接口暂缓、PC Flow语义属性、身份、保存锁、before/revision、依赖及原子应用保护保持。
+
+本节更新此前“十种基础字段／七槽位／仅属性登记”的历史创建限制；既有转换来源与暂缓项仍有效。未升级版本、打包、覆盖样例或ZIP，源码接入不代表实际模型、消费构建或线上部署已验收。
 
 ## 支持范围
 
 字段生成支持单层 Flow 表单（包括已保存画布），依据实际结构和宿主能力校验，不限制 FormSchema 版本：
 
 - 根据自然语言一次性生成完整字段列表，例如“员工入职登记表”。
-- 支持 `Input`、`Input.TextArea`、`DatePicker`、`TimePicker`、`NumberPicker`、`Radio.Group`、`SelectSingle`、`SelectMulti`、`CheckboxGroup`、`Switch`。
+- 支持37类本地受控创建组件，逐类静态键及辅助／命名例外见[创建矩阵](./specs/components/README.md#2026-12-02-受控创建矩阵)；创建与已有属性分别取宿主真实授权交集。
 - 字段定义只编译为顶层 `form.add_component` actions；ai-chat 从同一动作草稿派生展示行，用户编辑直接写回 payload。
 - 修改现有字段属性或选项，在根层或真实锚点前后插入，删除、移动组件。
 - 仅转换明确标记为未保存的新字段；有损转换先澄清。
@@ -91,7 +99,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 缺少 `form.add_component`、动作版本、组件目录或空白画布证明时，编译器拒绝生成完整表单。字段 `name`、`clientRef`、选项值和可写属性均由 Python 编译器校验。
 
-组件候选按本地十种组件与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。可补齐的字段名称、类型及真实选项缺口进入[结构完整性澄清](#提案确认前的结构完整性1236)，其他非法字段值或引用继续按校验失败中止。
+组件候选按本地37类受控创建规则与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。可补齐的字段名称、类型及真实选项缺口进入[结构完整性澄清](#提案确认前的结构完整性1236)，其他非法字段值或引用继续按校验失败中止。
 
 目录授权针对本轮新增或修改，不要求完整快照中的未修改节点也在新增目录中。例如画布已有 `DepartmentSelect`，用户要求“生成学生信息表：字段有姓名”时，保留部门节点，仅追加已授权的 `Input` 姓名字段；不能因此整批拒绝，也不生成额外部门字段。既有节点仍须满足单层结构、非空组件名与唯一非空 ID，命名、位置、字段数和非空画布禁止覆盖等检查保留。请求新增或修改未授权组件仍明确拒绝。详见[组件动作边界](./specs/actions.md#组件动作)。
 
@@ -196,7 +204,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 `completion.py` 将可补齐的业务信息缺口转成 `needs_clarification` / `clarificationKind=form_completion` / `FORM_INFORMATION_REQUIRED`：form_fields 无字段、字段定义缺名称或类型、选项缺失／空值／非法对象／空显示名或业务值／重复值／超过数量限制。原始新增选项组件及已有节点的 options 更新（含 update_component.changes.options）同样检查选项，防止通过原始动作绕过。其他非法身份、引用、位置、未知属性或缺少能力仍按既有失败／unsupported 规则处理，不把系统错误伪装成可用业务选择。
 
-非执行 `formCompletion` 冻结整份输入 IR、当前待补齐位置和槽位、宿主指纹及编译标志；没有顶层 actions/mode/actionVersion/presentation。等待调用已有原生 clarification.request，每次只问一项，复用组件候选和选项解析规则；除下述已确认的新增性别同名值约定外，真实业务值必须由用户提供，不猜值、不将选项组件换成文本框，不用默认选项占位。回答只替换当前业务槽位，已有字段、选项中用户要求保留的内容、动作顺序、目标和其他配置不得静默改写；提示用户提供完整修正选项，避免丢失原有部分。无字段时先收集一个字段名称，再问类型；技术身份沿用确定性 field_N 分配并交原命名规则复验。
+非执行 `formCompletion` 冻结整份输入 IR、当前待补齐位置和槽位、宿主指纹及编译标志；没有顶层 actions/mode/actionVersion/presentation。受控创建 `props.options` 与字段基础槽位、已有画布的嵌套字段草稿共用业务问答补齐，其他静态配置和动作顺序保持不变；类型候选仍取本地创建规则与当前宿主模式、授权的交集，保留标准中文名和既有识别别名。等待调用已有原生 clarification.request，每次只问一项，复用组件候选和选项解析规则；除下述已确认的新增性别同名值约定外，真实业务值必须由用户提供，不猜值、不将选项组件换成文本框，不用默认选项占位。回答只替换当前业务槽位，已有字段、选项中用户要求保留的内容、动作顺序、目标和其他配置不得静默改写；提示用户提供完整修正选项，避免丢失原有部分。无字段时先收集一个字段名称，再问类型；技术身份沿用确定性 field_N 分配并交原命名规则复验。
 
 1.2.43 修复已有画布追加“姓名和性别”时，field_draft 内部编译返回 form_completion 却被 compile_draft 升级为 ValueError 的路径。本地已复现与“需要补齐性别”相同的失败摘要。现在补齐位置可指向嵌套基线字段或候选补丁，保留整份 IR、两个新增字段及插入位置；基线选项回答即完成同字段 data_source 歧义，不重复提问。仍有其他组时继续原分组引导，候选补丁补齐后仍须选择候选；没有剩余组则整批编译后直接交付确认卡。取消、暂停、稳定重放及宿主指纹检查沿用原规则。
 

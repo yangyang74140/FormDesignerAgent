@@ -9,7 +9,8 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from .action_rules import ACTION_KINDS, CLIENT_REF_PATTERN, action_capabilities, validate_action
-from .components import FLOW_COMPONENTS, OPTION_COMPONENTS
+from .components import FLOW_COMPONENTS, CREATION_COMPONENTS, OPTION_COMPONENTS
+from .creation import RESTRICTED_COMPONENTS, props_schema, requires_name, validate_creation
 from .host import (
     CapabilityUnavailable, component_catalog, component_names, node_index, reject_properties,
     require_component, target_node_id, validate_writable_props, writable_props,
@@ -42,21 +43,21 @@ _FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """Return controlled IR, narrowing generation to the current host catalog."""
     context = normalize_host_context(context) if context is not None else None
-    available = component_names(context.get("capabilities")) if context is not None else set(FLOW_COMPONENTS)
+    available = component_names(context.get("capabilities")) if context is not None else set(CREATION_COMPONENTS)
     if context is not None:
         allowed = set()
         for component in available:
             try:
                 require_flow(context)
                 writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
-                if not {"label", "name"} <= writable:
+                if not ({"label", "name"} if requires_name(component) else {"label"}) <= writable:
                     continue
-                validate_writable_props(component, {"label": "", "name": ""}, context.get("capabilities"), creation=True, context=context)
+                validate_writable_props(component, {key: "" for key in ({"label", "name"} if requires_name(component) else {"label"})}, context.get("capabilities"), creation=True, context=context)
                 allowed.add(component)
             except CapabilityUnavailable:
                 pass
         available = allowed
-    components = [component for component in FLOW_COMPONENTS if component in available]
+    components = [component for component in CREATION_COMPONENTS if component in available]
     capabilities = [
         {
             "capability": "proposal.begin",
@@ -97,7 +98,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
             ),
             "slots_schema": {
                 "type": "object",
-                "required": ["client_ref", "component_name", "label", "name"],
+                "required": ["client_ref", "component_name", "label"],
                 "additionalProperties": False,
                 "properties": {
                     "client_ref": {
@@ -186,6 +187,26 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
             },
         },
     ]
+    field_schema = capabilities[1]["slots_schema"]
+    branches = []
+    for component in components:
+        writable = writable_props(component, context.get("capabilities"), creation=True, context=context) if context is not None else None
+        branch = deepcopy(field_schema)
+        branch["properties"]["component_name"] = {"const": component}
+        if requires_name(component):
+            branch["required"].append("name")
+        if component not in RESTRICTED_COMPONENTS:
+            branch["properties"]["props"] = props_schema(component, writable)
+        branches.append(branch)
+    merged_props = {}
+    for branch in branches:
+        for key, schema in branch["properties"].get("props", {}).get("properties", {}).items():
+            if key not in merged_props:
+                merged_props[key] = schema
+            elif merged_props[key] != schema:
+                merged_props[key] = {"anyOf": [merged_props[key], schema]}
+    field_schema["properties"]["props"] = {"type": "object", "additionalProperties": False, "properties": merged_props}
+    field_schema["oneOf"] = branches
     state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
     draft_begin = state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["begin"]
     draft_begin.update(deepcopy(state_schemas["proposal.begin"]))
@@ -596,7 +617,7 @@ def _compile_field(
 ) -> dict[str, Any]:
     client_ref = _text(slots.get("client_ref"))
     component = _text(slots.get("component_name"))
-    unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options"}
+    unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options", "props"}
     if unknown:
         reject_properties(component, unknown, "字段定义未支持这些属性")
     label = _text(slots.get("label"))
@@ -610,19 +631,28 @@ def _compile_field(
         if not available_components(context):
             raise CapabilityUnavailable("MISSING_COMPONENT_CATALOG", "没有具备新增属性授权的可用组件，无法继续字段澄清。")
         raise FormInformationRequired(slots, "component_name", "需要确认字段的组件类型")
-    if component not in FLOW_COMPONENTS:
+    if component not in CREATION_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持组件: {component}。")
     require_component(component, context.get("capabilities"))
     if not label:
         raise FormInformationRequired(slots, "label", "字段 label 不能为空")
-    _validate_field_name(name, context, seen_names)
+    if requires_name(component) or name:
+        _validate_field_name(name, context, seen_names)
 
     if "required" in slots and type(slots["required"]) is not bool:
         raise ValueError("required 必须为 boolean")
-    props: dict[str, Any] = {"label": label, "name": name}
+    extra = slots.get("props", {})
+    if "props" in slots and component in RESTRICTED_COMPONENTS:
+        reject_properties(component, {"props"}, "此组件仍使用既有基础字段槽位")
+    if not isinstance(extra, Mapping):
+        raise ValueError("字段 props 必须为有界对象")
+    duplicate = set(extra) & {key for key in ("label", "name", "required", "placeholder", "options") if key in slots}
+    if duplicate:
+        reject_properties(component, duplicate, "不得在槽位和props重复声明")
+    props: dict[str, Any] = {"label": label, **({"name": name} if name else {}), **deepcopy(dict(extra))}
     writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
     if ("required" in slots if preserve_unspecified_properties else
-            "required" in writable or slots.get("required") is True or ("required" in slots and component != "Switch")):
+            "required" in writable or slots.get("required") is True or ("required" in slots and component != "Switch")) and "required" not in props:
         props["required"] = slots.get("required") is True
     placeholder = _text(slots.get("placeholder"))
     if placeholder:
@@ -632,13 +662,15 @@ def _compile_field(
     raw_options = slots.get("options")
     if component in OPTION_COMPONENTS:
         validate_writable_props(component, {"options": raw_options}, context.get("capabilities"), creation=True, context=context)
-        props["options"] = normalize_field_options(slots, context)
+        props["options"] = normalize_field_options(extra if "options" in extra else slots, context)
     elif isinstance(raw_options, list) and raw_options:
         raise ValueError(f"{component} 不支持 options")
     validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
 
+    validate_creation(component, props, context)
     seen_refs.add(client_ref)
-    seen_names.add(name)
+    if name:
+        seen_names.add(name)
     return {
         "clientRef": client_ref,
         "componentName": component,
@@ -838,6 +870,9 @@ def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[st
             target = payload.get("target", {})
             index = len(fields) if target.get("kind") == "root" and "index" not in target else _field_insertion_index(target, fields, context)
             field = {key: deepcopy(payload[key]) for key in ("clientRef", "componentName", "props") if key in payload}
+            if payload.get("componentName") not in RESTRICTED_COMPONENTS and requires_name(payload.get("componentName")):
+                _validate_field_name(payload.get("props", {}).get("name", ""), context,
+                    {node.get("props", {}).get("name") for node in fields if node.get("props", {}).get("name")})
             fields.insert(index, field)
             continue
         if kind not in {"form.update_component", "form.update_component_options", "form.convert_component", "form.remove_component", "form.move_component"}:
@@ -886,6 +921,8 @@ def _normalize_options(value: Any, context: Mapping[str, Any]) -> list[dict[str,
     for item in value:
         if not isinstance(item, Mapping):
             raise ValueError("option 必须是对象")
+        if set(item) - {"label", "value"}:
+            reject_properties("options", set(item) - {"label", "value"}, "新增选项不能夹带身份或内部配置")
         if not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
             raise ValueError("option.label 和 option.value 必须为非空文本")
         label = _text(item.get("label"))

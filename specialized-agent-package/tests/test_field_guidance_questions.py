@@ -131,7 +131,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
             if ":custom:form:" in kw["key"]:
                 types = kw["questions"][1]["options"]
                 self.assertEqual({option["label"] for option in types},
-                                 {"单行文本", "单选框", "下拉单选", "复选框"})
+                                 {"单行文本", "单选框", "下拉单选", "复选框", "附件"})
                 self.assertEqual(len({option["id"] for option in types}), len(types))
                 return answer_form(kw["questions"])
             return choose(kw["questions"], "custom")

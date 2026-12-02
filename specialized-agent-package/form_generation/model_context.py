@@ -38,7 +38,16 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
                 metadata["create"] = {"supported": False, "writableProps": []}
         for source in sources:
             if name in PROPERTY_COMPONENTS:
-                local = get_component_rules(name).raw_property_names(creation=source is not metadata or "create" not in metadata)
+                creation = source is not metadata or "create" not in metadata
+                if creation:
+                    from .creation import creation_schemas
+                    local = set(creation_schemas(name))
+                else:
+                    local = get_component_rules(name).raw_property_names()
+                if creation:
+                    declared = source.get("writableProps", source.get("editableProps", []))
+                    source["creationPropsSchema"] = {"type": "object", "additionalProperties": False,
+                        "properties": {key: value for key, value in creation_schemas(name).items() if isinstance(declared, list) and key in declared}}
                 if local is not None:
                     for key in ("writableProps", "editableProps"):
                         if isinstance(source.get(key), list):

@@ -35,7 +35,7 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             result = PROPOSAL.compile_form_proposal(describe(component_name=label), {})["output"]["form_proposal"]
             self.assertEqual(result["status"], "no_change", result)
             self.assertIn(f"`{name}`", result["summary"])
-            self.assertIn("不能通过 form.field.define 新增", result["summary"])
+            self.assertTrue(index[name]["creationRegistered"])
             assert_non_executable(self, result)
 
     def test_requested_component_labels_and_rule_metadata_are_registered(self):
@@ -132,9 +132,8 @@ class PropertyOnlyComponentTests(unittest.TestCase):
         for name, label in PROPERTY_ONLY.items():
             context = deepcopy(blank_context())
             context["capabilities"]["components"][name] = {"writableProps": ["label", "name", "required", "placeholder"]}
-            result = compile_fields([{"client_ref": "new_field", "component_name": name, "label": label, "name": "new_field"}], context)
-            self.assertEqual(result["status"], "unsupported", result)
-            assert_non_executable(self, result)
+            result = compile_fields([{"client_ref": "new_field", "component_name": name, "label": label, **({"name": "new_field"} if name not in {"CustomText", "CustomButton", "Divider", "CustomParagraph", "CustomSlider", "PowerPoint", "ProjectId"} else {})}], context)
+            self.assertEqual(result["status"], "ready", result)
 
     def test_raw_creation_conversion_and_options_cannot_bypass_registration(self):
         for name, label in PROPERTY_ONLY.items():
@@ -158,8 +157,10 @@ class PropertyOnlyComponentTests(unittest.TestCase):
                         {"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "mode": "append", "request_intent": "other"}},
                         {"capability": action, "slots": {"payload": payload}},
                     ], context)
-                    self.assertEqual(result["status"], "unsupported", result)
-                    assert_non_executable(self, result)
+                    accepted = action == "form.add_component" and name not in {"CustomText", "CustomButton", "Divider", "CustomParagraph", "CustomSlider", "PowerPoint", "ProjectId"}
+                    self.assertEqual(result["status"], "ready" if accepted else "unsupported", result)
+                    if not accepted:
+                        assert_non_executable(self, result)
                     self.assertEqual(context, original)
 
     def test_raw_updates_cannot_bypass_semantic_rules(self):
