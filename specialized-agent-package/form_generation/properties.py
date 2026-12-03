@@ -52,18 +52,31 @@ def property_capabilities() -> list[dict[str, Any]]:
     return [{"capability": name, "semantics": text, "slots_schema": {"type": "object", "required": required, "additionalProperties": False, "properties": props}} for name, required, props, text in definitions]
 
 
-def _json_safe(value: Any, depth: int = 0) -> bool:
-    if depth > 30:
+def _json_safe(value: Any, depth: int = 0, *, max_depth: int = 30) -> bool:
+    if depth > max_depth:
         return False
     if value is None or type(value) in (str, bool, int):
         return True
     if type(value) is float:
         return math.isfinite(value)
     if isinstance(value, list):
-        return len(value) <= 1000 and all(_json_safe(v, depth + 1) for v in value)
+        return len(value) <= 1000 and all(_json_safe(v, depth + 1, max_depth=max_depth) for v in value)
     if isinstance(value, dict):
-        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"} and _json_safe(v, depth + 1) for k, v in value.items())
+        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"} and _json_safe(v, depth + 1, max_depth=max_depth) for k, v in value.items())
     return False
+
+
+def _context_json_safe(context: dict[str, Any]) -> bool:
+    # A bounded 16-level tree schema nests metadata deeper than its actual values.
+    catalog_keys = {"components", "componentCatalog", "componentCapabilities", "propertyCatalog"}
+    caps = context.get("capabilities")
+    if not isinstance(caps, dict):
+        return _json_safe(context)
+    if len(caps) > 1000:
+        return False
+    metadata = {key: caps[key] for key in catalog_keys if key in caps}
+    shallow = {**context, "capabilities": {key: value for key, value in caps.items() if key not in catalog_keys}}
+    return _json_safe(shallow) and _json_safe(metadata, depth=2, max_depth=96)
 
 
 def _id(prefix: str, value: Any) -> str:
@@ -295,7 +308,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         proposal.pop(key, None)
     proposal.update(contractVersion=CHANGE_CONTRACT, diagnostics=[])
     try:
-        if not isinstance(context, dict) or not isinstance(items, list) or not _json_safe(items) or not _json_safe(context):
+        if not isinstance(context, dict) or not isinstance(items, list) or not _json_safe(items) or not _context_json_safe(context):
             _reject("INVALID_INPUT", "属性请求或宿主上下文不是有限 JSON 数据。")
         context = deepcopy(context)
         context["canvas"] = canonical_canvas(context.get("canvas"))

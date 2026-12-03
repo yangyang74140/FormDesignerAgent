@@ -7,10 +7,10 @@ import re
 
 from .components import COMPONENT_ALIASES, COMPONENT_LABELS as STANDARD_COMPONENT_LABELS, FIELD_COMPONENTS, OPTION_COMPONENTS
 from .host import CapabilityUnavailable, component_names, writable_props
+from .creation import FIELD_KEYS, field_properties_schema, validate_field_shape
 
 MAX_ROUNDS = 128
 MAX_QUESTIONS = 120
-FIELD_KEYS = {"client_ref", "name", "label", "component_name", "required", "placeholder", "options"}
 COMPONENT_LABELS = {
     **STANDARD_COMPONENT_LABELS,
     "Input": "单行输入框", "Input.TextArea": "多行输入框", "DatePicker": "日期",
@@ -23,11 +23,12 @@ LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我�
 PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
 
 
-def requirements_schema():
+def requirements_schema(context=None):
     return {"type": "object", "additionalProperties": False, "required": ["fields"], "properties": {
         "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "properties": {
-                **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options"}},
+                **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "properties"}},
+                "properties": field_properties_schema(context),
                 "required": {"type": "boolean"},
                 "options": {"type": "array", "items": {"type": "object", "additionalProperties": False,
                     "required": ["label", "value"], "properties": {"label": {"type": "string"}, "value": {"type": "string"}}}},
@@ -40,20 +41,8 @@ def requirements_schema():
 def validate_fields(fields):
     if not isinstance(fields, list) or not 1 <= len(fields) <= 20:
         raise ValueError("待澄清字段必须为1至20个部分字段对象")
-    for field in fields:
-        if not isinstance(field, dict) or set(field) - FIELD_KEYS:
-            raise ValueError("待澄清字段只能使用已支持的七个字段槽位")
-        for key, value in field.items():
-            if key == "required":
-                valid = type(value) is bool
-            elif key == "options":
-                valid = isinstance(value, list) and all(
-                    isinstance(o, dict) and set(o) == {"label", "value"}
-                    and all(isinstance(v, str) and v.strip() for v in o.values()) for o in value)
-            else:
-                valid = isinstance(value, str) and bool(value.strip())
-            if not valid:
-                raise ValueError(f"待澄清字段值非法: {key}")
+    for index, field in enumerate(fields):
+        validate_field_shape(field, index=index)
 
 
 def freeze_requirements(value, proposal_id, fingerprint):

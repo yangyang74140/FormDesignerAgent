@@ -46,7 +46,8 @@ def validate_position(value: Any, nodes: Mapping[str, Any], context: Mapping[str
         raise ValueError(f"首期单层 Flow 不支持 target.kind: {kind}")
 
 
-def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
+def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str], *,
+                 semantic_creation: bool = False) -> None:
     component = _text(payload.get("componentName"))
     client_ref = _text(payload.get("clientRef"))
     if not client_ref or not CLIENT_REF_PATTERN.fullmatch(client_ref):
@@ -57,8 +58,17 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
     if "props" in payload and not isinstance(payload["props"], Mapping):
         raise ValueError("新增组件 props 必须是对象")
     props = payload.get("props", {})
-    validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
-    if component not in FLOW_COMPONENTS:
+    if semantic_creation:
+        from ..creation import BASIC_PROPERTIES, validate_creation_properties
+        basic = {key: value for key, value in props.items() if key in BASIC_PROPERTIES}
+        validate_writable_props(component, basic, context.get("capabilities"), creation=True, context=context)
+        values = {key: value for key, value in props.items() if key not in BASIC_PROPERTIES}
+        semantic = validate_creation_properties(component, basic, values, context,
+                                                field={"component_name": component, **basic})
+        payload["props"] = {**basic, **semantic}
+    else:
+        validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
+    if semantic_creation or component not in FLOW_COMPONENTS:
         validate_writable_props(component, {"label": props.get("label"), "name": props.get("name")},
                                 context.get("capabilities"), creation=True, context=context)
         if any(not isinstance(props.get(key), str) or not props[key].strip() for key in ("label", "name")):

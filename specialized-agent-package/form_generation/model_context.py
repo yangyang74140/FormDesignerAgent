@@ -55,7 +55,12 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
                     validate_scope(definition, context, f"{name}.{prop}")
                     if name in PROPERTY_COMPONENTS:
                         rules = get_component_rules(name)
-                        if source is metadata and rules.canonical_property(prop) not in rules.properties:
+                        if source is not metadata:
+                            from .creation import creation_enabled, locally_creatable, validate_creation_definition
+                            if not creation_enabled(context) or not locally_creatable(name, prop):
+                                continue
+                            validate_creation_definition(name, prop, definition, context)
+                        elif rules.canonical_property(prop) not in rules.properties:
                             unregistered.add(prop)
                             continue
                         display = rules.property_metadata(prop)
@@ -77,7 +82,7 @@ def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
                                 display["options"] = options
                             definition = {**definition, **display}
                     allowed[prop] = definition
-                except CapabilityUnavailable:
+                except (CapabilityUnavailable, Rejected):
                     continue
             source["properties"] = allowed
             for key in ("writableProps", "editableProps"):

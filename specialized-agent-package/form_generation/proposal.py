@@ -20,6 +20,9 @@ from .properties import compile_property_request, property_capabilities
 from .drafts import set_action_draft
 from .completion import FormInformationRequired, freeze_completion, normalize_field_options
 from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
+from .creation import (FieldConfigurationError, creation_version, field_properties_schema,
+                       field_value_error, semantic_creation_in, validate_creation_properties,
+                       validate_creation_action_versions)
 
 FORM_AGENT_PROTOCOL = "form-agent.v1"
 FORM_PROPOSAL_CONTRACT = "form_agent_proposal.v1"
@@ -109,6 +112,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
                     "name": {"type": "string"},
                     "required": {"type": "boolean"},
                     "placeholder": {"type": "string"},
+                    "properties": field_properties_schema(context),
                     "options": {
                         "type": "array",
                         "items": {
@@ -145,7 +149,9 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
                                 "required": ["field", "slot", "reason", "options"],
                                 "properties": {
                                     "field": {"type": "integer", "minimum": 0},
-                                    "slot": {"type": "string", "enum": ["semantics", "control", "validation", "data_source", "properties"]},
+                                    "slot": {"type": "string", "enum": ["semantics", "control", "validation", "data_source", "properties"],
+                                             "description": "字段名称已明确且仅类型待定时用 control；名称或用途未定才用 semantics，不重复询问已明确的字段名称。"},
+                                    "property": {"type": "string", "description": "properties 组可指定已授权的组件语义属性名；未指定时沿用占位提示。"},
                                     "reason": {"type": "string"},
                                     "options": {"type": "array", "maxItems": 20, "items": {
                                         "type": "object", "additionalProperties": False,
@@ -187,6 +193,8 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
         },
     ]
     state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
+    field_schema = state_schemas[_FIELD_CAPABILITY]
+    state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["fields"]["items"] = deepcopy(field_schema)
     draft_begin = state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["begin"]
     draft_begin.update(deepcopy(state_schemas["proposal.begin"]))
     draft_begin["additionalProperties"] = False
@@ -201,7 +209,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
     for entry in capabilities:
         if entry["capability"] in _STATE_CAPABILITIES:
             schema = entry["slots_schema"]
-            schema["properties"]["field_requirements"] = requirements_schema()
+            schema["properties"]["field_requirements"] = requirements_schema(context)
             schema["properties"]["request_intent"] = {
                 "type": "string", "enum": ["form_creation", "field_change", "other"],
                 "description": "根据原始需求分类：生成表单、增删改字段或其他；不能因画布为空将字段操作改判为生成表单。",
@@ -288,6 +296,8 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
         }]}, step_context)
         items = ir_payload.get("plan_items", [ir_payload]) if isinstance(ir_payload, Mapping) else [ir_payload]
         result["output"]["form_proposal"]["proposalId"] = _proposal_id(normalize_host_context(step_context), items)
+        if isinstance(error, FieldConfigurationError):
+            result["output"]["form_proposal"]["diagnostics"] = [deepcopy(error.diagnostic)]
         return result
 
 
@@ -379,13 +389,14 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
                 raise ValueError("字段草稿与澄清意图不一致")
             base["clarificationKind"] = "field_addition"
             from .field_guidance import freeze_draft
+            from .field_questions import group_title
 
             if "scenario_options" in slots or "choices" in slots:
                 raise ValueError("字段槽位引导不能混入场景菜单或普通 choices")
             draft = freeze_draft(slots["field_draft"], context)
             base["fieldGuidance"] = draft
-            base["summary"] = "选择新增字段。"
-            base["question"] = "选择字段"
+            base["question"] = group_title(draft["groups"])
+            base["summary"] = "选择新增字段类型。" if base["question"] == "选择字段类型" else "选择新增字段。"
         if "scenario_options" in slots:
             from .guidance import scenario_options
 
@@ -509,8 +520,14 @@ def _compile_form_fields(
             candidate_fields = [node for node in candidate_fields if node.get("id") not in removed]
             position = _field_insertion_index(None, candidate_fields, context)
         field_slots = item.get("slots") if isinstance(item.get("slots"), Mapping) else {}
-        field = _compile_field(field_slots, context, seen_refs, seen_names,
-                               preserve_unspecified_properties=preserve_unspecified_properties)
+        try:
+            field = _compile_field(field_slots, context, seen_refs, seen_names,
+                                   preserve_unspecified_properties=preserve_unspecified_properties)
+        except FieldConfigurationError as error:
+            error.diagnostic["fieldIndex"] = index
+            error.diagnostic["actionId"] = f"add-field-{index + 1:03d}"
+            error.diagnostic["path"] = f"actions.add-field-{index + 1:03d}.payload.props.{error.diagnostic['property']}"
+            raise
         if _is_field_node(field) and sum(_is_field_node(node) for node in candidate_fields) >= max_fields:
             raise ValueError(f"字段数量超过宿主限制: {max_fields}")
         candidate_fields.insert(position, field)
@@ -525,6 +542,14 @@ def _compile_form_fields(
             },
         })
 
+    if any(item.get("slots", {}).get("properties") for item in field_items):
+        field_slots = next(item["slots"] for item in field_items if item.get("slots", {}).get("properties"))
+        try:
+            version = creation_version(context, mode)
+            validate_creation_action_versions(actions, context, mode)
+        except CapabilityUnavailable as error:
+            raise FieldConfigurationError(error.code, field_slots, next(iter(field_slots["properties"])), str(error)) from error
+        base["catalogVersion"] = context["capabilities"]["catalogVersion"]
     set_action_draft(
         base, actions, mode=mode, action_version=version,
         kind=CHANGE_KIND if mode == "append" else CREATE_KIND, title=_proposal_title(slots, context),
@@ -597,15 +622,17 @@ def _compile_field(
     client_ref = _text(slots.get("client_ref"))
     requested_component = _text(slots.get("component_name"))
     component = COMPONENT_ALIASES.get(requested_component, requested_component)
-    unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options"}
+    unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options", "properties"}
     if unknown:
-        reject_properties(component, unknown, "字段定义未支持这些属性")
+        prop = sorted(unknown)[0]
+        prefix = "暂时还不支持禁用" if prop == "disabled" else "暂时还不支持所请求的属性"
+        raise FieldConfigurationError("UNSUPPORTED_PROPERTY", slots, prop, prefix + "；组件配置须使用已授权的属性规则。")
     label = _text(slots.get("label"))
     name = _text(slots.get("name"))
     if not client_ref or not CLIENT_REF_PATTERN.fullmatch(client_ref):
-        raise ValueError(f"clientRef 非法: {client_ref or '<empty>'}")
+        raise field_value_error(slots, "client_ref", f"clientRef 非法: {client_ref or '<empty>'}")
     if client_ref in seen_refs:
-        raise ValueError(f"重复 clientRef: {client_ref}")
+        raise field_value_error(slots, "client_ref", f"重复 clientRef: {client_ref}")
     if not component:
         from .field_clarification import available_components
         if not available_components(context):
@@ -616,13 +643,16 @@ def _compile_field(
     require_component(component, context.get("capabilities"))
     if not label:
         raise FormInformationRequired(slots, "label", "字段 label 不能为空")
-    _validate_field_name(name, context, seen_names)
+    try:
+        _validate_field_name(name, context, seen_names)
+    except ValueError as error:
+        raise field_value_error(slots, "name", str(error)) from error
 
     if "required" in slots and type(slots["required"]) is not bool:
-        raise ValueError("required 必须为 boolean")
+        raise field_value_error(slots, "required", "必须为布尔值。")
     props: dict[str, Any] = {"label": label, "name": name}
     writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
-    if ("required" in slots if preserve_unspecified_properties else
+    if ("required" in slots if preserve_unspecified_properties or slots.get("properties") else
             "required" in writable or slots.get("required") is True or ("required" in slots and component != "Switch")):
         props["required"] = slots.get("required") is True
     placeholder = _text(slots.get("placeholder"))
@@ -636,7 +666,13 @@ def _compile_field(
         props["options"] = normalize_field_options(slots, context)
     elif isinstance(raw_options, list) and raw_options:
         raise ValueError(f"{component} 不支持 options")
-    validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
+    for prop, value in props.items():
+        try:
+            validate_writable_props(component, {prop: value}, context.get("capabilities"), creation=True, context=context)
+        except CapabilityUnavailable as error:
+            raise FieldConfigurationError(error.code, slots, prop, str(error)) from error
+    if "properties" in slots:
+        props.update(validate_creation_properties(component, props, slots["properties"], context, field=slots))
 
     seen_refs.add(client_ref)
     seen_names.add(name)
@@ -664,23 +700,41 @@ def _compile_form_actions(
     if not change_enabled(context):
         raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主未声明统一变更协议、展示组件及动作版本。")
     version = CHANGE_VERSION
+    semantic_creation = semantic_creation_in(action_items, context)
+    if semantic_creation:
+        version = creation_version(context, "append")
+        base["catalogVersion"] = context["capabilities"]["catalogVersion"]
     _require_change_target(base)
     actions = []
     batch_refs: set[str] = set()
     existing_nodes = node_index(context.get("currentSchema", {}))
     existing_refs = set(existing_nodes) | {_text(node.get("clientRef")) for node in existing_nodes.values()}
+    seen_names = _existing_field_names(context)
     for index, item in enumerate(action_items, start=1):
         action = _text(item.get("capability"))
         if action not in supported_actions:
             raise CapabilityUnavailable("ACTION_UNSUPPORTED", f"宿主未声明支持动作: {action}。")
         action_slots = item.get("slots") if isinstance(item.get("slots"), Mapping) else {}
         payload = deepcopy(action_slots.get("payload")) if isinstance(action_slots.get("payload"), Mapping) else {}
-        validate_action(action, payload, context, batch_refs)
+        action_id = _text(action_slots.get("action_id"), f"action-{index:03d}")
+        try:
+            validate_action(action, payload, context, batch_refs, semantic_creation=semantic_creation)
+            if semantic_creation and action == "form.add_component":
+                name = payload["props"]["name"]
+                try:
+                    _validate_field_name(name, context, seen_names)
+                except ValueError as error:
+                    raise FieldConfigurationError("INVALID_FIELD_NAME", {
+                        "component_name": payload["componentName"], **payload["props"]}, "name", str(error)) from error
+                seen_names.add(name)
+        except FieldConfigurationError as error:
+            error.diagnostic["actionId"] = action_id
+            error.diagnostic["path"] = f"actions.{action_id}.payload.props.{error.diagnostic['property']}"
+            raise
         if payload.get("useSelection") is True:
             if not any(payload.get(key) for key in ("nodeId", "fieldId", "containerId")):
                 payload["nodeId"] = target_node_id(payload, context)
             payload.pop("useSelection")
-        action_id = _text(action_slots.get("action_id"), f"action-{index:03d}")
         references = _action_references(payload)
         dependencies = [previous["actionId"] for previous in actions
                         if previous["action"] == "form.add_component" and previous["payload"]["clientRef"] in references]
@@ -697,6 +751,8 @@ def _compile_form_actions(
     if _text(slots.get("mode"), "append") != "append":
         raise ValueError("增量动作必须使用 append，不能替换已有表单")
     _validate_action_sequence(actions, context)
+    if semantic_creation:
+        validate_creation_action_versions(actions, context, "append")
     set_action_draft(
         base, actions, mode="append", action_version=version,
         kind=CHANGE_KIND, title=_proposal_title(slots, context),
@@ -810,7 +866,15 @@ def _compile_changes(base, slots, items, context):
     actions = [compiled[id(item)] for item in work]
     _reject_overlaps(actions)
     _validate_action_sequence(actions, context)
-    set_action_draft(base, actions, mode="append", action_version=CHANGE_VERSION,
+    version = CHANGE_VERSION
+    if any(item.get("slots", {}).get("properties") for item in fields) or semantic_creation_in(raw, context):
+        version = creation_version(context, "append")
+        base["catalogVersion"] = context["capabilities"]["catalogVersion"]
+        for action in actions:
+            if action["action"] == "form.add_component":
+                validate_action(action["action"], action["payload"], context, set(), semantic_creation=True)
+        validate_creation_action_versions(actions, context, "append")
+    set_action_draft(base, actions, mode="append", action_version=version,
                      kind=CHANGE_KIND, title=_proposal_title(slots, context))
     base["contractVersion"] = CHANGE_CONTRACT
     return base

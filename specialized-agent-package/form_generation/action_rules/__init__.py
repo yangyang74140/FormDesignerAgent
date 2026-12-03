@@ -50,7 +50,8 @@ def action_capabilities() -> list[dict[str, Any]]:
     ]
 
 
-def validate_action(action: str, payload: dict[str, Any], context: Mapping[str, Any], batch_refs: set[str]) -> None:
+def validate_action(action: str, payload: dict[str, Any], context: Mapping[str, Any], batch_refs: set[str], *,
+                    semantic_creation: bool = False) -> None:
     """Validate one payload; host authorization and batch ordering stay with the compiler."""
     require_flow(context)
     rule = _REGISTRY.get(action)
@@ -69,4 +70,7 @@ def validate_action(action: str, payload: dict[str, Any], context: Mapping[str, 
         metadata = component_catalog(context.get("capabilities")).get(node.get("componentName"), {})
         validate_scope(metadata, context, str(node.get("componentName", "组件")))
     validate_component_payload(action, payload)
+    if action == "form.add_component":
+        validate_add(payload, context, nodes, batch_refs, semantic_creation=semantic_creation)
+        return
     rule.validate(payload, context, nodes, batch_refs)

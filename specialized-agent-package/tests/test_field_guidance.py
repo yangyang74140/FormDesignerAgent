@@ -1,6 +1,7 @@
 """Frozen slot answers must reach the registered compiler without an LLM rerun."""
 
 from copy import deepcopy
+import json
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -37,10 +38,43 @@ def field_ir():
     }}
 
 
+def named_field_ir():
+    ir = field_ir()
+    draft = ir["slots"]["field_draft"]
+    entries = [
+        ("purchase_subject", "采购事项", ("Input", "Input.TextArea")),
+        ("purchase_goods", "采购物品", ("Input", "Input.TextArea")),
+        ("quantity", "数量", ("NumberPicker", "Input")),
+        ("budget", "预算金额", ("NumberPicker", "Input")),
+        ("application_note", "申请说明", ("Input.TextArea", "Input")),
+    ]
+    draft["fields"] = [{"client_ref": name, "name": name, "label": label, "component_name": types[0]}
+                       for name, label, types in entries]
+    draft["groups"] = [
+        {"field": index, "slot": "control", "reason": "组件类型待确认", "options": [
+            {"label": {"Input": "单行文本", "Input.TextArea": "多行文本", "NumberPicker": "数字"}[component],
+             "patch": {"component_name": component}} for component in types]}
+        for index, (_, _, types) in enumerate(entries)]
+    return ir
+
+
 def choose(questions, suffix="o0"):
     return {"kind": "group", "answers": {q["id"]: {
         "kind": "selected", "selected_option_id": q["id"] + ":" + suffix,
     } for q in questions}}
+
+
+def answer_inline(questions, title="邮箱", component="Input"):
+    result = choose(questions)
+    for question in questions:
+        custom = question["options"][-1]
+        if "children" in custom:
+            option = next(option for option in custom["children"]
+                          if option["id"].endswith(":component:" + component))
+            result["answers"][question["id"]] = {"kind": "text", "text": json.dumps({
+                "schema": "form_field.custom.v1", "title": title, "typeOptionId": option["id"],
+            }, ensure_ascii=False)}
+    return result
 
 
 class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
@@ -72,25 +106,19 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         questions = context.clarification.request_group.await_args.kwargs["questions"]
         self.assertEqual([len(q["options"]) for q in questions], [3, 2])
         self.assertTrue(all(q["options"][-1]["label"] == "自定义" for q in questions))
-        self.assertTrue(all(set(o) == {"id", "label"} for q in questions for o in q["options"]))
+        self.assertTrue(all(set(o) == {"id", "label"} for q in questions for o in q["options"][:-1]))
+        self.assertEqual(questions[0]["options_mode"], "tree")
+        self.assertIs(questions[0]["options"][-1]["selectable"], False)
+        self.assertNotIn("options_mode", questions[1])
 
     async def test_custom_values_use_business_answers(self):
         context = self.context()
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                return {"kind": "group", "answers": {q["id"]: (
-                    {"kind": "text", "text": "家属联系人"} if q["id"].endswith(":title") else
-                    {"kind": "selected", "selected_option_id": next(
-                        o["id"] for o in q["options"] if o["label"] == "单行文本")})
-                    for q in kw["questions"]}}
-            result = choose(kw["questions"])
-            question = kw["questions"][0]
-            result["answers"][question["id"]]["selected_option_id"] = question["id"] + ":custom"
-            return result
+            return answer_inline(kw["questions"], "家属联系人")
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["output"]["fieldSelection"]["fields"][0]["label"], "家属联系人")
-        self.assertEqual(context.clarification.request_group.await_count, 2)
+        context.clarification.request_group.assert_awaited_once()
 
     async def test_regeneration_preserves_confirmed_and_back_restores_previous(self):
         context = self.context()
@@ -229,6 +257,7 @@ class RegisteredFieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
             self.agent.register_agent(SimpleNamespace())
         steps = [call.kwargs["handler"] for call in builder.pipeline_step.call_args_list]
         context = FieldGuidanceTests().context()
+        context.clarification.request_group.side_effect = lambda **kw: answer_inline(kw["questions"], "家属联系人")
         context.inputs = "在事由后加联系人和备注，称谓和提示尚未确定"
         async def generate(**kw):
             return kw["compiler"]({"plan_items": [field_ir()]}, None)
@@ -243,3 +272,5 @@ class RegisteredFieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(context.inputs), {"form_proposal"})
         self.assertEqual(context.inputs["form_proposal"]["status"], "ready")
         self.assertEqual(len(context.inputs["form_proposal"]["actions"]), 2)
+        self.assertEqual(context.inputs["form_proposal"]["actions"][0]["payload"]["props"]["label"], "家属联系人")
+        context.clarification.request_group.assert_awaited_once()

@@ -1,18 +1,11 @@
 """User-facing clarification must remain readable and preserve compiler boundaries."""
 
 from copy import deepcopy
+import json
 import unittest
 
 import test_field_guidance as fixtures
-from test_field_guidance import choose, field_ir, guidance, slots
-
-
-def answer_form(questions, title="邮箱", component="Input"):
-    return {"kind": "group", "answers": {question["id"]: (
-        {"kind": "text", "text": title} if question["id"].endswith(":title") else
-        {"kind": "selected", "selected_option_id": next(
-            option["id"] for option in question["options"] if option["id"].endswith(":component:" + component))})
-        for question in questions}}
+from test_field_guidance import answer_inline, choose, field_ir, guidance, named_field_ir, slots
 
 
 class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
@@ -74,16 +67,15 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
             {"label": "联系人", "patch": {"label": "联系人", "name": "contact", "component_name": "Input"}}]}]
         return ir
 
-    async def test_custom_title_and_type_share_one_replayable_form(self):
+    async def test_custom_title_and_type_submit_in_the_first_replayable_group(self):
         context = self.context(self.full_semantics())
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                self.assertEqual([q["question"] for q in kw["questions"]], ["字段标题", "字段类型"])
-                self.assertEqual([q["allow_free_text"] for q in kw["questions"]], [True, False])
-                self.assertEqual(kw["questions"][0]["options"], [])
-                self.assertTrue(kw["questions"][1]["options"])
-                return answer_form(kw["questions"])
-            return choose(kw["questions"], "custom")
+            self.assertTrue(kw["key"].endswith(":inline"))
+            self.assertEqual(len(kw["questions"]), 1)
+            question = kw["questions"][0]
+            self.assertEqual((question["options_mode"], question["selection_mode"]), ("tree", "single"))
+            self.assertTrue(question["allow_free_text"])
+            return answer_inline(kw["questions"])
         context.clarification.request_group.side_effect = answer
         before = deepcopy(context.inputs)
         first = await guidance.collect_guidance(context)
@@ -96,7 +88,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         field = first["output"]["fieldSelection"]["fields"][0]
         self.assertEqual((field["label"], field["component_name"]), ("邮箱", "Input"))
         self.assertNotIn("required", field)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
         self.assert_business_questions(context)
 
     async def test_titles_remain_short_for_multiple_fields_and_long_field_names(self):
@@ -107,12 +99,58 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
                            for slot in ("control", "validation", "data_source", "properties")]
         context = self.context(ir)
         frozen = context.inputs["proposal"]["fieldGuidance"]
-        questions, _ = slots._questions(frozen, frozen["fields"], set(), 1, 0)
+        questions, _ = slots._questions(frozen, frozen["fields"], set(), 1, 0, [])
         self.assertEqual(context.inputs["proposal"]["question"], "选择字段")
-        for question in questions:
-            self.assertLessEqual(len(question["question"]), 16)
+        for question, group in zip(questions, frozen["groups"]):
+            if group["slot"] == "control":
+                self.assertEqual(question["question"], draft["fields"][0]["label"] + "用什么类型？")
+            else:
+                self.assertLessEqual(len(question["question"]), 16)
             self.assertNotIn("\n", question["question"])
             self.assertNotIn("目前建议", question["question"])
+
+    async def test_named_fields_ask_types_by_name_and_preserve_field_order(self):
+        ir = named_field_ir()
+        context = self.context()
+        context.context["capabilities"]["components"].extend([
+            {"componentName": component, "create": {"writableProps": ["name", "label"]}}
+            for component in ("Input.TextArea", "NumberPicker")])
+        context.inputs["proposal"] = fixtures.compile_items([ir], context)
+        self.assertEqual(context.inputs["proposal"]["question"], "选择字段类型")
+        result = await guidance.collect_guidance(context)
+        self.assertEqual(result["status"], "completed", result)
+        request = context.clarification.request_group.await_args.kwargs
+        self.assertTrue(request["key"].endswith(":v1:types"))
+        labels = ["采购事项", "采购物品", "数量", "预算金额", "申请说明"]
+        self.assertEqual([q["question"] for q in request["questions"]], [label + "用什么类型？" for label in labels])
+        self.assertTrue(all("children" not in q["options"][-1] for q in request["questions"]))
+        selected = result["output"]["fieldSelection"]["fields"]
+        proposal = slots.compile_draft(context.inputs["proposal"]["fieldGuidance"], selected, context)
+        self.assertEqual([a["payload"]["props"]["label"] for a in proposal["actions"]], labels)
+        self.assertEqual([a["payload"]["props"]["name"] for a in proposal["actions"]],
+                         [field["name"] for field in ir["slots"]["field_draft"]["fields"]])
+        self.assertEqual([a["payload"]["target"]["index"] for a in proposal["actions"]], [1, 2, 3, 4, 5])
+        context.clarification.request_group.assert_awaited_once()
+        self.assert_business_questions(context)
+
+    async def test_mixed_group_names_known_fields_without_naming_ambiguous_fields(self):
+        ir = field_ir()
+        draft = ir["slots"]["field_draft"]
+        draft["fields"][0]["label"] = "采购事项"
+        draft["groups"] = [
+            {"field": 0, "slot": "control", "reason": "类型待选", "options": [
+                {"label": "单行文本", "patch": {"component_name": "Input"}}]},
+            {"field": 1, "slot": "semantics", "reason": "名称待定", "options": [
+                {"label": "备注", "patch": {"label": "备注"}}]},
+        ]
+        context = self.context(ir)
+        result = await guidance.collect_guidance(context)
+        self.assertEqual(result["status"], "completed", result)
+        request = context.clarification.request_group.await_args.kwargs
+        self.assertTrue(request["key"].endswith(":inline"))
+        self.assertEqual([q["question"] for q in request["questions"]],
+                         ["采购事项用什么类型？", "第2个字段选什么？"])
+        self.assertEqual(context.inputs["proposal"]["question"], "选择字段")
 
     async def test_custom_type_choices_are_the_current_creation_catalog_intersection(self):
         from test_form_field_list import COMPONENT_CATALOG
@@ -129,16 +167,16 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         context.context["capabilities"]["components"] = catalog
         context.inputs["proposal"] = fixtures.compile_items([self.full_semantics()], context)
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                types = kw["questions"][1]["options"]
-                self.assertEqual({option["label"] for option in types},
-                                 {"单行文本", "单选框", "下拉单选", "复选框", "附件", "人员选择"})
-                self.assertEqual(len({option["id"] for option in types}), len(types))
-                return answer_form(kw["questions"])
-            return choose(kw["questions"], "custom")
+            types = kw["questions"][0]["options"][-1]["children"]
+            self.assertEqual({option["label"] for option in types},
+                             {"单行文本", "单选框", "下拉单选", "复选框", "附件", "人员选择"})
+            self.assertEqual(len({option["id"] for option in types}), len(types))
+            return answer_inline(kw["questions"], "审批人", "PersonSelect")
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["fieldSelection"]["fields"][0]["component_name"], "PersonSelect")
+        context.clarification.request_group.assert_awaited_once()
         self.assert_business_questions(context)
 
     async def test_multiple_custom_fields_compile_from_their_own_title_and_type(self):
@@ -148,16 +186,16 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         draft["groups"].append({"field": 1, "slot": "semantics", "reason": "字段待确认", "options": []})
         context = self.context(ir)
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                self.assertEqual(len(kw["questions"]), 4)
-                first = answer_form(kw["questions"][:2], "邮箱", "Input")
-                second = answer_form(kw["questions"][2:], "人员类别", "SelectSingle")
+            if kw["key"].endswith(":inline"):
+                self.assertEqual(len(kw["questions"]), 2)
+                first = answer_inline(kw["questions"][:1], "邮箱", "Input")
+                second = answer_inline(kw["questions"][1:], "人员类别", "SelectSingle")
                 first["answers"].update(second["answers"])
                 return first
             if ":custom:options:" in kw["key"]:
                 return {"kind": "group", "answers": {q["id"]: {
                     "kind": "text", "text": "员工=staff\n访客=guest"} for q in kw["questions"]}}
-            return choose(kw["questions"], "custom")
+            self.fail("不应再提问字段标题和字段类型")
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["status"], "completed", result)
@@ -170,53 +208,108 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("required", fields[0])
         self.assertEqual(fields[1]["options"], [{"label": "员工", "value": "staff"}, {"label": "访客", "value": "guest"}])
         self.assertEqual(len({action["payload"]["props"]["name"] for action in actions}), 2)
+        self.assertEqual(context.clarification.request_group.await_count, 2)
         self.assert_business_questions(context)
 
-    async def test_custom_form_requires_all_answers_and_a_frozen_selected_type(self):
-        for invalid in ("missing-title", "stale-type", "text-type"):
+    async def test_inline_custom_requires_complete_answers_and_a_frozen_type(self):
+        for invalid in ("missing-answer", "missing-title", "stale-type", "wrong-schema", "extra-prop", "malformed"):
             with self.subTest(invalid=invalid):
                 context = self.context(self.full_semantics())
                 async def answer(**kw):
-                    if ":custom:form:" not in kw["key"]:
-                        return choose(kw["questions"], "custom")
-                    result = answer_form(kw["questions"])
-                    title, component = kw["questions"]
-                    if invalid == "missing-title":
-                        result["answers"].pop(title["id"])
+                    result = answer_inline(kw["questions"])
+                    question_id = kw["questions"][0]["id"]
+                    item = result["answers"][question_id]
+                    value = json.loads(item["text"])
+                    if invalid == "missing-answer":
+                        result["answers"].pop(question_id)
+                    elif invalid == "missing-title":
+                        value.pop("title")
                     elif invalid == "stale-type":
-                        result["answers"][component["id"]]["selected_option_id"] = "old:component:Input"
+                        value["typeOptionId"] = "old:component:Input"
+                    elif invalid == "wrong-schema":
+                        value["schema"] = "other"
+                    elif invalid == "extra-prop":
+                        value["required"] = True
                     else:
-                        result["answers"][component["id"]] = {"kind": "text", "text": "单行文本"}
+                        item["text"] = "{"
+                        return result
+                    item["text"] = json.dumps(value)
                     return result
                 context.clarification.request_group.side_effect = answer
                 result = await guidance.collect_guidance(context)
                 self.assertEqual(result["status"], "failed")
                 context.clarification.request.assert_not_awaited()
 
-    async def test_custom_form_reasks_an_ambiguous_title_without_defaulting(self):
+    async def test_inline_custom_reasks_only_an_ambiguous_title_and_preserves_type(self):
         context = self.context(self.full_semantics())
+        context.context["capabilities"]["components"].append({
+            "componentName": "NumberPicker", "writableProps": ["name", "label"]})
+        context.inputs["proposal"] = fixtures.compile_items([self.full_semantics()], context)
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                return answer_form(kw["questions"], "随便" if kw["key"].endswith(":r1") else "邮箱")
-            return choose(kw["questions"], "custom")
+            if kw["key"].endswith(":inline"):
+                return answer_inline(kw["questions"], "随便", "NumberPicker")
+            self.assertIn(":custom:value:", kw["key"])
+            self.assertEqual(len(kw["questions"]), 1)
+            return {"kind": "group", "answers": {
+                q["id"]: {"kind": "text", "text": "金额"} for q in kw["questions"]}}
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["status"], "completed", result)
         calls = context.clarification.request_group.await_args_list
-        self.assertEqual(len(calls), 3)
-        self.assertNotEqual(calls[1].kwargs["key"], calls[2].kwargs["key"])
-        self.assertIn("请填写明确名称", calls[2].kwargs["questions"][0]["question"])
+        self.assertEqual(len(calls), 2)
+        field = result["output"]["fieldSelection"]["fields"][0]
+        self.assertEqual((field["label"], field["component_name"]), ("金额", "NumberPicker"))
         self.assert_business_questions(context)
+
+    async def test_recommendation_and_custom_fields_share_one_submission(self):
+        ir = self.full_semantics()
+        draft = ir["slots"]["field_draft"]
+        draft["fields"].append({"label": "备注", "name": "memo", "client_ref": "memo", "component_name": "Input"})
+        draft["groups"].append({"field": 1, "slot": "semantics", "reason": "字段待确认", "options": []})
+        context = self.context(ir)
+        async def answer(**kw):
+            questions = kw["questions"]
+            result = choose(questions[:1])
+            result["answers"].update(answer_inline(questions[1:])["answers"])
+            return result
+        context.clarification.request_group.side_effect = answer
+        result = await guidance.collect_guidance(context)
+        self.assertEqual(result["status"], "completed", result)
+        fields = result["output"]["fieldSelection"]["fields"]
+        self.assertEqual([field["label"] for field in fields], ["联系人", "邮箱"])
+        self.assertEqual([field["name"] for field in fields], ["contact", "memo"])
+        context.clarification.request_group.assert_awaited_once()
+
+    async def test_inline_custom_rejects_branch_only_and_cross_question_type_ids(self):
+        for invalid in ("branch-only", "type-only", "cross-question"):
+            with self.subTest(invalid=invalid):
+                context = self.context(self.full_semantics())
+                async def answer(**kw):
+                    questions = kw["questions"]
+                    if invalid == "branch-only":
+                        return choose(questions, "custom")
+                    if invalid == "type-only":
+                        return choose(questions, "custom:component:Input")
+                    result = answer_inline(questions)
+                    item = result["answers"][questions[0]["id"]]
+                    value = json.loads(item["text"])
+                    value["typeOptionId"] = value["typeOptionId"].replace(":g0:", ":g1:")
+                    item["text"] = json.dumps(value)
+                    return result
+                context.clarification.request_group.side_effect = answer
+                result = await guidance.collect_guidance(context)
+                self.assertEqual(result["status"], "failed", result)
+                context.clarification.request.assert_not_awaited()
 
     async def test_custom_choice_collects_real_options_as_business_text(self):
         context = self.context(self.full_semantics())
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                return answer_form(kw["questions"], "人员类别", "SelectSingle")
+            if kw["key"].endswith(":inline"):
+                return answer_inline(kw["questions"], "人员类别", "SelectSingle")
             if ":custom:options:" in kw["key"]:
                 return {"kind": "group", "answers": {q["id"]: {
                     "kind": "text", "text": "工作人员=staff\n访客=guest"} for q in kw["questions"]}}
-            return choose(kw["questions"], "custom")
+            self.fail("不应再提问字段标题和字段类型")
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["status"], "completed", result)
@@ -227,6 +320,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["status"], "ready")
         review = context.clarification.request.await_args.kwargs["question"]
         self.assertIn("工作人员（保存值：staff）", review)
+        self.assertEqual(context.clarification.request_group.await_count, 2)
         self.assert_business_questions(context)
 
     async def test_ambiguous_component_is_asked_again_without_guessing(self):
@@ -247,7 +341,8 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_during_custom_question_produces_no_actions(self):
         context = self.context(self.full_semantics())
         context.clarification.request_group.side_effect = lambda **kw: (
-            {"kind": "cancelled"} if ":custom:" in kw["key"] else choose(kw["questions"], "custom"))
+            {"kind": "cancelled"} if ":custom:options:" in kw["key"] else
+            answer_inline(kw["questions"], "类别", "SelectSingle"))
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["output"]["proposal"]["status"], "no_change")
         self.assertNotIn("fieldGuidance", result["output"]["proposal"])
@@ -330,10 +425,8 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
     async def test_host_change_during_custom_question_blocks_review(self):
         context = self.context(self.full_semantics())
         async def answer(**kw):
-            if ":custom:form:" in kw["key"]:
-                context.context["target"]["revision"] = "changed"
-                return answer_form(kw["questions"])
-            return choose(kw["questions"], "custom")
+            context.context["target"]["revision"] = "changed"
+            return answer_inline(kw["questions"])
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
         self.assertEqual(result["status"], "failed")

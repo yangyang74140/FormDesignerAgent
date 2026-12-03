@@ -1,8 +1,10 @@
 """Business-facing questions and deterministic answers for frozen field drafts."""
 
 from copy import deepcopy
+import json
 
 from .components import COMPONENT_LABELS, OPTION_COMPONENTS
+from .creation import property_label
 from .field_clarification import _parse, _question, available_components
 
 MAX_ANSWER_ATTEMPTS = 3
@@ -49,10 +51,22 @@ def describe_field(field):
         parts.append(f'占位符：{field["placeholder"]}')
     if "options" in field:
         parts.append("选项：" + describe_options(field["options"]))
+    from .field_property_questions import describe_property
+    for prop, value in field.get("properties", {}).items():
+        parts.append(f'{property_label(field["component_name"], prop)}：{describe_property(field["component_name"], prop, value)}')
     return "；".join(parts)
 
 
-def group_question(group, number, multiple):
+def group_title(groups):
+    return "选择字段类型" if all(group["slot"] == "control" for group in groups) else "选择字段"
+
+
+def group_question(group, number, multiple, *, field_label=None, component=None):
+    if group.get("property"):
+        subject = f"“{field_label}”" if field_label else f"第{number}个字段" if multiple else "字段"
+        return f'{subject}的{property_label(component, group["property"])}？'
+    if group["slot"] == "control" and field_label:
+        return f"{field_label}用什么类型？"
     subject = f"第{number}个字段" if multiple else "字段"
     return {
         "semantics": f"{subject}选什么？" if multiple else "新增什么字段？",
@@ -87,6 +101,30 @@ def _parse_answer(slot, text, components, *, field=None):
                             or any(word in text for word in ("并设置", "并校验", "并设为", "并且"))):
         raise ValueError("请只填写字段名称，例如“家属联系人”；其他设置会单独确认。")
     return _parse(slot, text, components, field=field)
+
+
+def inline_field_options(question_id, components):
+    return [{"id": f"{question_id}:custom:component:{component}",
+             "label": COMPONENT_LABELS[component], "selectable": True}
+            for component in components]
+
+
+def parse_inline_field_answer(text, question_id, components):
+    if not text.lstrip().startswith("{"):
+        return None
+    try:
+        value = json.loads(text)
+    except ValueError as error:
+        raise ValueError("自定义字段回答不完整，请填写字段标题并选择字段类型。") from error
+    if (not isinstance(value, dict) or set(value) != {"schema", "title", "typeOptionId"}
+            or value["schema"] != "form_field.custom.v1" or not isinstance(value["title"], str)):
+        raise ValueError("自定义字段回答不完整，请填写字段标题并选择字段类型。")
+    types = {option["id"]: component for option, component in zip(
+        inline_field_options(question_id, components), components)}
+    selected = value["typeOptionId"]
+    if not isinstance(selected, str) or selected not in types:
+        raise ValueError("请选择本题当前提供的字段类型。")
+    return {"label": value["title"], "component_name": types[selected]}
 
 
 async def _ask_values(facade, prefix, entries, components):
@@ -139,69 +177,28 @@ async def _ask_values(facade, prefix, entries, components):
     raise ValueError("仍未收到明确回答，请重新发起需求；尚未生成或应用变更。")
 
 
-async def _ask_field_form(facade, prefix, indexes, components):
-    if not components:
-        raise ValueError("当前没有可新增的字段类型。")
-    error = set()
-    for attempt in range(1, MAX_ANSWER_ATTEMPTS + 1):
-        key = f"{prefix}:form:r{attempt}"
-        questions, mappings = [], {}
-        for index in indexes:
-            title_id, type_id = f"{key}:g{index}:title", f"{key}:g{index}:type"
-            options = [{"id": f"{type_id}:component:{component}", "label": COMPONENT_LABELS[component]}
-                       for component in components]
-            questions.extend([
-                {"id": title_id, "question": "字段标题（请填写明确名称）" if index in error else "字段标题",
-                 "options": [], "allow_free_text": True},
-                {"id": type_id, "question": "字段类型", "options": options, "allow_free_text": False},
-            ])
-            mappings[title_id] = (index, "label", {})
-            mappings[type_id] = (index, "component_name", dict(zip(
-                (option["id"] for option in options), components)))
-        answer = await facade.request_group(key=key, questions=questions, max_rounds=CLARIFICATION_ROUNDS)
-        if _value(answer, "kind") == "cancelled":
-            return None
-        answers = _value(answer, "answers")
-        if _value(answer, "kind") != "group" or not isinstance(answers, dict) or set(answers) != set(mappings):
-            raise ValueError("请填写所有字段标题并选择字段类型。")
-        fields, error = {index: {} for index in indexes}, set()
-        for question_id, item in answers.items():
-            index, slot, options = mappings[question_id]
-            if slot == "component_name":
-                selected = _value(item, "selected_option_id")
-                if _value(item, "kind") != "selected" or selected not in options:
-                    raise ValueError("请选择当前提供的字段类型。")
-                fields[index][slot] = options[selected]
-            elif _value(item, "kind") == "text":
-                try:
-                    fields[index][slot] = _parse_answer(slot, _value(item, "text"), components)
-                except ValueError:
-                    error.add(index)
-            else:
-                raise ValueError("请填写字段标题。")
-        if not error:
-            return fields
-    raise ValueError("字段标题尚不明确，请补充后再生成。")
-
-
-async def collect_custom_values(facade, prefix, groups, fields, custom, host):
+async def collect_custom_values(facade, prefix, groups, fields, custom, host, *, form_values=None):
     """Ask only for supported business values; never interpret arbitrary rule text."""
     components = available_components(host)
-    form_indexes = [index for index, text in custom.items()
-                    if groups[index]["slot"] == "semantics" and text is None]
-    form_values = {}
-    if form_indexes:
-        form_values = await _ask_field_form(facade, prefix, form_indexes, components)
-        if form_values is None:
-            return None
+    form_values = deepcopy(form_values) if form_values is not None else {}
     values, entries = {}, {}
     slot_keys = {"semantics": "label", "control": "component_name", "validation": "required",
                  "data_source": "options", "properties": "placeholder"}
     for index, text in custom.items():
         group = groups[index]
         field, slot = fields[group["field"]], slot_keys[group["slot"]]
+        if group.get("property"):
+            from .field_property_questions import collect_property
+            result = await collect_property(facade, prefix + f":g{index}", field, group["property"], host, text)
+            if result is None:
+                return None
+            values[index] = result["value"]
+            continue
         if index in form_values:
-            values[index] = form_values[index]["label"]
+            try:
+                values[index] = _parse_answer("label", form_values[index]["label"], components)
+            except ValueError:
+                entries[index] = (field, "label")
             continue
         if text is not None:
             try:
@@ -217,6 +214,9 @@ async def collect_custom_values(facade, prefix, groups, fields, custom, host):
         values.update(answers)
     patches = {index: ({"unset": [slot_keys[groups[index]["slot"]]]} if value is None else
                        {slot_keys[groups[index]["slot"]]: value}) for index, value in values.items()}
+    for index, value in values.items():
+        if groups[index].get("property"):
+            patches[index] = {"properties": {groups[index]["property"]: value}}
     complete = {index for index, field in form_values.items()
                 if field["component_name"] != fields[groups[index]["field"]]["component_name"]}
     complete.update(index for index in custom if groups[index]["slot"] == "semantics" and (
@@ -237,7 +237,11 @@ async def collect_custom_values(facade, prefix, groups, fields, custom, host):
         field = candidate_fields[groups[index]["field"]]
         for key in patch.get("unset", []):
             field.pop(key, None)
-        field.update({key: value for key, value in patch.items() if key != "unset"})
+        for key, value in patch.items():
+            if key == "properties":
+                field.setdefault(key, {}).update(deepcopy(value))
+            elif key != "unset":
+                field[key] = value
     option_groups = {group["field"] for group in groups if group["slot"] == "data_source"}
     option_entries = {}
     for index, patch in patches.items():

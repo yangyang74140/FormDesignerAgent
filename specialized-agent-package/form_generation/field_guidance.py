@@ -5,16 +5,30 @@ import hashlib
 import json
 
 from .completion import FormInformationRequired
+from .creation import (FieldConfigurationError, creation_definitions, field_value_error,
+                       locally_creatable, validate_creation_definition, validate_field_shape)
+from .components import get_component_rules
+from .field_clarification import available_components
 from .field_questions import (CLARIFICATION_ROUNDS, collect_custom_values, group_question,
-                              review_question)
+                              inline_field_options, parse_inline_field_answer, review_question)
 
 SLOT_KEYS = {
-    "semantics": {"label", "name", "component_name", "required", "placeholder", "options"},
+    "semantics": {"label", "name", "component_name", "required", "placeholder", "options", "properties"},
     "control": {"component_name"},
     "validation": {"required"},
     "data_source": {"options"},
     "properties": {"placeholder"},
 }
+
+
+def _group_keys(group):
+    return {"properties"} if group["slot"] == "properties" and group.get("property") else SLOT_KEYS[group["slot"]]
+
+
+def _written_keys(patch):
+    return ((set(patch) - {"unset", "properties"}) | set(patch.get("unset", []))
+            | {"properties." + prop for prop in patch.get("properties", {})})
+
 
 def _digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:24]
@@ -26,10 +40,12 @@ def _value(answer, key):
 
 def _patch(fields, group, patch):
     slot = group["slot"]
-    if not isinstance(patch, dict) or not patch or set(patch) - SLOT_KEYS[slot] - {"unset"}:
-        raise ValueError("自定义值必须是当前槽位的非空 JSON 对象，不支持的要求不能省略")
+    field = fields[group["field"]]
+    keys = _group_keys(group)
+    if not isinstance(patch, dict) or not patch or set(patch) - keys - {"unset"}:
+        raise field_value_error(field, group.get("property", slot), "回答包含当前问题之外的配置，不能省略或覆盖。")
     unset = patch.get("unset", [])
-    removable = {"required", "placeholder", "options"} if slot in {"semantics", "control"} else SLOT_KEYS[slot]
+    removable = {"required", "placeholder", "options"} if slot in {"semantics", "control"} else keys - {"properties"}
     if (not isinstance(unset, list) or any(not isinstance(k, str) for k in unset)
             or len(set(unset)) != len(unset) or set(unset) - removable or set(unset) & set(patch)):
         raise ValueError("unset 必须显式列出当前槽位可清除的属性，且不能同时设置")
@@ -50,26 +66,30 @@ def _patch(fields, group, patch):
                 and all(isinstance(item[k], str) and item[k].strip() for k in item)
                 for item in value
             )
+        elif key == "properties":
+            valid = isinstance(value, dict) and bool(value)
+            if valid and group.get("property"):
+                valid = set(value) == {group["property"]}
         else:
             valid = isinstance(value, str) and bool(value.strip())
         if not valid:
-            raise ValueError(f"槽位值类型或内容不合法: {key}")
+            raise field_value_error(field, key, "配置值的类型、内容或所属问题不合法。")
     result = deepcopy(fields)
     for key in unset:
         result[group["field"]].pop(key, None)
-    result[group["field"]].update(deepcopy(values))
+    for key, value in values.items():
+        if key == "properties":
+            result[group["field"]].setdefault("properties", {}).update(deepcopy(value))
+        else:
+            result[group["field"]][key] = deepcopy(value)
     return result
 
 
 def _validate_fields(fields):
     if not isinstance(fields, list) or not fields or not all(isinstance(field, dict) for field in fields):
         raise ValueError("字段草稿必须为非空对象数组")
-    for field in fields:
-        required = {"client_ref", "component_name", "label", "name"}
-        if not required <= set(field) or set(field) - required - {"required", "placeholder", "options"}:
-            raise ValueError("字段草稿只能包含既有七个字段槽位，明确要求无法表达时必须拒绝")
-        if any(not isinstance(field[k], str) or not field[k].strip() for k in required):
-            raise ValueError("字段身份、名称、标签及类型必须是非空文本")
+    for index, field in enumerate(fields):
+        validate_field_shape(field, index=index, complete=True)
         for slot, keys in SLOT_KEYS.items():
             patch = {k: v for k, v in field.items() if k in keys}
             if patch:
@@ -134,13 +154,25 @@ def freeze_draft(value, host):
     seen = set()
     claimed = {}
     candidates = []
-    for group in groups:
-        if (not isinstance(group, dict) or set(group) != {"field", "slot", "reason", "options"}
+    for group_index, group in enumerate(groups):
+        if (not isinstance(group, dict) or set(group) - {"field", "slot", "reason", "options", "property"}
+                or not {"field", "slot", "reason", "options"} <= set(group)
                 or type(group["field"]) is not int or not 0 <= group["field"] < len(fields)
                 or not isinstance(group["slot"], str) or group["slot"] not in SLOT_KEYS or not isinstance(group["reason"], str)
                 or not group["reason"].strip()):
             raise ValueError("槽位组需要有效字段下标、槽位类别及歧义原因")
-        identity = (group["field"], group["slot"])
+        if "property" in group:
+            if group["slot"] != "properties" or not isinstance(group["property"], str) or not group["property"]:
+                raise ValueError("组件属性问题需要明确属性名称。")
+            group = {**group, "property": get_component_rules(fields[group["field"]]["component_name"]).canonical_property(group["property"])}
+            draft["groups"][group_index] = deepcopy(group)
+            field = fields[group["field"]]
+            prop = group["property"]
+            if not locally_creatable(field["component_name"], prop):
+                raise FieldConfigurationError("UNSUPPORTED_PROPERTY", field, prop, "该组件不支持新增时配置此项属性。")
+            definition = creation_definitions(field["component_name"], normalized).get(prop)
+            validate_creation_definition(field["component_name"], prop, definition, normalized)
+        identity = (group["field"], group["slot"], group.get("property"))
         if identity in seen:
             raise ValueError("同一字段同一槽位不得重复分组")
         seen.add(identity)
@@ -148,7 +180,8 @@ def freeze_draft(value, host):
         if not isinstance(options, list) or len(options) > 20:
             raise ValueError("候选必须为数组，最多20项；不足时不虚构")
         labels, patches = set(), set()
-        writes = set() if group["slot"] == "semantics" else set(SLOT_KEYS[group["slot"]])
+        writes = set() if group["slot"] == "semantics" else (
+            {"properties." + group["property"]} if group.get("property") else set(SLOT_KEYS[group["slot"]]))
         for option in options:
             if not isinstance(option, dict) or set(option) != {"label", "patch"}:
                 raise ValueError("推荐项必须有 label 和结构化 patch")
@@ -163,8 +196,7 @@ def freeze_draft(value, host):
             labels.add(label)
             patches.add(fingerprint)
             candidates.append((group, option, _patch(fields, group, option["patch"])))
-            writes.update(set(option["patch"]) - {"unset"})
-            writes.update(option["patch"].get("unset", []))
+            writes.update(_written_keys(option["patch"]))
         if writes & claimed.get(group["field"], set()):
             raise ValueError("完整语义候选与属性分组不能同时修改同一槽位")
         claimed.setdefault(group["field"], set()).update(writes)
@@ -180,9 +212,15 @@ def freeze_draft(value, host):
     return draft
 
 
-def _questions(draft, fields, confirmed, version, offset):
+def _group_key(draft, version):
+    kind = "types" if all(group["slot"] == "control" for group in draft["groups"]) else "inline"
+    return f'{draft["draftId"]}:v{version}:{kind}'
+
+
+def _questions(draft, fields, confirmed, version, offset, components):
     questions, mappings = [], {}
-    prefix = f'{draft["draftId"]}:v{version}'
+    prefix = _group_key(draft, version)
+    unnamed = {group["field"] for group in draft["groups"] if group["slot"] == "semantics"}
     for index, group in enumerate(draft["groups"]):
         question_id = f"{prefix}:g{index}"
         candidates = group["options"]
@@ -195,18 +233,33 @@ def _questions(draft, fields, confirmed, version, offset):
         if index in confirmed:
             option_id = f"{question_id}:keep"
             options.append({"id": option_id, "label": "保留当前值"})
-            keys = SLOT_KEYS[group["slot"]]
+            keys = _group_keys(group)
             if group["slot"] == "semantics":
                 keys = {"label", "name"} | {k for option in candidates for k in option["patch"] if k != "unset"}
             mapping[option_id] = {k: v for k, v in fields[group["field"]].items() if k in keys}
+            if group.get("property"):
+                prop = group["property"]
+                if prop not in fields[group["field"]].get("properties", {}):
+                    raise field_value_error(fields[group["field"]], prop, "当前值不存在，不能生成保留选项。")
+                mapping[option_id] = {"properties": {prop: deepcopy(fields[group["field"]]["properties"][prop])}}
             missing = keys - fields[group["field"]].keys()
             if missing:
                 mapping[option_id]["unset"] = sorted(missing)
-        options.append({"id": f"{question_id}:custom", "label": "自定义"})
-        mapping[f"{question_id}:custom"] = None
-        questions.append({"id": question_id, "question": group_question(
-            group, group["field"] + 1, len(fields) > 1),
-            "options": options, "allow_free_text": True})
+        custom = {"id": f"{question_id}:custom", "label": "自定义"}
+        question = {"id": question_id, "question": group_question(
+            group, group["field"] + 1, len(fields) > 1,
+            field_label=fields[group["field"]]["label"] if group["field"] not in unnamed else None,
+            component=fields[group["field"]]["component_name"]),
+            "options": options, "allow_free_text": True}
+        if group["slot"] == "semantics":
+            if not components:
+                raise ValueError("当前没有可新增的字段类型。")
+            custom.update(selectable=False, children=inline_field_options(question_id, components))
+            question.update(options_mode="tree", selection_mode="single")
+        else:
+            mapping[custom["id"]] = None
+        options.append(custom)
+        questions.append(question)
         mappings[question_id] = (index, group, mapping)
     return questions, mappings
 
@@ -217,19 +270,22 @@ async def collect_field_guidance(context, data):
     if not callable(getattr(facade, "request_group", None)) or not callable(getattr(facade, "request", None)):
         return {"status": "completed", "output": data}
     try:
+        from .proposal import normalize_host_context
+        host = normalize_host_context(context)
+        components = available_components(host)
         compile_draft(draft, draft["fields"], context)
         fields, confirmed, history = deepcopy(draft["fields"]), set(), []
         offset = 0
         for version in range(1, 5):
-            questions, mappings = _questions(draft, fields, confirmed, version, offset)
-            prefix = f'{draft["draftId"]}:v{version}'
+            questions, mappings = _questions(draft, fields, confirmed, version, offset, components)
+            prefix = _group_key(draft, version)
             answer = await facade.request_group(key=prefix, questions=questions, max_rounds=CLARIFICATION_ROUNDS)
             if _value(answer, "kind") == "cancelled":
                 return _cancel(data)
             answers = _value(answer, "answers")
             if _value(answer, "kind") != "group" or not isinstance(answers, dict) or set(answers) != set(mappings):
                 raise ValueError("字段回答必须匹配冻结草稿身份、版本及完整分组")
-            pending, custom = {}, {}
+            pending, custom, form_values = {}, {}, {}
             for question_id, (index, group, mapping) in mappings.items():
                 item = answers[question_id]
                 kind = _value(item, "kind")
@@ -237,7 +293,12 @@ async def collect_field_guidance(context, data):
                     text = _value(item, "text")
                     if not isinstance(text, str):
                         raise ValueError("请使用本题选项或填写具体内容。")
-                    custom[index] = text
+                    form = parse_inline_field_answer(text, question_id, components) if group["slot"] == "semantics" else None
+                    if form is not None:
+                        form_values[index] = form
+                        custom[index] = None
+                    else:
+                        custom[index] = text
                 elif kind == "selected" and _value(item, "selected_option_id") in mapping:
                     patch = mapping[_value(item, "selected_option_id")]
                     if patch is None:
@@ -247,12 +308,11 @@ async def collect_field_guidance(context, data):
                 else:
                     raise ValueError("候选不属于当前草稿版本，或回答类型不合法")
             if custom:
-                from .proposal import normalize_host_context
                 current = deepcopy(fields)
                 for index, patch in pending.items():
                     current = _patch(current, draft["groups"][index], patch)
                 patches = await collect_custom_values(facade, prefix + ":custom", draft["groups"], current,
-                                                     custom, normalize_host_context(context))
+                                                     custom, host, form_values=form_values)
                 if patches is None:
                     return _cancel(data)
                 pending.update(patches)
@@ -261,7 +321,7 @@ async def collect_field_guidance(context, data):
             for index, patch in pending.items():
                 group = draft["groups"][index]
                 candidate = _patch(candidate, group, patch)
-                keys = (set(patch) - {"unset"}) | set(patch.get("unset", []))
+                keys = _written_keys(patch)
                 if keys & writes.get(group["field"], set()):
                     raise ValueError("同一字段的分组回答存在重叠修改，不能覆盖用户约束")
                 writes.setdefault(group["field"], set()).update(keys)
