@@ -1,6 +1,6 @@
 # 尚不能通过 Agent 配置的组件属性
 
-更新时间：2026-12-02。
+更新时间：2026-12-03。
 
 本文记录组件属性的暂缓项、未实现路径和明确限制，供后续按条目补齐。通用转换流程见 [component-conversion.md](./component-conversion.md)，具体语义以[属性规范](./specialized-agent-package/specs/properties.md)及[组件目录](./specialized-agent-package/specs/components/README.md)为准。本文是维护记录，不是运行时白名单；增加、修改条目不会自动改变 Agent、宿主或 ai-chat。
 
@@ -12,6 +12,7 @@
 - 2026-11-30 继续全量复核文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，本地属性登记增至二十类、基础字段仍十种；真实宿主原七类目录未自动扩大。辅助组件不继承无依据的全部公共项，开关必填排除、文本内容对齐与评分图标大小分别维护。
 - 2026-12-01 继续转换17类组件，本地属性／知识登记共37类，基础字段仍10种；各类具体静态配置、接口暂缓、运行时边界和宿主缺口见第3、4节新增条目及[本次核验](./doc/component-property-inventory.md#2026-12-01-十七类组件属性转换)。未据此扩大真实宿主授权。
 - 2026-12-02 按新增审批人请求扩展为36类基础创建（静态级联树暂不新增），仍使用七槽位；每组件显式基础键与本轮 create 取交集，不扩大原始更新／转换、复杂语义处理或暂缓配置。人员选择创建不需要先配人员目录、默认对象或范围。以下“未接入”历史记录不自动覆盖最新基础创建／语义目录，具体剩余项见对应条目。
+- 2026-12-03 字段定义及澄清增加受控 properties，按本地组件规则与独立 create.properties 交集支持新增语义配置；历史“七槽位不能表达”不再是全部配置的固定上限。仍需新建1.1／追加v2协商、真实schema／handler／目录版本及整批最终候选验证，不能借已有修改授权、raw白名单或默认模板扩权；接口暂缓不解除。
 - 已有属性修改、字段新增、知识说明、当前值查询、复制／撤销分别记录。某属性在新增时不能表达，不代表已有节点一定不能修改；反过来也一样。
 - 用户当前决定：选择关联表单字段、监控字段、函数公式等**配置本身需要接口资料或远程校验的属性，暂不实现 Agent 配置**。它们仍需被盘点、解释已知限制并保留待办；一般全量转换不会自动解除暂缓。
 - 本文中的“监控字段”“函数公式”为用户原称呼；未在当前资料中唯一核验的面板标准名、组件、键名和接口明确保留待核验，不伪造别名或协议。
@@ -127,6 +128,7 @@
 
 | ID | 组件／范围 | 属性或请求 | 当前状态与边界 | 后续处理方向 |
 | --- | --- | --- | --- | --- |
+| component-atomic-replacement | 已登记基础创建组件，PC Flow 单层 | 未入库组件切换类型并指定属性 | 2026-12-03 Agent、指定本地设计器和 ai-chat 源码接入单条 convert_component；共享入库判定、防普通删除新增同批绕过、目标属性整批校验及宿主原子替换；真实选项不足先澄清 | 必须 component_replacement.v1/atomic/canConvert 真实授权，持久化字段禁止；有引用拒绝，接口暂缓不解除，构建安装／部署另验收。见[接入记录](./doc/ai-chat-property-edit-integration.md#2026-12-03-未入库组件原子替换) |
 | advanced-17-property-host | 本次新增17类属性组件，见组件目录 | 已有节点属性路径 | 12-01 Agent本地规则、标准名、知识与静态／复合校验已完成，真实宿主当时仅七类目录；12-02 基础标题／必填／占位提示按真实面板单独接入，其余专有与复杂处理器仍待补齐，不能用标量handler冒充 | 按各组件规则继续接有界schema、真实handler、编辑后复验与确认回执；接口暂缓不解除，本地测试不证明安装或部署 |
 | advanced-17-field-create | 同上17类 | 基础新增与独立转换／属性授权 | 历史仅属性登记；12-02 已核验真实模板并以显式基础键接入 FIELD_COMPONENTS，目录／澄清／编译同步，原始新增仅安全基础键；原始更新、平面options、转换目标未因此开放 | 真实create授权及模式每轮复验，宿主工厂补模板；新产物需构建安装／部署。来源、公式、人员范围与默认对象仍按原条目暂缓 |
 | advanced-17-mode-consumers | 同上17类 | 移动端／Grid、确认卡名称与运行时消费差异 | 属性操作仍PC Flow，说明可跨模式；单位数据超链接、移动周期／提醒描述、幻灯片3D效果及地区来源等差异见专属规范，不能从面板有配置推断各端已消费 | 明确外部实施范围后按设计器规约逐项接入验证，不在Agent中模拟控件或扩大模式 |
@@ -137,10 +139,10 @@
 | cascader-mobile-display | 级联选择 `CascaderSelect` | 隐藏 `multipleContentDisplay` | 本地知识已登记，PC Flow写入明确拒绝；移动Renderer消费space/wrap，当前Agent语义属性不支持mobile | 如需移动属性操作，先核验并扩展专用处理器与模式契约，不能仅补devices授权 |
 | upload-legacy-default | 附件 `Upload` | 历史 `defaultAttachment` 遮蔽启停 | 相关默认附件请求明确澄清；本地不擅自删除兼容键，非默认请求不受影响 | 宿主按明确迁移需求解决冲突，勿用关闭新开关宣称旧默认已停用 |
 | checkbox-property-path | 复选框 `CheckboxGroup` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30 全量核验后登记公共属性、排列方式、反选、选项／默认值及颜色规则；历史仅基础生成状态保留于本条 | 真实宿主增加组件属性目录、专用 handler、模型输入与确认卡／应用证据；不能用本地 fixture 代替接入 |
-| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 本地已完成、外部属性待接入；新增生成／选项／属性／知识注册，排列方式与单选默认规则有独立来源测试；真实 create 与 properties 分别授权 | 真实宿主 create 白名单、属性目录及应用处理器接入；生成仍要求当前 create 授权，不扩展七槽位 |
+| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 本地已完成、外部属性待接入；新增生成／选项／属性／知识注册，排列方式与单选默认规则有独立来源测试；真实 create 与 properties 分别授权 | 真实宿主 create 白名单、属性目录及应用处理器接入；基础新增与扩展语义新增分别遵守 create.writableProps 和 create.properties 授权，不借已有属性目录扩权 |
 | choice-color-handler | 四种选项组件 | 选项内颜色／`enableColor` 与 `options.isColor` | 本地有专用原子模拟、默认、缺色澄清和保存锁；真实目录未有颜色开关处理器，仅下拉支持单项 color 补丁；历史数组迁移未开放 | 接入有界 schema 和成组处理器、原子清色／启色、确认卡及最终草稿复验；开启缺色不能伪造随机色 |
 | choice-shared-host | 四种选项组件 | 自定义标题、文字、只读显示、公共名称等 | 本地已复核；下拉真实目录未登记自定义标题／文字／只读显示，单／复选框整个属性目录未接入；确认卡使用真实目录，模型补名不等于展示同步 | 接入真实目录和处理器，名称逐项对齐面板，并验证消费端安装产物 |
-| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；本地有界关系处理与最终候选校验，真实宿主未有专用属性目录／handler；不作为接口暂缓 | 接入真实 schema／operations／处理器、父子选项引用与循环复验，原子清空关系；新增七槽位仍不表达 |
+| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；本地有界关系处理与最终候选校验，真实宿主未有专用属性目录／handler；不作为接口暂缓 | 接入真实 schema／operations／处理器、父子选项引用与循环复验，原子清空关系；12-03新增语义目录尚未开放此配置，不能因properties可承载就推导授权 |
 | choice-option-patches | 四种选项组件 | `options` 文字、启停、颜色与默认项 | 本地已完成数组补丁与原快照形态保留；真实下拉目录可用 option-patches.v1/select-default.v1，单／复选框待接入；query/copy 等按真实 operations，不继承测试授权 | 后续扩展完整选项编辑前核验身份／引用；默认项与显式停用冲突整批拒绝；原始选项动作尚非等价安全路径 |
 | button-property-host | 按钮 `CustomButton` | 字段标题、自定义标题、显示、按钮文字／类型／尺寸／状态／颜色与事件 | 本地11条语义已登记，静态HTTP(S)外链及四种打开方式、参数、尺寸、名称、启停、排序已完成有界规则；真实宿主整个组件目录未接入。显示以access.visible为权威，旧props.display遮蔽保留澄清 | 接真实目录及按钮事件递归有界schema／专用原子处理器、旧显示兼容来源和最终草稿复验；不扩新增范围，不把配置视作执行事件 |
 | helper-property-host | 文本CustomText／分割线Divider／描述文本CustomParagraph | 全部本地辅助规则、主题与兼容颜色、内容对齐 | 本地24条规则已登记；真实宿主缺目录，需按真实公共子集和专用原子副作用接入；不能把textAlign内容居中当成标题对齐 | 真实目录／schema／handlers及resolvedProperties来源、勾选依赖与候选状态完整复验；保留富文本受控范围 |
@@ -152,13 +154,14 @@
 | rating-property-path | 评分 `Rating` | 最大／默认分数、半分、外观、图标大小及公共项 | 本地20条语义已完成、真实宿主未接入；保留面板小数，运行时夹紧取整不重写配置；评分0必填失败；历史缺失默认分数不据新建模板推断，查询／复制需真实resolvedProperties | 真实目录／handler／有效值来源及最终草稿复验；不能把modeled-default当作数值标量默认处理器，移动不消费size |
 | switch-rating-legacy-default | 开关／评分 | 隐藏defaultValueConfig／enableDefaultValue | 默认值请求遇undefined/formula或显式停用会明确澄清，不擅删历史键；其他无关配置保留 | 宿主按明确迁移范围解决默认来源遮蔽，并验证保存与运行时一致 |
 | switch-property-path | 开关 `Switch` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30登记18条语义，含开关类型、默认开启、代称和真实公共子集；必填／必填提示有意排除，历史未实现状态保留于本条。基础字段仍不输出placeholder/options | 真实宿主接入属性目录、布尔默认与权限处理；移动checkbox适配为Switch且不消费PC size，不据本地测试扩大模式 |
-| field-create-extra-props | 当前字段生成组件，属性是否适用须逐组件核验 | 组件尺寸、只读显示、小数位数等超出现有字段定义槽位的配置 | 受当前范围限制；`form.field.define` 仅声明 client_ref、component_name、label、name、required、placeholder、options，不表示所列高级属性都可用于每个组件 | 若要支持新建时配置，核验真实 create 授权、扩展受控 IR／引导与编译；不能用修改本批新节点绕行 |
+| field-create-extra-props | 当前字段生成组件，属性是否适用须逐组件核验 | 组件尺寸、只读显示、小数位数等新增语义配置 | 12-03 已增加受控 properties、独立创建目录、按属性澄清／合并、中文复核与字段配置定位诊断；基础七项不再是全部上限，已有修改目录不授权新增 | 每轮取本地规则与真实 create.properties/schema/handler 交集，并以1.1／v2及目录版本确认；三端源码、安装部署和真实模型分别验收，不能用修改本批新节点绕行 |
+| date-weekdays-creation-handler | `DatePicker` | 可选星期／disabledDays 的新增配置 | 12-03 核验宿主目录声明 weekdays.v1，但现执行器没有对应分支，旧标量回退不能证明正确处理；新增目录明确不发布该项。RangePicker 的 structured-disabledDays 是另一组件的真实实现，不能挪作授权 | 补真实星期组合handler及最终format／days验证后再按组件接入；本轮不修改已有节点行为，不以Agent登记代替宿主处理器 |
 | property-rule-linkage | 已登记属性组件；具体规则另核验 | 属性规则／条件联动配置 | 受当前范围限制；属性 rule/linkage 尚无约定的新可写协议 | 明确目标协议与处理器；依赖接口的子项仍按第 3 节暂缓，不混用已有通用动作 |
 | options-delete-identity | 单选框／复选框／下拉单选／下拉复选 | 增删已有选项、更换业务 value 或关联目录 | 受当前范围限制；当前语义属性路径保留真实身份，拒绝删除已有选项，不等于普通选项文字也不能改 | 需要完整引用检查、身份／默认项迁移与专用宿主支持；已保存字段的选项配置锁仍需遵守 |
 | existing-database-name | 有字段身份的既有节点 | 数据库字段名称／`name` 修改 | 受当前范围限制，属于有意保护；新增时可按规则生成，不是待补普通属性 | 除非用户明确修改身份契约，否则保留禁改，不能借中文别名绕过 |
 | semantic-property-modes | 已登记属性组件 | 移动端或 Grid 下的语义属性修改／查询／复制／撤销 | 受当前范围限制；现有语义处理器仅 PC Flow | 需单独核验模式与应用处理器，不能只改 devices/layouts 或删除门禁 |
 | three-components-shared-host | `Input.TextArea`、`NumberPicker`、`TimePicker`、`DatePicker` | 自定义标题／自定义标题文字／只读显示 | 部分补齐；2026-11-30 真实目录仅 Input 登记，四类本地规则已复核。2026-12-01 经用户授权在指定宿主为 Input.TextArea 复用三项标量定义，真实 context 的目录、节点授权、stored、完整19动作编译与原子应用/撤销已验证；NumberPicker、TimePicker、DatePicker 仍待接入 | 多行文本本地完成，不代表已部署；其余逐组件核验目录、schema／operations、handler、最终候选、确认卡和应用，不自动复制授权。证据见[接入说明](./doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入) |
-| time-hour-step-host | `TimePicker` | `hourStep`（无面板标准名） | 本地已完成、外部未接入；默认模板和 PC／移动 Renderer 消费整数 1–23，默认 1；本地规则／说明／拒绝和独立来源测试已补，真实面板与 AI 目录未开放 | 按明确需求接入真实 schema／handler／operations，不能只在测试 fixture 增授权；新增七槽位仍不表达步长 |
+| time-hour-step-host | `TimePicker` | `hourStep`（无面板标准名） | 本地已完成、外部未接入；默认模板和 PC／移动 Renderer 消费整数 1–23，默认 1；本地规则／说明／拒绝和独立来源测试已补，真实面板与 AI 目录未开放 | 按明确需求接入真实 create.properties／已有属性的 schema／handler／operations；新增properties可承载不等于该项已获授权，不能只在测试fixture增权 |
 | grouped-leaf-properties | 多行文本／数字 | 显示计数器存储叶子、最小值／最大值及提示叶子 | 受当前受控语义限制；本地叶子知识与校验已复核，真实目录通过 textLengthLimit／numericRange 成组处理，不授权独立叶子 | 普通配置使用已支持复合操作；不把缺叶子误报为整个功能未实现，不借原始动作拆开复合效果 |
 | time-legacy-effective-values | `TimePicker` | `hasClear`／`timeFormat` 历史运行时兼容值 | 已核验；不新增普通写入语义。timeFormat 遮蔽最终 format 时相关请求明确澄清；hasClear 在 allowClear 缺失时由 Renderer 回退，目录标量默认不等于兼容有效值 | 当前值问答应使用真实 resolvedProperties；不把历史兼容键升级为可写属性 |
 

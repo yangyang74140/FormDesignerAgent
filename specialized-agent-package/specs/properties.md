@@ -6,6 +6,8 @@
 
 组件规则按公共定义、实际复用的族定义和具体组件定义组合。每个组件在 `form_generation/components/definitions/` 下有同名属性文件，例如 `NumberPicker.py`；`Input.TextArea` 映射为 `InputTextArea.py`。运行时注册表提供单个组件的完整属性定义；编译器无需维护一份汇总各组件的巨型属性字典。值校验、默认值和清空、预览联动应使用同一条规则链。
 
+2026-12-03 新增字段的 `form.field.define.properties` 复用该组件规则链，但通过独立 `create.properties` 授权；它不借已有节点的属性目录或节点策略获得新增权限。`creation.py` 负责创建合同、匹配真实handler、值／依赖及最终候选编排，专有逻辑仍在组件文件。最终为单条 add 的语义 props，要求1.1／v2与目录版本协商；完整合同及定位诊断见[新增组件语义属性](./actions.md#新增组件语义属性2026-12-03)。原始更新、已有节点属性动作与接口暂缓不随此扩展。
+
 通用编排保留在 `form_generation/properties.py`：定位节点、宿主目录与策略、提案状态、动作生成、复制来源、批次依赖及最终候选校验。组件专有规则和处理放在对应组件文件，文本、日期时间、选项、关联与组织选择实际共享的处理放在 `definitions/_shared/`。同名定义可用 `DEFERRED_EXTENSION_ACTIONS` 声明受暂缓限制的通用公式／关联动作，`UNSUPPORTED_EXTENSION_ACTIONS` 明确未实现的独立动作，注册表统一校验目标，不将配置请求绕行到旧动作；未声明的历史组件保持既有入口。固定本地业务列等引用使用 `LOCAL_REFERENCE_PROPERTIES` 声明，经组件自身有界结构及枚举校验，不把其fieldId误作画布节点；其他语义继续通用引用检查。公共属性 `common.py`、结构化 schema 校验 `validation.py` 和统一注册 `registry.py` 保留在 `components/` 根层。
 
 ## 公共语义
@@ -50,6 +52,8 @@
 宿主提供 `capabilities.catalogVersion` 和 `components.<componentName>.properties`。每个语义定义可声明 operations、valueSchema、handlerId、default、clearValue、reset、conditions、布局和设备限制；supported=false 明确关闭。
 
 节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format、选项配置不开放修改。宿主额外的 lockedProperties/readOnlyProperties 继续生效。
+
+2026-12-03 入库证据采用共享确定性判定：真实 sourceFieldId 或任一入库／保存锁不能被 saved=false 覆盖。原始 update/options 同样禁止改写身份、绑定、类型及受保存锁保护的存储配置；纯 UI 属性继续按现有规则独立授权。组件替换的 props 是目标节点的受控语义配置，复用相同 schema、handler、条件及候选验证，不开放通用创建或本批新节点属性引用；详见[组件原子替换](./actions.md#组件原子替换与入库硬校验2026-12-03)。
 
 最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”需要远程元数据并按约定暂缓，自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 

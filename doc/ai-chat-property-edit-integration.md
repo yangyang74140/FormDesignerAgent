@@ -4,11 +4,41 @@
 
 **Agent 与 ai-chat 使用单一 actions 草稿；ai-chat 支持真实 context 中的 formDraftCapabilities、属性 bridge.apply({proposal, applyRequestId}) 和 appliedActionIds 回执，不需要 register。2026-11-23 属性回执修复已将用户指定的本地设计器接入这一契约：仅 PC Flow 已支持的属性处理器，应用时复验最终草稿并原子提交；不表示已部署，也不开放未实现的查询卡、撤销卡、规则、联动或复制。** 下列清单是完整接入和验收要求，未勾选项不表示某项目最新代码一定未实现，亦不构成部署证明。
 
-最终 output 只有 `{form_proposal: proposal}`。修改提案的顶层 actions 是唯一业务草稿，普通确认 presentation 只有 kind/title；用户编辑并勾选后提交 `{proposal: 最终提案}`。protocol、动作名称和输入 IR 保持不变；contractVersion 按当前场景确定，不提供旧格式兼容、双格式解析、迁移或本次结构的 v1/v2 门禁；schemaVersion 是可选画布元数据。
+最终 output 只有 `{form_proposal: proposal}`。修改提案的顶层 actions 是唯一业务草稿，普通确认 presentation 只有 kind/title；用户编辑并勾选后提交 `{proposal: 最终提案}`。protocol、动作名称和共同草稿形状保持不变；contractVersion 按当前场景确定，不提供旧输出格式兼容、双格式解析或迁移。12-03 新增语义配置单独协商动作版本以防旧宿主误应用，不是 FormSchema 版本门禁；schemaVersion 是可选画布元数据。
 
 实际输入见 [property-context.example.json](./property-context.example.json)，支持范围见 [Agent README](../specialized-agent-package/README.md)，业务规则见[动作规范](../specialized-agent-package/specs/actions.md)、[属性规则](../specialized-agent-package/specs/properties.md)和[组件目录](../specialized-agent-package/specs/components/README.md)。[属性清单](./component-property-inventory.md)保留宿主源码核验依据和待办，实施时须结合最新源码复核。
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
+
+## 2026-12-03 新增组件属性与定位诊断
+
+本轮移除新增字段配置的固定七项上限：基础信息之外由 `form.field.define.properties` 表达语义配置，冻结草稿／无表单需求／候选／最终编译均保留。独立 `capabilities.componentCreation` 声明 `component_creation_properties.v1`、`atomic:true` 和 `{append:"form_change_actions.v2",replace_empty_form:"1.1"}`；每组件 `create.properties` 提供 set、真实值 schema 和匹配的已实现 handler。既有节点 properties 和旧 create.writableProps 不替代新授权，基础五键不在语义对象重复。完整规则见[新增语义属性](../specialized-agent-package/specs/actions.md#新增组件语义属性2026-12-03)。
+
+Host 的 `AgentChatPanel` 显式透传唯一 `formDraftCapabilities.componentCreation/catalogVersion` 与 `components[].creationProperties`，后者深拷贝同轮 create.properties；不从 defaultProps 猜权限。ai-chat 接受1.1／v2新信封且要求catalogVersion，从唯一 add.payload.props 展示全部中文配置摘要；名称等基础编辑、跨类型切换与最终Apply逐项复验目标创建授权和schema，失败保留原草稿，不删除不兼容属性。缺新授权或无法识别的配置禁用Apply。中文条件说明不作代码执行，真实组件联动、基础意图冲突和最终候选由Host再次复验。
+
+1.1／v2最终勾选子集仍须包含扩展语义新增。只剩基础新增或已有属性修改时，ai-chat提交前明确阻止，提示重新选择扩展新增字段或重新生成；宿主独立复验并拒绝，不自动降版本或改动原提案身份、草稿。重新勾回合法扩展新增即可继续确认。SDK已覆盖两种模式的基础新增子集、append仅属性子集及重新选择后的成功提交。
+
+Host 在既有创建工厂与语义引擎之间加入候选构建：基础适配、语义处理、全部显式基础及语义意图比较，完成后仍走原有新建controller或append property bridge的一次Store提交、一步undo，保存独立。新版本中基础五键之外不回退raw解释；旧动作版本保持原行为。`PropertyProposalReceipt` 可选diagnostics透传 `{actionId,code,message,path}`，定位 `actions.<id>.payload.props.<key>`；错误文本同时说明字段、中文配置和原因。
+
+Agent 真实上下文含16层树schema时，元数据展开可超过30层；仅 capabilities 的组件／属性目录允许有限96层JSON校验，真实字段、值、IR与其他context保持原30层及每容器1000项限制。此差异用于有限schema元数据，不放宽业务树和值规则。日期可选星期的旧weekdays.v1未有真实执行分支，本轮新增目录不发布，缺口保留在待办。
+
+源码联调已完成两模式的同live Store context → 当前Python编译器 → 公共SDK确认卡 → 原controller／bridge原子应用 → 一步撤销。新建含四个扩展字段，append另含既有description修改；确认卡编辑标题后完整props交付，proposalId/requestId/target revision不重绑。把预算金额defaultValue篡改为10001时两模式均整批rejected，诊断保留add-field-002及actions.add-field-002.payload.props.defaultValue，明确提示默认数字超出范围；拒绝不改revision，随后合法草稿可应用，撤销还原原Schema，savedSchema基线不变。真实context/IR/proposal及对应执行回执分别保存在设计器会话的replace_empty_form.json、append.json和同名-execution.json中，不将它们转成固定业务样例。
+
+Agent全量686项、SDK主回归46项及末次版本子集回归31项、设计器新增24项和真实集成两模式均通过，公共UI已验证中文摘要、编辑、取消勾选及完整配置交付。SDK定向类型检查和改动文件格式检查通过；全仓格式检查仍有685个既有失败文件。设计器全源码noEmit及真实SDK能力DTO赋值无诊断；已安装SDK缺./loading出口，源码联测和类型检查显式映射真实SDK源码，不改dist或依赖。设计器旧component-creation测试仍有一项mobile能力基线断言失败，未扩大本轮PC Flow范围。
+
+另对真实创建目录中带默认值的520项逐项编译，424项ready、96项按授权、值约束或组合前提明确拒绝，均带字段与配置定位，无编译异常。该记录为单项默认值检查，组合配置仍按最终候选整批复验。
+
+当前三端仅更新本地源码和必要回归。未升版、发包、替换已安装SDK／Agent或部署，线上自然语言模型仍须消费匹配产物后另行验收。
+
+## 2026-12-03 未入库组件原子替换
+
+三端源码在本机 `FormDesignerAgent`、`form-refactor/ts-ui-ai-form-frontend-refactor` 和 `form-refactor/ai-chat` 接入，完整载荷与边界见[替换契约](../specialized-agent-package/specs/actions.md#组件原子替换与入库硬校验2026-12-03)。没有新增平台事件、远程工具或保存接口；每轮真实 context 提供 bindingState、canConvert、目录版本及 `componentConversion={contractVersion:"component_replacement.v1",atomic:true}`，宿主复验真实绑定和保存基线。sourceFieldId 及任一入库锁优先于未保存标记，原始与语义存储写入共同受保护。
+
+替换仅一条 `form.convert_component`，受控 props 保留一份目标值；ai-chat 从同一动作投影类型差异、全部属性及删除重建影响，整体勾选与确认，不自动调用 Apply。宿主 `component-conversion.ts` 复用真实工厂、创建和语义处理器，保持 root 位置、新节点身份及未入库业务 name，原始专有配置／默认值不自动迁移。字段／公式／联动引用未接入重写时拒绝。缺真实选项先业务澄清，来源与公式等暂缓配置不解除。
+
+`createPropertyProposalController` 的现有 request 快照、revision、目录、最终候选、幂等及 Store 历史事务继续生效；转换节点更新 draftFieldIds 和选中态，失败不提交，应用后未保存，可整体一步撤销。保守禁止已入库／未知字段的删除与新增／转换同批，不把普通删除授权当成替换授权；独立删除仍按已有规则。跨轮正常删除不是后续自动重建授权，Agent 不能拆批规避。
+
+离线回归使用真实 context → 当前 Python 编译器 → live bridge，验证单条替换、预览不改画布、原位置／未涉及节点保留、指定属性、实际身份、幂等和撤销；编辑后非法属性、绑定改变、引用、选项缺失及过期 revision 拒绝且不形成历史帧。真实 ai-chat 源码确认卡同时验证：点击应用前画布不变，点击后完整 props 作为单条转换动作提交，新节点按指定类型与属性生成，一步撤销恢复原 Schema。当前已安装聊天 SDK 缺 loading 类型入口，宿主类型验证使用会话临时映射到本地 loading 构建，不修改项目依赖或已安装产物。更新运行环境仍须安装／构建匹配版本，源码联调不代表线上部署或模型自然语言验收。
 
 ## 2026-12-02 基础组件新增与确认卡编辑
 
@@ -250,11 +280,17 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 本仓库已实现：已有表单新增字段组合的冻结草稿、仅歧义槽位分组、候选 ID 到结构化 patch 的映射、整组原子合并和复验、直接字段编译、版本防旧答案、保留确认值与本轮回退。1.2.41 增加字段标题与类型的同组自定义表单；消费端渲染需要 ai-chat 配套实现，并非仅上传插件即可改变控件。完整业务结构及允许的槽位键见[字段槽位草稿](../specialized-agent-package/specs/actions.md#字段槽位草稿)。
 
-真实平台 SDK 只有 `clarification.request/request_group`，选项仅 id/label/description，不支持自定义 payload/slot_key、按钮布局、更新草稿事件或原生回退参数。本实现不向 SDK 增加参数：推荐组每题对应一个歧义槽位，Agent 内部检查点保存 patch；点击候选只记录该题选项 ID。必须整组显式提交，不能仅提交第一题或把点击一个选项当作整组回答。Agent 1.2.40 起不再拼接 prefill/reason、内部槽位键或字段 JSON；1.2.41 进一步缩短内部题组说明和每题标题，不重复长题面。外层流程大标题始终保留“问题澄清”。
+真实平台 SDK 使用 `clarification.request/request_group`，支持 id/label/description 及 options_mode=tree 的 children/selectable；不支持自定义 payload/slot_key、条件表单、按钮布局、更新草稿事件或原生回退参数。本实现不向 SDK 增加参数：每题对应一个歧义槽位，Agent 内部检查点保存 patch。必须整组显式提交，不能仅提交第一题或把点击一个选项当作整组回答。用户题面不拼接 prefill/reason、内部槽位键或字段 JSON；外层流程大标题始终保留“问题澄清”。
 
-配套业务布局以冻结的原生身份识别，不依赖文案或猜测 JSON：`field-<24hex>:v<1..4>` 推荐组的内部题组说明显示“选择字段”，小标题直接使用短 question，如“第1个字段选什么？”。选择自定义并提交推荐组后，同一 Run 的下一组 key 为 `field-<24hex>:v<1..4>:custom:form:r<1..3>`，内部题组说明为“自定义字段”。以上两者均不替换外层“问题澄清”大标题。每字段的 `<组key>:g<原组号>:title` 是“字段标题”文本题、空 options、allow_free_text=true；对应 `:type` 是“字段类型”单选题、allow_free_text=false，组件来自本轮真实 options[].id/label，类型选项 ID 为 `<type题ID>:component:<组件键>`。ai-chat 将这两题放在同一块输入框和下拉框内，多字段分别展示；标题为空或类型未选时不能点“确定”，不预选组件。标题异常补问可显示“字段标题（请填写明确名称）”。完整、唯一的题目配对和冻结选项校验必须先通过；普通问题组、多选与树选不进入此业务布局。
+2026-12-03 按用户要求改为同题填写：点击“自定义”立即在当前题下展开“字段标题”输入框和“字段类型”下拉框，一次确定当前整组，不再提交后另发标题／类型组。新业务组 key 为 `field-<24hex>:v<1..4>:inline`，题 ID 为 `<组key>:g<原组号>`。semantics 题声明 tree/single，其末项 `:custom` 为不可原生选择的父节点，children 为 `:custom:component:<组件键>` 的可选冻结类型叶子；推荐仍为 `:oN`，保留值为 `:keep`。仅严格匹配身份与树结构的题显示同题表单；同组其他平铺配置题保持原行为。类型仅来自本题真实授权，无默认值；标题为空或类型未选不能确定。旧 `:custom:form:r` 的两题配对布局仅供既有记录，Agent 当前不再发该第二轮表单。完整合同见[字段槽位草稿](../specialized-agent-package/specs/actions.md#字段槽位草稿)。
 
-2026-12-02 配套本地 ai-chat 已在 `src/runtime/fieldClarification.ts` 和 `FormClarification.tsx` 接入上述业务组识别、标题输入框、类型下拉框与整组确定，保留原生权限、轮次、取消、幂等及历史只读展示。已将 Agent 实际生成的题组经模拟 waiting 输入真实组件，核对生成的全部 resolve answers，再将这些答案交回 Python 编译为 ready 字段；同时保留其他字段与已确认配置。该验证不发送真实平台 resolve，不代表真实平台端到端或设计器已部署。本次 1.2.42 进一步明确外层流程“问题澄清”和内容区题组说明的层级；生效需更新 Agent 与配套 ai-chat 产物，宿主按其实际入口重新打包安装并刷新；仅上传插件不能更新前端控件。
+已明确名称但只需选类型时，Agent 使用纯 control 组，key 为 `field-<24hex>:v<1..4>:types`；ai-chat 依该冻结身份把内部题组标题显示为“选择字段类型”，外层仍为“问题澄清”。每题由 Agent 提供真实名称，如“采购事项用什么类型？”“采购物品用什么类型？”，不再仅显示第1／第2个字段。该组仍为平铺题，不展开语义自定义的标题／类型双控件；所有名称、顺序与其他已确认配置保留。混合组的已知名称类型题也带字段名；模型按需求确定 control/semantics，前端不解析文案猜类别。
+
+本轮同题自定义源码联调使用 Agent 实际生成的 single/mixed/multiple 三组请求，经 ai-chat runtime、真实 `FormClarification` 与公共 Input/Select 交互后，保留实际提交的原生 resolve answers，再交回原冻结宿主上下文编译。单个审批人、多字段推荐混合自定义、邮箱与审批人两字段均 ready，只消费原首组一次，不另发标题／类型组；字段名称、组件、位置和未涉及字段保留。界面历史显示业务摘要，并核对 320/430/720 宽度。该验证没有发送真实平台 resolve 或运行模型，不等于网络 Run、安装产物或线上已生效。
+
+纯类型组另以采购五字段的实际请求驱动真实控件，核对“问题澄清／选择字段类型”层级、五个按名称提问的小标题和一次整组提交；将实际 round=4、原始五个 `:o0` 答案交回同一冻结上下文后编译为 ready。字段名称／业务 name、所选组件、原插入顺序及宿主原状态均保留，没有手工重绑题目身份或修订。该路径同样仅为源码与编译器联测，不代表真实模型已按 control 正确分类或线上部署完成。
+
+历史记录：2026-12-02 本地 ai-chat 在 `src/runtime/fieldClarification.ts` 和 `FormClarification.tsx` 接入的是先提交推荐、再收标题／类型的两题同组布局，保留原生权限、轮次、取消、幂等及历史只读展示。当时已将 Agent 实际生成的题组经模拟 waiting 输入组件，核对 resolve answers，再交回 Python 编译为 ready 字段；该证据不代替本次同题交互的联测，也不证明实际平台或设计器已部署。1.2.42 进一步明确了外层流程“问题澄清”和内容区题组说明的层级；生效需更新 Agent 与配套 ai-chat 产物，宿主按实际入口重新打包安装并刷新；仅上传插件不能更新前端控件。
 
 同日修正 ai-chat 外层标题被字段组说明覆盖的问题：`FormClarification.tsx` 的折叠头恢复固定“问题澄清”，“选择字段／自定义字段”仅作为内容区内的题组标题，整组显示一次并随内容展开收起。推荐、自定义的待确认、提交中、确认后及历史状态均已回归验证；标题／类型表单与真实答案提交保持原行为。此前生成的 `dist/form` 不包含本次标题修正，进入宿主前须从最终源码重新构建并更新安装产物。
 
@@ -276,7 +312,7 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 }
 ```
 
-answers 必须覆盖全部题目。自由文本仅在 input_enabled 允许时提交，text 为本题的普通业务回答，例如“家属联系人”“非必填”“请填写联系人姓名”；客户端不把文字转换成 patch 或要求用户填写 JSON。自定义表单确定时，title 题提交 kind=text/text，type 题提交 kind=selected/selected_option_id，全部绑定当前原生 group_key、round 和 interrupt_id，不能提交选项对象、伪造类型或创建另一条恢复协议。随后必要时继续补充真实选项（每行“选项名称=实际保存的值”）。其他独立配置题仍按实际题型回答。Agent 在内部确定性映射为受限补丁，模糊回答重新提问，每项最多三次补问，不把一句任意指令转成新增属性或规则；所有请求统一 max_rounds=128，但不绕过平台末轮禁文本或 input_enabled=false。跨组件删除原选项另行确认。结构缺口补齐题也使用中文选项说明，不展示选项对象数组。
+answers 必须覆盖全部题目。推荐仍提交 kind=selected/selected_option_id；同题自定义提交 kind=text，text 由控件内部编码为精确的 `{schema:"form_field.custom.v1",title:"邮箱",typeOptionId:"<本题冻结类型ID>"}`，不向用户展示 JSON 或 ID，历史按本题类型 label 展示中文摘要。后端仅在对应 semantics 题解码并校验完整三键、版本及冻结类型，不接受额外配置。原生 group_key、round、interrupt_id、幂等和完整答案协议保持；自定义继续受 allow_free_text、input_enabled 和末轮限制，不能通过隐藏题或伪造答案绕过。普通配置 text 仍是“非必填”“请填写联系人姓名”等业务内容。模糊标题仅补问标题并保留已选类型，选项组件必要时另补真实选项（每行“选项名称=实际保存的值”）；不是一律免除后续业务澄清。Agent 确定性映射受限补丁，每项最多三次补问，不解释成任意属性或规则；所有请求统一 max_rounds=128。跨组件删除原选项另行确认。最终仍需生成提案与确认应用。
 
 合并通过后另发一条原生复核题，用中文逐项列出字段名称、组件和已确认配置，询问是否生成提案，说明后续仍需确认应用；不展示 client_ref、name、component_name 或字段数组。操作为“按以上内容生成提案”“返回修改”“换一组推荐”。这些是独立操作，不属于字段槽位推荐；当前平台不能将其原生放置在同一 chip 卡外部工具栏，也不能撤销已经 resolve 的答案。Agent 的回退方式是用新版本问题恢复本轮合并前的字段与确认状态；重新生成是在冻结的真实候选池中换一组，保留已确认值，而不是重新调用模型创造候选。客户端只能回答当前真实等待题，不得对旧 interrupt 回放新控制值；未提交时的局部修改撤销由客户端负责。本轮最多四次分组修改，超限不交付动作。
 

@@ -14,6 +14,7 @@
 | 文本、数字、日期时间、选项的特殊规则 | 组件目录中的各族规范 | `components/definitions/<组件名>.py`；复用处理在 `_shared/` |
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |
+| 新增字段扩展配置、属性澄清及定位诊断 | [新增语义属性](./actions.md#新增组件语义属性2026-12-03) | `creation.py`、`field_property_questions.py`、字段编译与澄清入口 |
 
 ## 代码结构
 
@@ -25,9 +26,13 @@ form_generation/
 ├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验
 ├── guidance.py          # 场景澄清及字段引导路由
 ├── field_guidance.py    # 既有非空表单的槽位分组映射、整体复验和回退
-├── field_questions.py   # 简短业务标题、自定义字段同组表单与确定性回答解析
+├── field_questions.py   # 简短业务标题、自定义字段同题表单与确定性回答解析
+├── field_property_questions.py # 新增属性的枚举、数字、布尔和复合业务子题
+├── creation.py          # 独立创建语义授权、版本、组件规则及字段配置诊断
 ├── field_clarification.py # 无表单确认后的部分字段、逐题循环、暂停恢复与编译
 ├── host.py              # 宿主目录和节点身份读取
+├── persistence.py       # 真实入库证据、替换资格与原始存储写入保护
+├── conversion.py        # 单动作原子替换授权、迁移及目标属性整批验证
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
 ├── model_context.py     # 模型可见的模式候选过滤
 ├── reference.py         # 已登记组件／属性知识说明，不读取画布当前值
