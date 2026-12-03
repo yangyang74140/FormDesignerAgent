@@ -10,6 +10,18 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-02 基础组件新增与确认卡编辑
+
+2026-12-02 后续基础新增已扩至36类（静态级联树除外），当前范围以[新增目录](../specialized-agent-package/specs/components/README.md#基础新增范围2026-12-02)为准，下面保留12-01属性转换基线。Agent 的模型枚举、中文别名、原生自定义类型列表、字段编译及原始新增共用本地显式创建规则，与本轮真实 create 取交集。PersonSelect 最小新增只需标题与合法name，可选必填／占位提示；不把人员目录或范围配置当作创建前置。
+
+宿主为聊天卡片提供 `formDraftCapabilities.components[].writableProps`，内容来自真实创建目录；已有语义属性目录与创建目录分开。卡片不得整份复制 defaultProps，否则将把 access、默认对象、内部样式等未授权键写入唯一 actions 而被最终复验拒绝。切换类型时只保留授权且适用的已填基础键；有不兼容配置必须明确阻止，不能静默丢弃。缺创建授权不能凭默认模板推断，语义属性草稿不套创建白名单。更新源码后仍需构建／安装匹配的 ai-chat 和宿主产物，不能用本地通过声明线上已支持。
+
+已有节点的基础语义目录按37类真实面板分别接入标题、必填和占位提示，复用真实 scalar/access 处理器，未声明面板项不开放；复杂默认值、来源、树及公式等仍需对应专用处理器，接口暂缓不解除。宿主旧原始 update 仍限原七类，Agent 原始更新／转换也保留各自原范围，不能借扩展 create 绕过语义校验。语义操作仍限 PC Flow 顶层；静态级联新增、移动按钮和移动 Grid 继续拒绝。
+
+源码联调依据：本机 `form-refactor/ts-ui-ai-form-frontend-refactor` 的 `createDesignerProposalContext` 输出实际创建目录，当前 Agent 公共编译器对36类逐个生成均为 ready，模型 enum、自定义类型候选与本地创建目录完全相同。审批人场景把真实 context 交给当前 Python 编译器，再将 raw proposal 交回同一个 live Store／bridge：previewed、applied＋unsaved、已有字段保留、PersonSelect 新增和 undo 恢复原完整 Schema 均通过；requestId、target、revision 没有手工重绑。这验证结构化编译／宿主应用链，不代表平台真实模型、网络 Run 或已安装产物已经更新。
+
+确认卡进一步用 ai-chat 当前源码 `FormConfirmation.tsx` 与真实 UI 控件验证两条路径：直接展示 PersonSelect 后确认，以及 Input 在真实类型下拉切换为 PersonSelect 后确认；未 stub 卡片或控件，最终 payload 仅含 label/name，宿主 Store 补出人员真实模板，单步撤销还原。旧安装 SDK 缺 `@react/ai-chat/loading` 等出口时，源码联测使用显式测试路径映射，不修改 dist；这一验证不能代替更新实际安装包。
+
 ## 2026-12-01 十七类组件属性转换边界
 
 本轮仅在Agent登记关联流程、人员选择、部门选择、关联表单、关联文档、富文本、编号、运算、国家地区、进度条、幻灯片、数据级联、项目ID、关联数据、收发文单位、重复周期、消息提醒的属性规则与说明；真实身份、静态／复合配置及条件见[组件目录](../specialized-agent-package/specs/components/README.md)中的五组规范。属性登记共37类，基础字段仍10种；本轮没有扩大字段IR、生成目录或动作／展示协议。
