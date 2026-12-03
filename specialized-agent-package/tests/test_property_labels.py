@@ -34,7 +34,8 @@ class PropertyLabelTests(unittest.TestCase):
                 action = result["actions"][0]
                 self.assertEqual(action["payload"]["property"], prop)
                 self.assertEqual(action["payload"]["value"], value)
-                self.assertEqual(set(action["display"]), {"selectedByDefault", "effects"})
+                self.assertEqual(set(action["display"]), {"selectedByDefault", "effects", "property"})
+                self.assertEqual(action["display"]["property"]["label"], label)
                 self.assertEqual(context, before)
 
     def test_custom_title_panel_names_compile_with_switch_dependency(self):

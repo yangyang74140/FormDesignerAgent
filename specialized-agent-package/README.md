@@ -126,7 +126,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 - 顶层 `mode`：完整空白表单为 replace_empty_form，增量为 append；不得覆盖非空画布。
 - 顶层 `actionVersion`：新建固定 1.0，已有表单修改固定 form_change_actions.v1；撤销单独使用 form_property_actions.v1。顶层 schemaVersion 仅是可选 FormSchema 元数据，不设白名单。
 - 顶层 `actions`：每项为 `{actionId,action,payload,dependsOn,display}`，display.selectedByDefault 是布尔值。动作 ID 唯一稳定，依赖使用本批其他 actionId 且无环；引用本批新节点须依赖在前创建动作。
-- 属性变更的 `preconditions.before={exists,value?}` 是原状态；新值只在 payload.value。set/copy 带 value，clear/unset/reset 不带 value，不附 after。可选 display.effects 仅说明派生影响。
+- 属性变更的 `preconditions.before={exists,value?}` 是原状态；新值只在 payload.value。set/copy 带 value，clear/unset/reset 不带 value，不附 after。可选 display.effects 仅说明派生影响。`display.property` 由 Agent 从同一属性规则生成本次所需的中文名称、原值选项及受控格式描述，普通字段修改的 `display.properties` 按配置键复用同结构规则；ai-chat 通用投影，不按组件再维护翻译表。元数据不授权、不执行、不写入 props。三端独立打包，须分别加载新版 Agent、ai-chat 和接受该展示字段的宿主；无元数据或未知描述安全回退原键值。没有新增模型调用或平台事件，完整[展示契约](./specs/properties.md#确认卡展示元数据)见属性规范。
 - 普通修改确认的 `presentation` 仅含 kind/title：新建为 shared.form-create-confirm，已有表单变更为 shared.form-change-confirm。没有 result、validation，也没有重复的 fields/items/changes 或动作副本。
 
 查询保留 readOnly 的 component_property_query presentation.items，无 actions；撤销保留 component_property_undo 的事务展示与顶层 actions，二者均不进入普通确认卡。完整字段和属性 JSON 示例见[三端接入说明](../doc/ai-chat-property-edit-integration.md)。

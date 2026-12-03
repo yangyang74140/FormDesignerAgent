@@ -465,7 +465,10 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 "actionId": action_id, "action": action_name, "payload": payload,
                 "preconditions": {"before": deepcopy(before)},
                 "dependsOn": rows[-1]["dependsOn"],
-                "display": {"selectedByDefault": slots.get("selected", True), "effects": effects},
+                "display": {
+                    "selectedByDefault": slots.get("selected", True), "effects": effects,
+                    "property": get_component_rules(node["componentName"]).display_metadata(prop),
+                },
             })
             selected_values[identity] = (after, slots.get("selected", True), action_id)
             property_context = ""

@@ -5,6 +5,7 @@ from typing import Any, Mapping
 
 from ..common import PropertyRule, boolean, number
 from ._shared import choice
+from ._shared.display_formats import choice_default
 from ..validation import reject, validate_schema
 from ._shared.choice import effects, matches, read_options, validate_compound
 
@@ -13,7 +14,7 @@ PROPERTIES = {
     "defaultValue": PropertyRule(
         {"type": "array", "items": {"type": "string", "maxLength": 100}, "uniqueItems": True, "maxItems": 1000},
         default=[], has_default=True, unvalidated_operations=("clear", "reset"),
-        label="默认值", aliases=("默认选项",),
+        label="默认值", aliases=("默认选项",), value_format=choice_default(multiple=True),
         description="唯一真实业务 value 字符串数组，空数组表示无默认项；clear/reset 写空数组并清空 activeKey；设置同步 activeKey 并启用所选项，已有 defaultValueConfig 同步 custom/undefined；数量不得超过最终最多选择数，不支持公式配置",
     ),
     "selectionLimit": PropertyRule(

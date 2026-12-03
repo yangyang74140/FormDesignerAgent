@@ -54,7 +54,11 @@
       "dependsOn": [],
       "display": {
         "selectedByDefault": true,
-        "effects": []
+        "effects": [],
+        "property": {
+          "version": "1.0",
+          "label": "占位符"
+        }
       }
     },
     {

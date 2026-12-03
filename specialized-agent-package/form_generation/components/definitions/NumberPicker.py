@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from ..common import PropertyRule, boolean, default_snapshot, enum, number, simulate_default, string, validate_default
 from ..validation import reject, validate_schema
+from ._shared.display_formats import modeled_default, numeric_range
 
 RAW_PROPERTY_NAMES = ("label", "required", "placeholder")
 RAW_CREATE_PROPERTY_NAMES = (*RAW_PROPERTY_NAMES, "name")
@@ -18,8 +19,8 @@ COMMON_PROPERTY_NAMES = (
 
 PROPERTIES = {
     "placeholder": string(reset="请输入数字", has_reset=True, label="占位提示", aliases=("占位符", "提示文字")),
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", description='面板模式为无、自定义、公式编辑器；本地接受 {mode:"undefined"} 或 {mode:"custom",value:有限数字}，0 合法。value 是存储值，百分比显示乘100、千分比乘1000；不接受字符串或布尔；clear/reset 成对清理模式与内容，unset 不支持。公式编辑器配置依赖接口，当前暂不支持通过 Agent 配置'),
-    "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset"), label="数值范围", aliases=("最小值和最大值",), description="成组处理面板最小值、最大值及各自提示内容，每侧为 {value:有限数字,message?:最多200字}；比较包含端点的存储值，不按百分比显示值比较，也不夹紧输入。省略边界关闭并删除旧值和提示，clear/reset 为 {}；unset 不支持"),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", value_format=modeled_default("number"), description='面板模式为无、自定义、公式编辑器；本地接受 {mode:"undefined"} 或 {mode:"custom",value:有限数字}，0 合法。value 是存储值，百分比显示乘100、千分比乘1000；不接受字符串或布尔；clear/reset 成对清理模式与内容，unset 不支持。公式编辑器配置依赖接口，当前暂不支持通过 Agent 配置'),
+    "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset"), label="数值范围", aliases=("最小值和最大值",), value_format=numeric_range(), description="成组处理面板最小值、最大值及各自提示内容，每侧为 {value:有限数字,message?:最多200字}；比较包含端点的存储值，不按百分比显示值比较，也不夹紧输入。省略边界关闭并删除旧值和提示，clear/reset 为 {}；unset 不支持"),
     "precision": number(0, 10, default=0, has_default=True, saved_lock=True, label="小数位数", aliases=("精度",), description="面板 NumberSetter 为有限数值0–10，未声明整数精度；显示 helper 向下取整。真实语义目录额外收窄为整数0–10，仍取本轮目录交集；保存后锁定。仅显示精度，不擅自增加静态默认值小数位校验"),
     "numberType": enum(["numeric", "permille", "percent"], default="numeric", has_default=True, saved_lock=True, label="类型", aliases=("数字类型", "数值类型"), options=(("numeric", "数值"), ("permille", "千分比"), ("percent", "百分比")), description="存储值保持不变：numeric直接显示，percent乘100显示并回写除100，permille乘1000显示并回写除1000；类型后缀%/‰优先于单位；保存后锁定"),
     "showAmountInUppercase": boolean(default=False, has_default=True, label="金额大写", description="默认false；仅类型numeric时展示金额大写，其他类型保留配置但不显示；不更改数字存储值"),

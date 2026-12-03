@@ -18,7 +18,7 @@
 
 同一节点多个属性操作复用完整属性候选校验，重复语义属性整批拒绝。删除与修改、转换与修改、原始 update 与属性操作等同节点重叠保守返回 CHANGE_OVERLAP；表单级或无法定位目标的跨字段动作和其他动作同批也保守拒绝。各类动作独立使用仍可通过授权。未指定 target 的字段 IR 可与删除已有节点同批，按动作顺序基于候选列表计算默认追加下标，保留尾部非字段节点及新增顺序。每条这样的新增依赖其前序新增、删除动作。字段 IR 的其他结构混合（包括显式 target 与删除同批，或与原始 add/move/convert 同批）仍返回 CHANGE_POSITION_OVERLAP，可改用明确位置的原始新增动作。不能分别应用两批代替原子提交。
 
-单一 actions、actionId、dependsOn、display、属性 preconditions.before 和 payload 保持原结构。UI 同字段聚合和按需分组仅是投影，不能重排 actions；依赖缺选、复杂位置子集仍按下文规则阻止。编辑后真实宿主必须复验整批最终候选。真实编译样例见 [统一变更](../../doc/form-change-proposal.example.json) 与 [新建](../../doc/form-create-proposal.example.json)，对应输入见同目录 form-change-context.example.json / form-change-ir.example.json。
+单一 actions、actionId、dependsOn、属性 preconditions.before 和 payload 保持原结构；display.property 仅按属性展示契约提供同源中文元数据，不复制执行值。UI 同字段聚合和按需分组仅是投影，不能重排 actions；依赖缺选、复杂位置子集仍按下文规则阻止。编辑后真实宿主必须复验整批最终候选。真实编译样例见 [统一变更](../../doc/form-change-proposal.example.json) 与 [新建](../../doc/form-create-proposal.example.json)，对应输入见同目录 form-change-context.example.json / form-change-ir.example.json。
 
 ## 层次与共同前置条件
 
@@ -33,7 +33,7 @@
 | `actionId` | 本提案内唯一、稳定的动作标识，也是 UI 勾选标识 |
 | `action`、`payload` | 既有受控名称与其载荷；新字段配置和属性目标新值只有这一份 |
 | `dependsOn` | 本批其他动作的 actionId 数组，无依赖用 `[]`；无重复、自依赖、环或悬空引用；新节点引用必须依赖在前创建动作 |
-| `display` | `selectedByDefault` 为布尔值；可选 `effects` 为解释派生影响的字符串数组，不承载执行指令或另一份新值 |
+| `display` | `selectedByDefault` 为布尔值；可选 `effects` 为派生说明；属性动作的 `property` 为 Agent 同源中文元数据（version/label/options/valueFormat），普通字段修改的 `properties` 按配置键复用同结构描述，均不承载执行指令或另一份新值，详见[属性展示契约](./properties.md#确认卡展示元数据) |
 | `preconditions.before` | 属性变更的原语义状态 `{exists,value?}`；exists=false 不带 value，见[属性规则](./properties.md) |
 
 只有 ready 修改或专用撤销交付执行动作。宿主须声明相应动作、动作版本，提供真实组件目录、当前 Schema、固定目标和 revision；字段生成额外要求单层 Flow、命名和选项约束。新建 actionVersion 固定 1.0；已有表单修改固定 form_change_actions.v1。撤销专用动作仍需 form_property_actions.v1 授权，不借用修改版本。

@@ -36,7 +36,11 @@
         "selectedByDefault": true,
         "effects": [
           "通过 access helper 同步权限及兼容 required；开启编辑会开启显示；开启必填/禁止手工编辑会开启显示和编辑；关闭显示/编辑会关闭依赖权限"
-        ]
+        ],
+        "property": {
+          "version": "1.0",
+          "label": "必填"
+        }
       }
     },
     {
@@ -58,7 +62,11 @@
       "dependsOn": [],
       "display": {
         "selectedByDefault": true,
-        "effects": []
+        "effects": [],
+        "property": {
+          "version": "1.0",
+          "label": "占位符"
+        }
       }
     }
   ],

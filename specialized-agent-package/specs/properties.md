@@ -49,7 +49,40 @@
 
 `model_host_context()` 仅为本轮经过范围过滤且已存在的宿主属性条目补标准 label、合并 aliases、提供选项中文名；选项同时按宿主 valueSchema/schema 收窄。名称不合成目录、operations、handler、schema、服务或节点授权，不改变权威宿主快照。模型使用真实目录键生成 IR，编译器也接受本次标准中文名及已有别名，最终 payload.property 始终是既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
-名称元数据只是模型输入，不新增最终 proposal/display/payload 字段或第二份执行清单。确认卡仍从唯一 actions 与真实目录投影；消费端及宿主目录的展示名也须对齐面板。2026-11-30 单行文本只读显示的本地三端接入见[接入说明](../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)，其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。
+标准中文名也用于下述确认卡展示元数据；名称、枚举与格式文案仍只在 Agent 对应规则维护，ai-chat 不再按组件增加属性翻译表。其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。早期“名称仅补模型上下文”的实现记录属于历史，不再代表当前输出。
+
+## 确认卡展示元数据
+
+每条 `form.apply_property_change` 的 `display.property` 由编译器确定性生成，不接受模型填写。它与中文识别使用同一 `PropertyRule.label/options`；复杂格式通过同一规则的 `value_format` 引用 `_shared/display_formats.py`。公共属性复用公共规则，不按组件在 ai-chat 维护副本。仅输出本动作所需元数据，不输出整份目录或完整规范，不新增模型调用或网络请求。
+
+```json
+{"version":"1.0","label":"只读显示","options":[
+  {"value":false,"label":"显示输入框"},
+  {"value":true,"label":"显示文本"}
+]}
+```
+
+结构为 `{version:"1.0",label,options?,valueFormat?}`，选项为 `{value,label}`，严格区分字符串、布尔、数值与 null。真实面板空选项名不伪造翻译，省略该选项映射并保留原值。元数据不含 aliases、before/after、目标新值副本或执行指令。`options[].value` 是枚举字典，不是该动作第二份新值。目标新值仍只在 payload.value；原状态仍只在 preconditions.before。
+
+`valueFormat` 是受控纯 JSON 描述，不是模板、脚本、HTML 或表达式。当前通用格式：
+
+| kind | 结构和解释 |
+| --- | --- |
+| `modeled-default` | valueType 为 string/number/time，modes 为原值与中文名；解释无、自定义和已登记系统时间，不计算动态值 |
+| `text-length` | labels.enabled/disabled/limit，解释标量上限或 stored 的 enabled/maxLength；保留关闭与阈值 |
+| `format-validation` | noneValue、options、labels.message/inactive，解释 format/message；none 下保留提示并标为不生效 |
+| `numeric-range` | labels.min/max/message/inclusive/disabled，逐侧解释 value/message，保留零、不进行百分比换算 |
+| `temporal-bound` | valueType=time，labels.disabled/fixed/field/dynamic/current，解释固定、字段和填写时边界；不执行计算 |
+| `choice-options` | fields 为 key/label/valueType（string/boolean/nullable-string），labels.item/items/isColor/nextValueSeed/enabled/disabled，解释选项数组、dataSource 容器或补丁，保留真实身份与业务值 |
+| `choice-default` | multiple 为布尔；用真实选项唯一 value 查找中文文字，区分单选与多选 |
+
+ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用旧中文摘要。默认选项优先使用同节点同组件的宿主快照，无快照时只读同字段 options 动作的 before；此前选项身份补丁仅影响变更后文字。不能唯一匹配、未知字段、非法结构时整体保留该值，不根据 label/primaryKey 猜业务 value。clear/unset/reset 的操作文案独立保留，不误当成选项值。快照晚到可补入，取得后按本提案冻结，避免画布变化污染 before。
+
+普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={原始属性键: 同结构描述}`，同样由目标真实组件的规则生成，只包含本动作涉及且已知的配置。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
+
+元数据版本未知、缺失或校验不通过时，确认卡按项回退原属性键与通用原值，不恢复旧的按组件翻译白名单。描述校验限制深度10、总节点4096、单容器1000项（对象100键）、单字符串4096字符；不执行或渲染为 HTML。宿主只允许此展示字段通过 JSON 封装检查，执行完全忽略它；伪造中文不能改变 payload 类型、枚举、授权、before、固定身份、revision 或原子校验。
+
+这是三端项目的展示契约扩展，不更改动作名、IR、contractVersion/actionVersion 或平台事件。Agent、ai-chat、宿主分别打包更新，不依赖彼此源码；旧严格宿主需先更新以接受 display.property，旧卡片缺元数据可原值显示。生产部署仍需各端加载更新产物，本地测试不代表发布完成。
 
 ## 宿主目录schema与数据预算
 

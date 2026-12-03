@@ -18,7 +18,7 @@ from .host import (
 from .modes import canonical_canvas, require_flow
 from .reference import DESCRIPTION_KIND, DESCRIPTION_CAPABILITY, reference_capabilities, compile_component_description
 from .properties import compile_property_request, property_capabilities
-from .drafts import set_action_draft
+from .drafts import component_action_display, set_action_draft
 from .completion import FormInformationRequired, freeze_completion, normalize_field_options
 from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
 
@@ -715,7 +715,9 @@ def _compile_form_actions(
         references = _action_references(payload)
         dependencies = [previous["actionId"] for previous in actions
                         if previous["action"] == "form.add_component" and previous["payload"]["clientRef"] in references]
-        actions.append({"actionId": action_id, "action": action, "payload": payload, "dependsOn": dependencies})
+        node = existing_nodes.get(payload.get("nodeId") or payload.get("fieldId"), {})
+        actions.append({"actionId": action_id, "action": action, "payload": payload, "dependsOn": dependencies,
+                        "display": component_action_display(action, payload, node)})
         client_ref = _text(payload.get("clientRef"))
         if action == "form.add_component" and client_ref:
             if client_ref in batch_refs or client_ref in existing_refs:

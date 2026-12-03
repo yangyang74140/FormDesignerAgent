@@ -7,10 +7,11 @@ from typing import Any, Mapping
 from ..common import boolean, enum
 from ..validation import reject
 from ._shared import choice
+from ._shared.display_formats import choice_default
 from ._shared.choice import dependencies, effects, matches, snapshot, validate_compound
 
 PROPERTIES = {
-    "defaultValue": replace(choice.PROPERTIES["defaultValue"], unvalidated_operations=("clear", "reset"), description="自定义选项中的唯一字符串 value 数组；设置时同步 activeKey 并启用所选项，clear/reset 写空数组并清空激活项；PC 空默认值可回退 activeKey，移动端明确空数组不回退；公式配置按约定暂缓"),
+    "defaultValue": replace(choice.PROPERTIES["defaultValue"], unvalidated_operations=("clear", "reset"), value_format=choice_default(multiple=True), description="自定义选项中的唯一字符串 value 数组；设置时同步 activeKey 并启用所选项，clear/reset 写空数组并清空激活项；PC 空默认值可回退 activeKey，移动端明确空数组不回退；公式配置按约定暂缓"),
     "options": replace(choice.PROPERTIES["options"], label="自定义选项", aliases=("选项", "选项文字", "选项启用状态")),
     "enableColor": choice.PROPERTIES["enableColor"],
     "relatedParentField": choice.PROPERTIES["relatedParentField"],
