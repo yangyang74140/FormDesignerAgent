@@ -37,6 +37,9 @@ def host_context(**overrides):
                 {"componentName": "Tabs"},
             ],
             "actions": list(proposal.ACTION_KINDS),
+            "componentConversion": {"contractVersion": "component_replacement.v1", "atomic": True},
+            "catalogVersion": "component-properties.v1",
+            "nodePolicies": {"draft-choice": {"canConvert": True, "bindingState": "temporary"}},
             "validators": [{"name": "required"}, {"name": "date_order"}],
             "functions": [{"name": "DATE_DIFF"}],
             "dataSources": [{"id": "employee-directory"}],
@@ -179,16 +182,18 @@ class FormProposalCompilerTests(unittest.TestCase):
             {"capability": "proposal.begin", "slots": {"summary": "转换草稿字段", "result_kind": "form_actions"}},
             {"capability": "form.convert_component", "slots": {"payload": {
                 "fieldId": "draft-choice", "componentName": "CheckboxGroup",
+                "props": {"options": [{"label": "类型一", "value": "类型一"}]},
             }}},
         ])
         self.assertEqual(ready["status"], "ready")
-        with self.assertRaisesRegex(ValueError, "未保存"):
-            compile_items([
+        rejected = compile_items([
                 {"capability": "proposal.begin", "slots": {"summary": "转换已保存字段", "result_kind": "form_actions"}},
                 {"capability": "form.convert_component", "slots": {"payload": {
                     "fieldId": "reason", "componentName": "SelectSingle",
                 }}},
             ])
+        self.assertEqual(rejected["status"], "unsupported")
+        self.assertEqual(rejected["diagnostics"][0]["code"], "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
 
     def test_formula_and_rules_reject_dangling_references(self):
         with self.assertRaisesRegex(ValueError, "悬空引用"):

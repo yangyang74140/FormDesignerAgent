@@ -32,6 +32,7 @@
       {
         "id": "b",
         "componentName": "Input",
+        "isSaved": false,
         "props": {
           "label": "待删",
           "name": "old"

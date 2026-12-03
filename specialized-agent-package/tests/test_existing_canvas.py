@@ -205,6 +205,7 @@ class ExistingCanvasTests(unittest.TestCase):
 
     def test_edit_actions_preserve_order_identity_and_untouched_configuration(self):
         context = saved_context()
+        context["currentSchema"]["fields"][2]["isSaved"] = False
         original = deepcopy(context)
         items = [
             {"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "summary": "调整学生字段"}},
@@ -226,6 +227,8 @@ class ExistingCanvasTests(unittest.TestCase):
         self.assertEqual(fields[3]["props"]["options"], [{"label": "保密", "value": "private"}])
         for index, original_index in enumerate((0, 6, 1, 2, 3, 4)):
             expected = deepcopy(SCHEMA["fields"][original_index])
+            if original_index == 2:
+                expected["isSaved"] = False
             if original_index == 1:
                 expected["props"]["label"] = expected["fieldTitle"] = "学生编号"
             elif original_index == 2:

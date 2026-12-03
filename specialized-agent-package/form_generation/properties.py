@@ -27,6 +27,7 @@ import re
 from typing import Any, Mapping
 
 from .host import CapabilityUnavailable, require_component
+from .persistence import binding_state
 from .modes import canonical_canvas, require_flow, validate_scope
 from .drafts import set_action_draft
 from .contracts import CHANGE_CONTRACT, CHANGE_KIND, CHANGE_VERSION, change_enabled
@@ -197,10 +198,13 @@ def _policy(node: dict[str, Any], prop: str, definition: dict[str, Any], context
     if locked:
         saved = policy.get("saved", node.get("saved"))
         disabled = policy.get("disabledName", node.get("props", {}).get("disabledName"))
-        if saved is True or disabled is True:
+        state = binding_state(node, context)
+        if saved is True or disabled is True or state == "persisted":
             _reject("SAVED_PROPERTY_LOCKED", "已保存字段的此属性不可修改。")
         if type(saved) is not bool or type(disabled) is not bool:
             _reject("MISSING_NODE_POLICY", "受保存锁保护的属性需要明确 saved/disabledName。")
+        if state == "unknown":
+            _reject("FIELD_BINDING_UNKNOWN", "字段入库状态不明确，不能修改存储相关属性。")
 
 
 def _snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any]:

@@ -6,7 +6,7 @@ import unittest
 
 from compiler_package import load_compiler_module
 from test_form_field_list import compile_fields
-from test_form_proposal import compile_items
+from test_form_proposal import compile_items, host_context
 from test_properties import change, host, run
 
 drafts = load_compiler_module("drafts")
@@ -111,10 +111,12 @@ class ActionDraftTests(unittest.TestCase):
 
     def test_sequence_validation_does_not_stop_after_conversion(self):
         begin = {"capability": "proposal.begin", "slots": {"summary": "调整", "result_kind": "form_actions"}}
-        convert = {"capability": "form.convert_component", "slots": {"payload": {"nodeId": "draft-choice", "componentName": "CheckboxGroup"}}}
+        convert = {"capability": "form.convert_component", "slots": {"payload": {"nodeId": "draft-choice", "componentName": "CheckboxGroup", "props": {"options": [{"label": "类型一", "value": "类型一"}]}}}}
         remove = {"capability": "form.remove_component", "slots": {"payload": {"nodeId": "reason"}}}
+        context = host_context()
+        context.context["currentSchema"]["fields"][0]["isSaved"] = False
         with self.assertRaisesRegex(ValueError, "已删除"):
-            compile_items([begin, convert, remove, deepcopy(remove)])
+            compile_items([begin, convert, remove, deepcopy(remove)], context)
 
     def test_nonready_and_queries_are_not_executable_drafts(self):
         for state in ("unsupported", "no_change", "needs_clarification"):

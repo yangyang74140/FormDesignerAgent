@@ -280,9 +280,11 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
                                  form_creation_confirmed=form_creation_confirmed,
                                  preserve_unspecified_properties=preserve_unspecified_properties)
     except CapabilityUnavailable as error:
+        from .conversion import ConversionInformationRequired
+        clarification = isinstance(error, ConversionInformationRequired)
         result = _compile_form_proposal({"plan_items": [{
-            "capability": "proposal.unsupported",
-            "slots": {"summary": str(error), "code": error.code},
+            "capability": "proposal.needs_clarification" if clarification else "proposal.unsupported",
+            "slots": {"summary": str(error), "code": error.code, **({"question": str(error)} if clarification else {})},
         }]}, step_context)
         items = ir_payload.get("plan_items", [ir_payload]) if isinstance(ir_payload, Mapping) else [ir_payload]
         result["output"]["form_proposal"]["proposalId"] = _proposal_id(normalize_host_context(step_context), items)
@@ -683,6 +685,10 @@ def _compile_form_actions(
         dependencies = [previous["actionId"] for previous in actions
                         if previous["action"] == "form.add_component" and previous["payload"]["clientRef"] in references]
         actions.append({"actionId": action_id, "action": action, "payload": payload, "dependsOn": dependencies})
+        if action == "form.convert_component":
+            from .conversion import CONVERSION_EFFECT
+            actions[-1]["display"] = {"selectedByDefault": True, "effects": [CONVERSION_EFFECT]}
+            base["catalogVersion"] = context.get("capabilities", {}).get("catalogVersion")
         client_ref = _text(payload.get("clientRef"))
         if action == "form.add_component" and client_ref:
             if client_ref in batch_refs or client_ref in existing_refs:
@@ -825,6 +831,8 @@ def _action_references(value: Any) -> set[str]:
 
 
 def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[str, Any]) -> None:
+    from .conversion import validate_replacement_batch
+    validate_replacement_batch(actions, context)
     schema = context.get("currentSchema", {})
     fields = deepcopy(schema.get("fields"))
     if not isinstance(fields, list) or any(not isinstance(field, Mapping) or field.get("children") or field.get("fields") for field in fields):

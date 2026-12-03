@@ -5,7 +5,8 @@ import re
 
 from ..components import FIELD_COMPONENTS, FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
 from ..completion import normalize_field_options
-from ..host import CapabilityUnavailable, explicitly_unsaved, reject_properties, require_component, target_node_id, validate_writable_props
+from ..host import CapabilityUnavailable, reject_properties, require_component, target_node_id, validate_writable_props
+from ..persistence import validate_storage_write
 
 
 CLIENT_REF_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -16,7 +17,7 @@ _PAYLOAD_KEYS = {
     "form.update_component_options": _IDENTITY_KEYS | {"options"},
     "form.move_component": _IDENTITY_KEYS | {"target"},
     "form.remove_component": _IDENTITY_KEYS,
-    "form.convert_component": _IDENTITY_KEYS | {"componentName", "targetComponentName"},
+    "form.convert_component": _IDENTITY_KEYS | {"componentName", "targetComponentName", "props"},
 }
 
 
@@ -24,6 +25,9 @@ def validate_component_payload(action: str, payload: Mapping[str, Any]) -> None:
     allowed = _PAYLOAD_KEYS.get(action)
     if allowed is not None and set(payload) - allowed:
         reject_properties(action, set(payload) - allowed, "包含未支持的动作参数")
+    identities = [payload[key] for key in ("nodeId", "fieldId", "containerId") if key in payload]
+    if any(not isinstance(value, str) or not value.strip() for value in identities) or len(set(identities)) > 1:
+        raise CapabilityUnavailable("INVALID_TARGET", "组件动作必须固定到唯一的真实节点身份。")
 
 
 def validate_position(value: Any, nodes: Mapping[str, Any], context: Mapping[str, Any]) -> None:
@@ -76,6 +80,7 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
         raise ValueError("form.update_component 必须包含 changes")
     if "name" in changes or "identifiers" in changes:
         raise ValueError("现有字段 props.name 不可修改")
+    validate_storage_write(nodes.get(node_id, {}), changes, context)
     component = _text(nodes.get(node_id, {}).get("componentName"))
     if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 的已有属性修改请使用 form.property.change；不支持原始 props 修改。")
@@ -88,6 +93,7 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
 
 def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
     node_id = target_node_id(payload, context)
+    validate_storage_write(nodes.get(node_id, {}), {"options": payload.get("options")}, context)
     component = _text(nodes.get(node_id, {}).get("componentName"))
     if component not in OPTION_COMPONENTS:
         if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
@@ -106,13 +112,13 @@ def validate_remove(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
 
 
 def validate_convert(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
-    node = nodes.get(target_node_id(payload, context), {})
-    if not explicitly_unsaved(node):
-        raise ValueError("首期只允许转换明确标记为未保存的新字段")
-    component = _text(payload.get("componentName") or payload.get("targetComponentName"))
-    if component not in FLOW_COMPONENTS:
-        raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持目标组件: {component}。")
-    require_component(component, context.get("capabilities"), context=context, creation=True)
+    from ..conversion import ConversionInformationRequired, validate_conversion
+    from ..components.validation import Rejected
+    try:
+        validate_conversion(payload, context, nodes)
+    except Rejected as error:
+        exception = ConversionInformationRequired if error.clarify else CapabilityUnavailable
+        raise exception(error.code, error.message) from error
 
 
 def _text(value: Any) -> str:

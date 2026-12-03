@@ -139,11 +139,8 @@ def target_node_id(payload: Mapping[str, Any], context: Mapping[str, Any]) -> st
 
 
 def explicitly_unsaved(node: Mapping[str, Any]) -> bool:
-    for key in ("isSaved", "saved", "persisted"):
-        if key in node:
-            return node.get(key) is False
-    meta = node.get("meta") if isinstance(node.get("meta"), Mapping) else {}
-    return any(meta.get(key) is False for key in ("isSaved", "saved", "persisted"))
+    from .persistence import binding_state
+    return binding_state(node, {}) in ("unbound", "temporary")
 
 
 def _text(value: Any, fallback: str = "") -> str:

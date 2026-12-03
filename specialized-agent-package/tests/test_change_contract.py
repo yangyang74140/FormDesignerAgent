@@ -17,7 +17,7 @@ def context():
     )
     value["capabilities"]["components"]["Input"]["writableProps"] = ["name", "label", "placeholder", "required"]
     value["supportedActionVersions"] = ["1.0", "form_change_actions.v1"]
-    value["currentSchema"]["fields"].append({"id": "b", "componentName": "Input", "props": {"label": "待删", "name": "old"}})
+    value["currentSchema"]["fields"].append({"id": "b", "componentName": "Input", "isSaved": False, "props": {"label": "待删", "name": "old"}})
     return value
 
 
@@ -223,7 +223,7 @@ class ChangeContractTests(unittest.TestCase):
         ctx = context()
         ctx["currentSchema"]["fields"][0]["props"].update(label="姓名", name="student_name")
         ctx["currentSchema"]["fields"][1]["props"].update(label="性别", name="gender")
-        ctx["currentSchema"]["fields"].append({"id": "age", "componentName": "Input", "props": {"label": "年龄", "name": "age"}})
+        ctx["currentSchema"]["fields"].append({"id": "age", "componentName": "Input", "isSaved": False, "props": {"label": "年龄", "name": "age"}})
         ctx["nodePolicies"]["b"] = deepcopy(ctx["nodePolicies"]["a"])
         before = deepcopy(ctx)
         interest = define_field("interest", "兴趣")
