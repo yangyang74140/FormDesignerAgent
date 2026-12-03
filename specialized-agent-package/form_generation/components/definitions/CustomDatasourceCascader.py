@@ -9,7 +9,7 @@ from ..validation import Rejected, reject, validate_schema
 from .CascaderSelect import PATH_SCHEMA, _key, _same_value, _tree
 
 RAW_PROPERTY_NAMES = ()
-RAW_CREATE_PROPERTY_NAMES = ()
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 DEFERRED_EXTENSION_ACTIONS = {
     "form.set_formula": "数据级联函数公式配置依赖接口，当前暂不支持通过 Agent 配置；不能借通用公式动作绕过暂缓。",
     "form.upsert_linkage": "数据级联关联数据来源及字段映射依赖接口，当前暂不支持通过 Agent 配置；不能借通用联动动作配置远程来源。",

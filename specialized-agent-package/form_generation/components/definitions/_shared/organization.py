@@ -12,6 +12,7 @@ COMMON_PROPERTY_NAMES = (
     "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",
     "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required", "placeholder")
 CONTENT_OPTIONS = (("wrap", "换行显示"), ("space", "空格分隔显示"))
 DEFERRED = frozenset({"defaultValue", "defaultValueSetting", "enableDefaultValue", "personScope",
                       "departmentSelectRange", "relatedField", "functionFormula"})

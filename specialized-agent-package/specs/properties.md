@@ -86,7 +86,7 @@
 ]}
 ```
 
-- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；省略时列出三十七种已登记组件、十种基础字段及三十七种属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
+- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；“人员类型／人员选择”解析为PersonSelect；省略时列出三十七种已登记组件、36类基础新增及三十七种属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
 - `use_selection=true` 或 `node_id` 仅从真实快照定位组件类型；无选择、目标不存在或与指定类型冲突返回 needs_clarification。明确组件类型无需节点、revision、catalogVersion、capabilities 或 resolvedProperties；空画布不触发表单创建引导。
 - 编译器复用组件注册表的类型、枚举、默认、重置、prerequisite、保存锁、专用处理器需求和描述元数据。描述放在公共／族／组件同名规则中，不另建重复属性表，不读取 Markdown。模型每轮只得到简短 component_reference 索引，按语义选择该路径，由 Python 确定性生成说明。
 - 说明沿用 `{form_proposal: proposal}`、`protocol=form-agent.v1`、`contractVersion=form_agent_proposal.v1`、`status=no_change`，文字在 summary；没有 actions、presentation、mode、actionVersion 或新输出结构。此处 no_change 表示只回答知识，最终用户回答须根据 summary 展开属性与规则，不能仅显示“无需修改”。平台最终 output 和 form.proposal.completed 不变，无新增宿主动作、确认卡或平台事件。

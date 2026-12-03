@@ -34,6 +34,7 @@ FILTER_SCHEMA = {"type": "object", "additionalProperties": False, "properties": 
     }, "required": ["name", "type", "conditionType", "operator", "value", "valueSourceType"]}},
 }, "required": ["conditions", "items"]}
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "displayColumnConfig": PropertyRule(COLUMN_SCHEMA, handler_required=True, label="显示列设置", options=PROCESS_FIELDS,
         description="本地固定12个流程业务列，不读取远程表单字段；完整columns数组可排序、去重，项为fieldId及空tableName/tableType。clear删除局部配置，运行时回退全部固定列；显式空columns表示无列。需专用handler，不改变流程来源。"),

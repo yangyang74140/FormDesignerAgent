@@ -5,21 +5,19 @@ import hashlib
 import json
 import re
 
-from .components import COMPONENT_LABELS as STANDARD_COMPONENT_LABELS, FLOW_COMPONENTS, OPTION_COMPONENTS
+from .components import COMPONENT_ALIASES, COMPONENT_LABELS as STANDARD_COMPONENT_LABELS, FIELD_COMPONENTS, OPTION_COMPONENTS
 from .host import CapabilityUnavailable, component_names, writable_props
 
 MAX_ROUNDS = 128
 MAX_QUESTIONS = 120
 FIELD_KEYS = {"client_ref", "name", "label", "component_name", "required", "placeholder", "options"}
 COMPONENT_LABELS = {
+    **STANDARD_COMPONENT_LABELS,
     "Input": "单行输入框", "Input.TextArea": "多行输入框", "DatePicker": "日期",
     "TimePicker": "时间", "NumberPicker": "数字", "Radio.Group": "单选框", "SelectSingle": "下拉单选",
     "SelectMulti": "下拉复选", "CheckboxGroup": "复选框", "Switch": "开关",
 }
-ALIASES = {**{v: k for k, v in STANDARD_COMPONENT_LABELS.items() if k in FLOW_COMPONENTS},
-           **{v: k for k, v in COMPONENT_LABELS.items()}, **{k: k for k in FLOW_COMPONENTS},
-           "输入框": "Input", "文本框": "Input",
-           "下拉多选": "SelectMulti", "复选框组": "CheckboxGroup"}
+ALIASES = COMPONENT_ALIASES
 VAGUE = {"随便", "随便一个框", "普通的", "就普通的", "都行", "不知道", "字段", "一个字段", "生成一个字段", "新增一个字段"}
 LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我后面在设计器改", "后面我自己改"}
 PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
@@ -78,7 +76,7 @@ def available_components(host):
 
     host = model_host_context(host)
     result = []
-    for component in FLOW_COMPONENTS:
+    for component in FIELD_COMPONENTS:
         if component not in component_names(host.get("capabilities")):
             continue
         try:
@@ -133,7 +131,7 @@ def _parse(slot, text, components, *, field=None):
     if slot == "component_name":
         if text in {"单选", "多选"}:
             raise ValueError("请明确选择单选框／下拉单选，或复选框／下拉复选。")
-        if text in {"上传", "上传组件", "文件上传", "日期时间", "日期时间选择器", "Upload", "DateTimePicker"}:
+        if text in {"日期时间", "日期时间选择器", "DateTimePicker"}:
             raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "当前新增字段契约暂不支持该组件：" + text)
         component = ALIASES.get(text)
         if component is None:

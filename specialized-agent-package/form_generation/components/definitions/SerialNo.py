@@ -14,7 +14,7 @@ COMMON_PROPERTY_NAMES = (
     "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
 RAW_PROPERTY_NAMES = ()
-RAW_CREATE_PROPERTY_NAMES = ()
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 DEFERRED_EXTENSION_ACTIONS = {
     "form.set_formula": "编号隐藏函数公式配置按当前约定暂缓，不能通过通用公式动作配置或改写。",
     "form.upsert_linkage": "编号只开放已核验的本地来源和专用联动语义，不能通过通用联动配置暂缓公式或未登记数据来源。",

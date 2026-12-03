@@ -22,6 +22,8 @@ IMAGE_SCHEMA = {"type": "array", "maxItems": 20, "items": {
     "type": "object", "properties": {"url": {"type": "string", "minLength": 1}, "name": {"type": "string"}},
     "required": ["url"], "additionalProperties": False,
 }}
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
+CREATION_CATEGORY = "helper"
 PROPERTIES = {
     **helper.PROPERTIES,
     "enableCustomTitle": replace(COMMON_PROPERTIES["enableCustomTitle"], description="面板保留的真实开关，关闭保留文字；当前PC/移动内部标题直接读label，不宣称开启会改变幻灯片内部标题；Grid标题格另走公共路径"),

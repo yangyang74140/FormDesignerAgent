@@ -7,7 +7,7 @@ from typing import Any, Mapping
 from ..common import COMMON_PROPERTIES, PropertyRule, boolean, string
 from ..validation import reject, validate_schema
 from ._shared import organization
-from ._shared.organization import COMMON_PROPERTY_NAMES, dependencies, normalize_copy, validate_compound
+from ._shared.organization import COMMON_PROPERTY_NAMES, RAW_CREATE_PROPERTY_NAMES, dependencies, normalize_copy, validate_compound
 
 DEFERRED_EXTENSION_ACTIONS = {
     "form.set_formula": "收发文单位的函数公式配置依赖函数和字段资料接口，当前暂缓，不能通过通用公式动作绕过。",

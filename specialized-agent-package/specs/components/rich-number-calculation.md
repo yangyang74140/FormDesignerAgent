@@ -4,7 +4,7 @@
 
 来源入口：`packages/form-designer/src/configs/component-metas/basic/rich-text.meta.ts`、`advanced/serial-no.meta.ts`、`advanced/calculate.meta.ts`；公共组合来自 `modules/property-panel/sharedProperties.ts`，Grid 过滤来自 `gridLayoutPropertyRules.ts`。不复制 Renderer、DOM 或源实现。
 
-三类只增加已有节点的属性规则和知识说明，基础字段生成仍为十种，七槽位字段 IR 不扩展。原始新增、转换和原始 props 更新不能代替语义处理器。说明不要求读取授权；查询、复制、修改和撤销仍要求真实宿主能力，属性操作继续仅 PC Flow。协议和单一 actions 草稿不变。
+2026-12-02 三类已登记基础新增：RichText 为 label/name/required/placeholder，SerialNo 为 label/name/required，Calculate 为 label/name；真实模板创建空编辑器、编号或计算占位，不生成真实编号、公式或计算结果。字段七槽位不扩展，早期“仅属性登记”记述为历史阶段。原始新增、转换和原始 props 更新不能代替语义处理器。说明不要求读取授权；查询、复制、修改和撤销仍要求真实宿主能力，属性操作继续仅 PC Flow。协议和单一 actions 草稿不变。
 
 来源全集按组件与独立来源键对账208项（富文本68、编号73、运算67）：63项本地完成但外部未接入、137项有意排除、8项当前约定暂缓，未处理0项。语义规则数分别23、27、18，共68；来源键计数同时包含身份、隐藏、运行时和过滤候选，不等同可写面板项数量。8个暂缓来源项为三类各自的functionFormula/defaultValueConfig，以及Calculate的monitoredType/monitoredFields。已有节点name不可写、Calculate被排除公共项、无面板relatedField和内部/派生键均在排除类，不误报为接口暂缓。
 

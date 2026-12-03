@@ -16,6 +16,7 @@ COMMON_PROPERTY_NAMES = (
     "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",
     "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "defaultValue": number(default=0, has_default=True, label="defaultValue", aliases=("默认值", "默认进度"), description="无独立面板setter；模板静态默认0，runtime收集显式有限数字；存储值不被偷偷夹紧，PC/移动显示时夹紧0–100，移动拖动提交整数。0为已填；clear/reset写0，不创建mode/value、不改运行时value。隐藏公式/默认模式需宿主先处理"),
     "functionFormula": PropertyRule(handler_required=True, label="函数公式", description="真实CustomFormulaSetter内联编辑公式，函数/字段资料需要接口；当前按约定暂缓，set/clear/unset/reset/copy全部拒绝。当前共享runtime可在注入formulaExecutor时执行，不能把旧移动文档无公式执行链当作当前源码事实"),

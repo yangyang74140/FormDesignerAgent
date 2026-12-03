@@ -55,7 +55,17 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 ## 组件与属性知识说明
 
-“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含三十七种组件，十种支持基础字段生成、三十七种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
+### 基础组件新增扩展（2026-12-02）
+
+本地 `FIELD_COMPONENTS` 现登记36类基础新增：原十类，以及日期区间、附件、评分、文本、按钮、分割线、图片上传、描述文本、轮播图、人员选择、部门选择、收发文单位、国家地区、进度条、幻灯片、数据级联、重复周期、消息提醒、富文本、编号、运算组件、关联流程、关联表单、关联文档、关联数据、项目ID。上文“基础字段仍十种”和各族历史转换段落描述当时基线；当前范围以本节及[组件目录](./specs/components/README.md)为准。
+
+组件定义用 `RAW_CREATE_PROPERTY_NAMES` 显式登记可创建的基础键，模型 enum、自定义类型选择、编译器和原始新增共同取本地与本轮宿主 `create` 的交集。`component_reference` 提供标准名、识别别名、`fieldGenerationRegistered` 与真实 `componentCategory`，不注入整份属性文档。“新增审批人，组件类型为人员类型／人员选择”对应 `PersonSelect`；标题、类型已明确且宿主授权时直接生成提案，不以配置人员默认值或指定范围为前提。
+
+七槽位不变，新增只表达 `label/name` 及真实适用且获授权的 `required/placeholder`，四类平面选项组件另须真实 options。宿主由真实工厂补模板，Agent 不复制默认对象、人员范围、来源、公式、图片或内部样式；辅助组件与运算组件不写必填。关联／计算／图片等未配来源或内容时只能承诺生成组件空态，不能声称业务候选、计算、上传、编号或提醒服务已生效。`CascaderSelect` 暂不新增：静态树不属于平面 options，不能采用模板中的示例省市。
+
+原 `FLOW_COMPONENTS` 保留为十种原始更新和转换范围，新增扩展不会开放这26类组件的原始 props 更新、平面选项写入或类型转换；已有属性修改仍走语义规则、真实目录与 PC Flow。真实设计器和 ai-chat 接入须使用更新源码／构建产物；本地实现与线上部署分别验收。
+
+“有哪些组件”“单行文本有哪些可配置属性”“只读显示是什么意思”使用独立 `component_description + form.component.describe` IR；编译器从已登记组件与属性规则按需生成完整说明，复用类型、枚举、标准名、依赖、默认／重置及专用边界，不要求宿主读取当前值的授权。组件索引包含三十七种组件，36种支持基础新增、三十七种已登记属性规则；未登记组件和属性明确说明未知，不补造。可指定组件类型或仅从真实节点／选择定位类型。
 
 说明使用已有 `{form_proposal: proposal}`、`form_agent_proposal.v1`、`status=no_change`，内容在 summary，无 actions、presentation 或新增卡片；不改画布、不要求空表确认、不读取属性当前值或 resolvedProperties。属性规则不是宿主写入授权，也不保证覆盖设计器全部组件或面板项。当前值查询仍用 `property_query + form.property.query`，保留 readable/query、节点策略、revision 与 PC Flow 校验。详情见[说明查询契约](./specs/properties.md#组件与属性知识说明2026-11-30)。新增模块为 `form_generation/reference.py`，回归入口为 `tests/test_component_reference.py`。
 
@@ -64,7 +74,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 字段生成支持单层 Flow 表单（包括已保存画布），依据实际结构和宿主能力校验，不限制 FormSchema 版本：
 
 - 根据自然语言一次性生成完整字段列表，例如“员工入职登记表”。
-- 支持 `Input`、`Input.TextArea`、`DatePicker`、`TimePicker`、`NumberPicker`、`Radio.Group`、`SelectSingle`、`SelectMulti`、`CheckboxGroup`、`Switch`。
+- 支持上述36类已登记基础新增组件，实际类型候选仍受本轮宿主创建授权约束。
 - 字段定义只编译为顶层 `form.add_component` actions；ai-chat 从同一动作草稿派生展示行，用户编辑直接写回 payload。
 - 修改现有字段属性或选项，在根层或真实锚点前后插入，删除、移动组件。
 - 仅转换明确标记为未保存的新字段；有损转换先澄清。
@@ -91,7 +101,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 缺少 `form.add_component`、动作版本、组件目录或空白画布证明时，编译器拒绝生成完整表单。字段 `name`、`clientRef`、选项值和可写属性均由 Python 编译器校验。
 
-组件候选按本地十种组件与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。可补齐的字段名称、类型及真实选项缺口进入[结构完整性澄清](#提案确认前的结构完整性1236)，其他非法字段值或引用继续按校验失败中止。
+组件候选按本地基础新增登记与本轮宿主可用目录取交集，组件级 `supported:false` 不开放。字段生成、原始新增和转换缺少组件目录时返回 `unsupported`；生成、原始新增、属性或选项更新缺少明确且非空的 `writableProps/editableProps` 时也拒绝。字段定义未知槽位、生命周期动作未知 payload 字段不再静默忽略；具体原因写入 summary 和 diagnostics，不交付部分动作。可补齐的字段名称、类型及真实选项缺口进入[结构完整性澄清](#提案确认前的结构完整性1236)，其他非法字段值或引用继续按校验失败中止。
 
 目录授权针对本轮新增或修改，不要求完整快照中的未修改节点也在新增目录中。例如画布已有 `DepartmentSelect`，用户要求“生成学生信息表：字段有姓名”时，保留部门节点，仅追加已授权的 `Input` 姓名字段；不能因此整批拒绝，也不生成额外部门字段。既有节点仍须满足单层结构、非空组件名与唯一非空 ID，命名、位置、字段数和非空画布禁止覆盖等检查保留。请求新增或修改未授权组件仍明确拒绝。详见[组件动作边界](./specs/actions.md#组件动作)。
 

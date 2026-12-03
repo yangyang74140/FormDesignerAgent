@@ -1,10 +1,10 @@
 # 组件目录与扩展方式
 
-生成与属性修改是不同的登记范围。下表列出 Agent 当前登记内容，**不是设计器真实组件全集，也不代表宿主已支持这些操作**。2026-11-30 按指定设计器源码复核并补齐多行文本、数字、时间的全量属性映射；来源、暂缓、身份保护及本地／外部差异见[三组件核验](../../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
+生成与属性修改是不同的登记范围。下表保留截至2026-12-01的属性登记及新增基线；**当前新增扩展见下节，不是设计器真实组件全集，也不代表宿主已支持全部属性操作**。2026-11-30 按指定设计器源码复核并补齐多行文本、数字、时间的全量属性映射；来源、暂缓、身份保护及本地／外部差异见[三组件核验](../../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
 
 七类组件的历史宿主资料见仓库属性核验清单；后续全量复核见各族规范。2026-11-30 本地补齐单选框、复选框、下拉单选、下拉复选，随后补入日期区间、级联选择、附件属性规则，随后全量转换文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，2026-12-01 再补入17种组件，共三十七种组件、十种基础字段、三十七类属性规则。真实宿主的七类属性处理器范围未因此扩大，操作仍以本轮 capabilities 和对应源码为准。
 
-| componentName | Agent 已登记生成 | Agent 已登记属性修改 | 属性定义文件 | 已有规则说明 |
+| componentName | 新增登记历史基线（12-01） | Agent 已登记属性修改 | 属性定义文件 | 已有规则说明 |
 | --- | --- | --- | --- | --- |
 | Input | 支持 | 支持 | [Input.py](../../form_generation/components/definitions/Input.py) | [文本](./text.md) |
 | Input.TextArea | 支持 | 支持 | [InputTextArea.py](../../form_generation/components/definitions/InputTextArea.py) | [文本](./text.md) |
@@ -44,7 +44,19 @@
 | AssociateData | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [AssociateData.py](../../form_generation/components/definitions/AssociateData.py) | [关联与项目](./associations.md) |
 | ProjectId | 未登记 | 本地规则（真实宿主未接入） | [ProjectId.py](../../form_generation/components/definitions/ProjectId.py) | [关联与项目](./associations.md) |
 
-基础字段生成之外的二十七类组件当前仅登记属性规则，知识说明可独立解释；不会因此获得 `form.field.define`、原始新增或转换目标授权。原始 `form.update_component` 不能绕过这些属性的专用语义校验，必须使用 `form.property.change`。
+## 基础新增范围（2026-12-02）
+
+`FIELD_COMPONENTS` 现包含上表除 `CascaderSelect` 外的36类；原始新增和字段 IR 共用该目录。额外26类在各自定义文件以 `RAW_CREATE_PROPERTY_NAMES` 显式登记基础键，三类组织选择复用族定义；后续只新增属性注册不会自动得到新增授权。`FLOW_COMPONENTS` 保留旧十类，用于原始更新和转换的独立门禁，不随创建扩展。未登记原始更新的组件须使用 `form.property.change`，新增能力不授予平面 options 或复杂配置透传。
+
+| 基础创建键 | 组件 |
+| --- | --- |
+| label/name/required/placeholder | PersonSelect、DepartmentSelect、CorrespondenceUnit、RichText、AssociateData |
+| label/name/required | RangePicker、Upload、Rating、ImageUpload、AreaCascader、CustomProgress、CustomDatasourceCascader、RepeatCycle、MessageRemind、SerialNo、AssociateProcess、AssociateForm、AssociateDocument |
+| label/name | CustomText、CustomButton、Divider、CustomParagraph、CustomSlider、PowerPoint、Calculate、ProjectId |
+
+以上仍取真实 `create.writableProps`、属性关闭、端与布局的交集；没有授权不输出 ready。人员类型／人员选择归一为 PersonSelect，部门类型归一为 DepartmentSelect。辅助组件保留 `helper` 类别、不计业务字段数量，不统一写 required；Calculate 和 ProjectId 同样无本地必填键。宿主工厂补真实默认模板，不把整份 defaultProps 放进 actions。未配来源或内容时仅生成真实空态组件，业务服务和高级配置分别处理。
+
+`CascaderSelect` 的模板含示例省市树，不能当真实业务选项；现有 options 七槽位只表达四类平面选项，静态树创建暂未接入，已有树仍可依语义属性修改。CustomButton 的真实移动 Flow 未注册，宿主不可开放其移动创建。Grid 和容器仍未开放。
 
 当前 `form.field.define` 只接收 client_ref、component_name、label、name、required、placeholder、options。属性模块支持 precision 等配置，不代表字段定义 IR 已支持一次性生成所有这些属性。完整字段生成支持单层 Flow；不因属性注册表扩展而自动开放容器或 Grid。
 

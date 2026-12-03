@@ -1,6 +1,8 @@
 # 人员、部门与收发文单位
 
-真实组件身份为 `PersonSelect`（人员选择）、`DepartmentSelect`（部门选择）、`CorrespondenceUnit`（收发文单位）。规则位于各同名定义与 `definitions/_shared/organization.py`，属性与说明路径仍限既有契约；基础字段十种、七槽位 IR 不扩展。当前真实 AI `property-engine-catalog.ts` 仍只有七类组件，三类目录与专用 handler 均未接入；本地规则与测试授权不代表真实宿主已开放。
+真实组件身份为 `PersonSelect`（人员选择）、`DepartmentSelect`（部门选择）、`CorrespondenceUnit`（收发文单位）。规则位于各同名定义与 `definitions/_shared/organization.py`。2026-12-02 三类已登记基础新增，仍沿用七槽位 IR 和唯一 actions；新增仅 label/name/required/placeholder 与真实 create 授权取交集。“人员类型／人员选择”识别为 PersonSelect，例如审批人字段可直接生成，不以先配置默认人员、目录或范围为前提。人员／部门／单位的多选默认由宿主真实模板补入，不在 Agent 动作中复制目录对象。
+
+新增不扩大原始更新或转换范围；已有属性修改仍走 PC Flow 语义路径与真实目录。宿主基础字段标题、必填、占位提示可单独接入，其他专用 handler 缺口与暂缓配置仍独立校验；本地规则与测试授权不代表已安装或部署。
 
 ## 公共子集
 

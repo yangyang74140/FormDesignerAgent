@@ -17,6 +17,7 @@ DATE_FORMATS = (
 WEEKDAYS = (("1", "周一"), ("2", "周二"), ("3", "周三"), ("4", "周四"), ("5", "周五"), ("6", "周六"), ("0", "周日"))
 _TEMPORAL_PROPERTIES = frozenset({"dateFormat", "defaultValue", "disabledDays", "minTimeCondition", "maxTimeCondition"})
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "dateFormat": enum([value for value, _ in DATE_FORMATS], default="YYYY-MM-DD", has_default=True,
         reset="YYYY-MM-DD", has_reset=True, saved_lock=True, handler_required=True,

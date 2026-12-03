@@ -31,6 +31,7 @@ DISPLAY_SCHEMA = {
     "required": ["hiddenActions", "visibleFields", "showAttachmentTip"],
 }
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "relatedField": replace(COMMON_PROPERTIES["relatedField"], description="选择关联表单字段配置需要接口提供来源表单和字段资料并同步关联，当前按约定暂缓，附件模块明确拒绝配置；知识说明不授予读取或写入权限"),
     "uploadType": enum(["click", "drag"], default="click", has_default=True, label="上传类型", options=(("click", "点击"), ("drag", "拖拽")), description="默认点击；PC 可选点击按钮或拖拽入口；移动端两种配置均适配为点击来源菜单，不提供拖拽上传"),

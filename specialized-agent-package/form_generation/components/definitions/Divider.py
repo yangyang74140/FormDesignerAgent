@@ -9,6 +9,8 @@ from ._shared import helper
 
 COMMON_PROPERTY_NAMES = helper.COMMON_PROPERTY_NAMES
 DIVIDER_TYPES = (("solid", "实线"), ("dashed", "虚线"), ("dotted", "点线"), ("double", "双实线"), ("double-dashed", "双虚线"), ("solid-2", "实线2"), ("solid-3", "实线3"))
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
+CREATION_CATEGORY = "helper"
 PROPERTIES = {
     **helper.PROPERTIES,
     "label": replace(COMMON_PROPERTIES["label"], default="分割线", has_default=True, description="字段标题非空白且最多50字，reset恢复分割线。共享运行时可能读取隐藏defaultValueConfig/formula、functionFormula、monitoredFields/monitoredType，但本组件无对应面板，接口依赖的公式/监控配置按约定暂缓，不新增可写规则"),

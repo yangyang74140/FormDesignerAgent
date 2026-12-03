@@ -9,6 +9,7 @@ from ._shared.association import (
     simulate, validate, validate_handler,
 )
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required", "placeholder")
 PROPERTIES = {
     **association.properties(add_property="enableAdd", add_default=False),
     "readOnlyDisplay": replace(COMMON_PROPERTIES["readOnlyDisplay"], default=True,

@@ -1,4 +1,4 @@
-"""Property-only registrations never expand field creation or raw props mutation."""
+"""Explicit creation rules never grant raw updates or type conversion."""
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
@@ -35,7 +35,8 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             result = PROPOSAL.compile_form_proposal(describe(component_name=label), {})["output"]["form_proposal"]
             self.assertEqual(result["status"], "no_change", result)
             self.assertIn(f"`{name}`", result["summary"])
-            self.assertIn("不能通过 form.field.define 新增", result["summary"])
+            if name not in COMPONENTS.FIELD_COMPONENTS:
+                self.assertIn("不能通过 form.field.define 新增", result["summary"])
             assert_non_executable(self, result)
 
     def test_requested_component_labels_and_rule_metadata_are_registered(self):
@@ -128,13 +129,19 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             self.assertIn(label, result["summary"])
             assert_non_executable(self, result)
 
-    def test_host_create_authorization_does_not_expand_local_field_ir(self):
+    def test_host_create_authorization_requires_explicit_local_creation_rules(self):
         for name, label in PROPERTY_ONLY.items():
             context = deepcopy(blank_context())
             context["capabilities"]["components"][name] = {"writableProps": ["label", "name", "required", "placeholder"]}
             result = compile_fields([{"client_ref": "new_field", "component_name": name, "label": label, "name": "new_field"}], context)
-            self.assertEqual(result["status"], "unsupported", result)
-            assert_non_executable(self, result)
+            if name in COMPONENTS.FIELD_COMPONENTS:
+                self.assertEqual(result["status"], "ready", result)
+                self.assertEqual(result["actions"][0]["payload"]["componentName"], name)
+                self.assertTrue(set(result["actions"][0]["payload"]["props"]) <=
+                                COMPONENTS.get_component_rules(name).raw_property_names(creation=True))
+            else:
+                self.assertEqual(result["status"], "unsupported", result)
+                assert_non_executable(self, result)
 
     def test_raw_creation_conversion_and_options_cannot_bypass_registration(self):
         for name, label in PROPERTY_ONLY.items():
@@ -158,8 +165,11 @@ class PropertyOnlyComponentTests(unittest.TestCase):
                         {"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "mode": "append", "request_intent": "other"}},
                         {"capability": action, "slots": {"payload": payload}},
                     ], context)
-                    self.assertEqual(result["status"], "unsupported", result)
-                    assert_non_executable(self, result)
+                    if action == "form.add_component" and name in COMPONENTS.FIELD_COMPONENTS:
+                        self.assertEqual(result["status"], "ready", result)
+                    else:
+                        self.assertEqual(result["status"], "unsupported", result)
+                        assert_non_executable(self, result)
                     self.assertEqual(context, original)
 
     def test_raw_updates_cannot_bypass_semantic_rules(self):
@@ -174,6 +184,24 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             self.assertEqual(result["status"], "unsupported", result)
             self.assertIn("form.property.change", result["summary"])
             assert_non_executable(self, result)
+
+    def test_helper_creation_preserves_field_limit_and_does_not_offer_required(self):
+        context = blank_context()
+        context["capabilities"]["fieldNameRules"]["maxFields"] = 1
+        context["capabilities"]["components"]["Divider"] = {
+            "create": {"writableProps": ["label", "name", "required", "placeholder"]}}
+        fields = [
+            {"client_ref": "name", "component_name": "Input", "label": "姓名", "name": "name"},
+            {"client_ref": "separator", "component_name": "Divider", "label": "分隔", "name": "separator"},
+        ]
+        result = compile_fields(fields, context)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(len(result["actions"]), 2)
+        props = result["actions"][1]["payload"]["props"]
+        self.assertEqual(props, {"label": "分隔", "name": "separator"})
+        result = compile_fields([{**fields[1], "required": True}], context)
+        self.assertEqual(result["status"], "unsupported", result)
+        assert_non_executable(self, result)
 
 
 class PropertyOnlyPipelineTests(unittest.IsolatedAsyncioTestCase):

@@ -2,6 +2,7 @@
 
 from .proposal import (
     ACTION_KINDS,
+    FIELD_COMPONENTS,
     FLOW_COMPONENTS,
     FORM_AGENT_PROTOCOL,
     FORM_PROPOSAL_CONTRACT,
@@ -15,6 +16,7 @@ from .proposal import (
 )
 __all__ = [
     "ACTION_KINDS",
+    "FIELD_COMPONENTS",
     "FLOW_COMPONENTS",
     "FORM_AGENT_PROTOCOL",
     "FORM_PROPOSAL_CONTRACT",

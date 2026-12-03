@@ -4,13 +4,13 @@
 
 | Schema 名 | 面板名 | Agent 属性语义数 | 基础字段生成 |
 | --- | --- | --- | --- |
-| `AssociateProcess` | 关联流程 | 27（含移动专有 align 的知识与写入拒绝） | 本次不登记 |
-| `AssociateForm` | 关联表单 | 28 | 本次不登记 |
-| `AssociateDocument` | 关联文档 | 23 | 本次不登记 |
-| `AssociateData` | 关联数据 | 28 | 本次不登记 |
-| `ProjectId` | 项目ID | 9 | 本次不登记 |
+| `AssociateProcess` | 关联流程 | 27（含移动专有 align 的知识与写入拒绝） | label/name/required |
+| `AssociateForm` | 关联表单 | 28 | label/name/required |
+| `AssociateDocument` | 关联文档 | 23 | label/name/required |
+| `AssociateData` | 关联数据 | 28 | label/name/required/placeholder |
+| `ProjectId` | 项目ID | 9 | label/name |
 
-定义位于各同名 `definitions/*.py`，相同默认值开关、清空及静态展示复用 `_shared/association.py`，不扩展 `FLOW_COMPONENTS`、字段 IR 或原始新增白名单。本地规则、知识说明和真实宿主授权分开；当前属性修改、查询、复制、撤销仍限 PC Flow。
+定义位于各同名 `definitions/*.py`，相同默认值开关、清空及静态展示复用 `_shared/association.py`。2026-12-02 基础新增目录 `FIELD_COMPONENTS` 按上表接入，不扩展七槽位或原始更新／转换目录 `FLOW_COMPONENTS`；来源仍未配置时仅生成真实模板和空态，不虚构来源或声称业务候选已经可用。下文12-01“未登记新增”的记录为历史基线。本地规则、知识说明和真实宿主授权分开；属性修改、查询、复制、撤销仍限 PC Flow。
 
 ## 来源与独立对账
 

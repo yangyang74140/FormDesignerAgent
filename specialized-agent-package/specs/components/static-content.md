@@ -1,6 +1,6 @@
 # 文本、分割线与描述文本
 
-2026-11-30 从用户指定设计器 `frontend/ts-ui-ai-form-frontend` 的当前磁盘源码核验 `CustomText`（文本）、`Divider`（分割线）、`CustomParagraph`（描述文本）。提交为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，外部已有改动仅 `packages/form-designer/package.json`；本次保持外部只读、未调用接口。稳定业务规则由三个同名组件模块维护，共享的 helper 子集由 `definitions/_shared/helper.py` 复用。当前只有属性及知识路径，不增加十种基础字段、七槽位 IR 或全局 PC Flow 属性操作范围。
+2026-11-30 从用户指定设计器 `frontend/ts-ui-ai-form-frontend` 的当前磁盘源码核验 `CustomText`（文本）、`Divider`（分割线）、`CustomParagraph`（描述文本）。提交为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，外部已有改动仅 `packages/form-designer/package.json`；本次保持外部只读、未调用接口。稳定业务规则由三个同名组件模块维护，共享的 helper 子集由 `definitions/_shared/helper.py` 复用。2026-12-02 三类已登记基础新增 label/name，并保留真实 helper 类别；七槽位与 PC Flow 属性操作范围不变。下文只属性／未接入的记录为原核验时点，复杂配置仍按实际宿主处理器授权；当前新增见[组件目录](./README.md#基础新增范围2026-12-02)。
 
 ## 来源与身份
 

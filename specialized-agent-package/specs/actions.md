@@ -48,12 +48,12 @@
 
 | action | payload 与含义 | 能力与校验边界 |
 | --- | --- | --- |
-| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 十种生成组件范围（含 Radio.Group）；宿主组件目录、可写属性及位置 |
-| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；[组件目录](./components/README.md)中所有仅属性登记组件须用语义属性路径，禁止原始 props 绕行 |
+| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | `FIELD_COMPONENTS` 登记的36类基础新增；本地基础键与宿主 create、可写属性及位置共同校验 |
+| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；新扩26类仍须用语义属性路径，不因新增扩大而开放原始 props |
 | `form.update_component_options` | 目标身份；`options` | 仅 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti；宿主 options 可写声明及真实选项身份；该原始动作不等同于语义属性补丁处理器 |
 | `form.move_component` | 目标身份；`target` | 节点存在、位置合法；完整顺序和引用由宿主复验 |
 | `form.remove_component` | 目标身份 | 删除已有画布节点；引用检查和事务由宿主执行 |
-| `form.convert_component` | 目标身份；`componentName`（既有输入也读取 `targetComponentName`） | 原节点明确未保存；目标组件有授权；属性迁移交给受支持处理器 |
+| `form.convert_component` | 目标身份；`componentName`（既有输入也读取 `targetComponentName`） | 原节点明确未保存；目标仍限原十类 `FLOW_COMPONENTS` 且有宿主授权；属性迁移交给受支持处理器 |
 
 目标身份的既有输入接受 nodeId/fieldId/useSelection；编译器须将选择解析并固定到真实节点，应用不能改绑到当前 selection。读取 containerId 的既有辅助逻辑不表示开放容器操作。`changes` 是既有 update 动作 payload 内的属性映射，不是第二份执行动作数组。
 
@@ -62,6 +62,8 @@
 字段生成、原始新增和转换要求组件在本轮非空 components/componentCatalog/componentCapabilities 目录中，`supported:false` 不开放；规则目录的兼容组件引用不授予组件能力。生成、原始新增、属性/选项更新要求明确且非空 writableProps；仅未提供该键时才读取 editableProps，显式空列表不回退。新增优先使用组件 create 中的可写目录，未提供 create 时读取组件根目录；属性/选项更新仍读取根目录。缺失、空列表或格式错误均拒绝，不从本地默认配置补授权。
 
 字段定义仍只接受 client_ref、component_name、label、name、required、placeholder、options；未知槽位不得静默丢弃。组件生命周期动作仅接受已定义 payload，转换不接受未定义 props 补丁。宿主声明额外属性不会自动扩展模型输入 IR。
+
+2026-12-02 新增组件与标准名、别名、自定义类型候选统一读取组件目录；“人员类型／人员选择”对应 PersonSelect。新增高级组件仅写各定义显式登记的基础键，真实模板由宿主工厂创建。辅助组件保留真实类别，不计业务字段上限、不写必填；未配置来源、图集或计算公式时不得声称服务生效。CascaderSelect 静态树尚未接入新增，不能采用模板示例树或平面 options 代替。详见[当前基础新增范围](./components/README.md#基础新增范围2026-12-02)。
 
 组件目录约束本轮新增、转换或属性写入，不是完整 `currentSchema` 中全部既有节点的白名单。单层 Flow 中未被修改的既有 `DepartmentSelect` 等节点即使不在目录内或被标为 `supported:false`，也原样保留，不阻止追加已授权的 `Input` 姓名字段；既有节点仍需有非空组件名和唯一非空 ID，字段重名、引用、位置、数量和非空画布禁止覆盖等检查不变。保留既有节点不授予其新增或修改能力；请求操作这些组件时仍按对应动作能力拒绝。用户明确列出字段时只生成所列字段，不按表名补充其他字段。
 

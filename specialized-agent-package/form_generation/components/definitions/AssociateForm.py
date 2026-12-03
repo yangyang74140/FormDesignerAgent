@@ -6,6 +6,7 @@ from ._shared.association import (
     normalize_set, simulate, snapshot, validate, validate_candidate, validate_handler,
 )
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     **association.properties(),
     **{key: association.deferred_property(key, "标题栏、显示列、排序和过滤需要真实来源字段目录；更换来源会重置标题、列、过滤、排序及默认值。") for key in (

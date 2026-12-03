@@ -7,6 +7,7 @@ from ._shared.association import (
     normalize_set, simulate, validate, validate_candidate, validate_handler,
 )
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     **association.properties(add_property="enableAdd", single_property="single", saved_lock=False),
     "enableDataHyperlink": replace(association.properties()["enableDataHyperlink"], description="默认true；真实面板配置存在，但当前PC编辑/查看及移动关联文档控件未消费该键。仅保留静态配置，不承诺产生链接、跳转或权限变化；外部消费者缺口见组件规范。"),

@@ -8,7 +8,7 @@ from typing import Any, Mapping
 from ..common import PropertyRule, string
 from ._shared import organization
 from ._shared.organization import (
-    COMMON_PROPERTY_NAMES, clear, dependencies, normalize_copy, normalize_set, resolve, simulate,
+    COMMON_PROPERTY_NAMES, RAW_CREATE_PROPERTY_NAMES, clear, dependencies, normalize_copy, normalize_set, resolve, simulate,
     validate, validate_candidate, validate_compound, validate_handler,
 )
 

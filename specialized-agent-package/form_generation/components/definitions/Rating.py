@@ -8,6 +8,7 @@ from ..common import COMMON_PROPERTIES, PropertyRule, boolean, enum, number
 from ..validation import reject
 
 CHARACTERS = (("star", "星星"), ("like", "喜欢"), ("thumbsUp", "点赞"), ("trophy", "奖杯"), ("lotus", "莲花"))
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "required": replace(COMMON_PROPERTIES["required"], description="权限默认false；开启同时开启显示和编辑。真实共享校验把评分0或字符串0视为未打分，必填时不通过；不把0视为已填"),
     "character": enum([value for value, _ in CHARACTERS], default="star", has_default=True, label="外观显示", options=CHARACTERS, description="默认星星；PC图标与移动独立图标映射不同，均使用真实枚举，不接受任意图标名或HTML"),

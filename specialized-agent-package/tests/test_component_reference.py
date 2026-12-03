@@ -39,9 +39,19 @@ class ComponentReferenceTests(unittest.TestCase):
             self.assertIn(component, text)
             self.assertIn(label, text)
         self.assertIn(f"{len(COMPONENTS.PROPERTY_COMPONENTS)} 类", text)
-        self.assertIn("10 种支持基础字段生成", text)
+        self.assertIn("36 种支持基础字段生成", text)
         self.assertIn("当前未登记基础字段生成", text)
         self.assertIn("宿主", text)
+
+    def test_business_component_aliases_share_registered_identity(self):
+        index = {item["componentName"]: item for item in
+                 load_compiler_module("reference").component_reference_index()}
+        for alias, component in (("人员类型", "PersonSelect"), ("部门类型", "DepartmentSelect"),
+                                 ("文件上传", "Upload")):
+            with self.subTest(alias=alias):
+                self.assertIn(alias, index[component]["aliases"])
+                text = self.explanation(self.compile(component_name=alias))
+                self.assertIn(f"`{component}`", text)
 
     def test_input_all_registered_rules_without_query_permission_or_value_leak(self):
         context = host()

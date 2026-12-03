@@ -53,6 +53,6 @@ PC 编辑态的 `edit` 按钮与上传人／上传时间 DOM 当前在注释中�
 
 `docs/agent-rules/pc-to-mobile/components/Upload.md` 仍写移动 Grid 不支持，并称移动面板隐藏 uploadType；当前源码已有独立 Grid，`PropertyPanel.tsx` 当前只全局隐藏 size/readOnlyDisplay，没再对 Upload 隐藏 uploadType。本次按源码记录差异，不修改外部文档或授予 Agent 新模式。
 
-真实宿主 `modules/left-panel/ai/property-engine-catalog.ts:createPropertyDefinitions()` 仅原七类组件，没有 Upload；`property-engine.ts` 也没有附件专有 handler。本地新增规则和测试 fixture 不能证明已接入。生成目录与 `form.field.define` 七槽位保持现有范围，附件本次仅属性规则，不登记字段生成；也不能用原始 props 动作绕过。
+历史宿主 `modules/left-panel/ai/property-engine-catalog.ts:createPropertyDefinitions()` 仅原七类组件，没有 Upload 附件专有 handler；本地规则和测试 fixture 不能证明复杂配置已接入。2026-12-02 Upload 已登记 label/name/required 基础新增，真实空上传组件不要求先上传文件或配置附件服务；仍依赖本轮 create 授权，格式、大小、默认文件等高级初始配置不在七槽位表达，也不能用原始 props 动作绕过。已有属性基础语义与附件专用 handler 分开授权。
 
 知识说明／中文名／合法值／依赖／拒绝和 PC Flow 编译通过独立 `tests/test_attachment_conversion.py` 验证；fixture 的 `attachment-*.test-only` handler 明确只作测试授权。模拟模型测试只证明目录进入现有 pipeline 并由编译器生成动作，不代表真实模型、外部应用、安装产物或部署验收。Apply、撤销和保存仍由宿主分别授权和执行。

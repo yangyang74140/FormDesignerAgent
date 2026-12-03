@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from .action_rules import ACTION_KINDS, CLIENT_REF_PATTERN, action_capabilities, validate_action
-from .components import FLOW_COMPONENTS, OPTION_COMPONENTS
+from .components import COMPONENT_ALIASES, FIELD_COMPONENTS, FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from .host import (
     CapabilityUnavailable, component_catalog, component_names, node_index, reject_properties,
     require_component, target_node_id, validate_writable_props, writable_props,
@@ -42,7 +42,7 @@ _FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """Return controlled IR, narrowing generation to the current host catalog."""
     context = normalize_host_context(context) if context is not None else None
-    available = component_names(context.get("capabilities")) if context is not None else set(FLOW_COMPONENTS)
+    available = component_names(context.get("capabilities")) if context is not None else set(FIELD_COMPONENTS)
     if context is not None:
         allowed = set()
         for component in available:
@@ -56,7 +56,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
             except CapabilityUnavailable:
                 pass
         available = allowed
-    components = [component for component in FLOW_COMPONENTS if component in available]
+    components = [component for component in FIELD_COMPONENTS if component in available]
     capabilities = [
         {
             "capability": "proposal.begin",
@@ -493,9 +493,6 @@ def _compile_form_fields(
     if not field_items:
         raise FormInformationRequired(slots, "fields", "完整表单至少包含一个字段")
     max_fields = _positive_int(_field_name_rules(context).get("maxFields"), 32)
-    if removals_before is None and len(field_items) + sum(_is_field_node(field) for field in existing) > max_fields:
-        raise ValueError(f"字段数量超过宿主限制: {max_fields}")
-
     actions: list[dict[str, Any]] = []
     candidate_fields = list(existing)
     seen_refs: set[str] = {
@@ -508,14 +505,13 @@ def _compile_form_fields(
         if removals_before is not None:
             removed = {target_node_id(action["payload"], context) for action in removals_before[id(item)]}
             candidate_fields = [node for node in candidate_fields if node.get("id") not in removed]
-            if sum(_is_field_node(node) for node in candidate_fields) >= max_fields:
-                raise ValueError(f"字段数量超过宿主限制: {max_fields}")
             position = _field_insertion_index(None, candidate_fields, context)
         field_slots = item.get("slots") if isinstance(item.get("slots"), Mapping) else {}
         field = _compile_field(field_slots, context, seen_refs, seen_names,
                                preserve_unspecified_properties=preserve_unspecified_properties)
-        if removals_before is not None:
-            candidate_fields.insert(position, field)
+        if _is_field_node(field) and sum(_is_field_node(node) for node in candidate_fields) >= max_fields:
+            raise ValueError(f"字段数量超过宿主限制: {max_fields}")
+        candidate_fields.insert(position, field)
         actions.append({
             "actionId": f"add-field-{index + 1:03d}",
             "action": "form.add_component",
@@ -536,7 +532,9 @@ def _compile_form_fields(
 
 
 def _is_field_node(node: Mapping[str, Any]) -> bool:
-    return node.get("componentCategory", "field") == "field"
+    component = node.get("componentName")
+    category = get_component_rules(component).creation_category if component in PROPERTY_COMPONENTS else "field"
+    return node.get("componentCategory", category) == "field"
 
 
 def _field_insertion_index(value: Any, fields: list, context: Mapping[str, Any]) -> int:
@@ -595,7 +593,8 @@ def _compile_field(
     *, preserve_unspecified_properties: bool = False,
 ) -> dict[str, Any]:
     client_ref = _text(slots.get("client_ref"))
-    component = _text(slots.get("component_name"))
+    requested_component = _text(slots.get("component_name"))
+    component = COMPONENT_ALIASES.get(requested_component, requested_component)
     unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options"}
     if unknown:
         reject_properties(component, unknown, "字段定义未支持这些属性")
@@ -610,8 +609,8 @@ def _compile_field(
         if not available_components(context):
             raise CapabilityUnavailable("MISSING_COMPONENT_CATALOG", "没有具备新增属性授权的可用组件，无法继续字段澄清。")
         raise FormInformationRequired(slots, "component_name", "需要确认字段的组件类型")
-    if component not in FLOW_COMPONENTS:
-        raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持组件: {component}。")
+    if component not in FIELD_COMPONENTS:
+        raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"尚未登记组件新增规则: {component}。")
     require_component(component, context.get("capabilities"))
     if not label:
         raise FormInformationRequired(slots, "label", "字段 label 不能为空")

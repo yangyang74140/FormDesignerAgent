@@ -53,8 +53,23 @@ COMPONENT_LABELS = {
     "AssociateData": "关联数据",
     "ProjectId": "项目ID",
 }
+COMPONENT_ALIASES = {
+    **{name: name for name in COMPONENT_LABELS},
+    **{label: name for name, label in COMPONENT_LABELS.items()},
+    "单行输入框": "Input", "输入框": "Input", "文本框": "Input",
+    "多行输入框": "Input.TextArea",
+    "下拉多选": "SelectMulti", "复选框组": "CheckboxGroup",
+    "人员类型": "PersonSelect", "部门类型": "DepartmentSelect",
+    "上传": "Upload", "上传组件": "Upload", "文件上传": "Upload",
+    "图片": "ImageUpload", "运算": "Calculate",
+}
+FIELD_COMPONENTS = FLOW_COMPONENTS + tuple(
+    name for name in COMPONENT_LABELS
+    if name not in FLOW_COMPONENTS and name in PROPERTY_COMPONENTS
+    and get_component_rules(name).raw_property_names(creation=True)
+)
 
 __all__ = [
-    "FLOW_COMPONENTS", "OPTION_COMPONENTS", "COMPONENT_LABELS", "PROPERTY_COMPONENTS",
+    "FLOW_COMPONENTS", "FIELD_COMPONENTS", "OPTION_COMPONENTS", "COMPONENT_LABELS", "COMPONENT_ALIASES", "PROPERTY_COMPONENTS",
     "get_component_rules", "property_names",
 ]

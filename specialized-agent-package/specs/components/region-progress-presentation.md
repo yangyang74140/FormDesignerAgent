@@ -1,6 +1,6 @@
 # 国家地区、进度条与幻灯片
 
-2026-12-01 按只读设计器 `10a34790c2ea09e7b54e8f7eb1f82280b20c1a6b` 的当前干净源码转换。三类只登记属性与知识说明，不扩展十种基础字段、七槽位字段 IR、动作或确认协议。已有节点属性操作仍仅 PC Flow，真实宿主 `createPropertyDefinitions()` 的七类目录尚不包含这三类；本地规则、测试授权不表示宿主已接入。
+2026-12-01 按只读设计器 `10a34790c2ea09e7b54e8f7eb1f82280b20c1a6b` 的当前干净源码转换。2026-12-02 三类已登记基础新增：AreaCascader、CustomProgress 为 label/name/required，PowerPoint 为 label/name；地区不传业务编码，幻灯片未配素材时保留真实空态，不伪造文件。七槽位、动作和确认协议不变，下面未接入记录为12-01基线，当前目录与复杂handler分别授权。已有节点属性操作仍仅 PC Flow，真实宿主 `createPropertyDefinitions()` 的七类目录尚不包含这三类；本地规则、测试授权不表示宿主已接入。
 
 ## 来源与组织
 

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import test_output_preview
 from compiler_package import load_compiler_module
-from test_form_field_list import assert_action_draft, assert_non_executable
+from test_form_field_list import assert_action_draft, assert_non_executable, blank_context, compile_fields
 from test_form_proposal import compile_items
 from test_properties import change
 
@@ -97,6 +97,59 @@ class OrganizationCompilerTests(unittest.TestCase):
         assert_non_executable(self, result)
         if code:
             self.assertEqual(result["diagnostics"][0]["code"], code, result)
+
+    def test_personnel_creation_preserves_identity_and_only_authorized_basic_props(self):
+        context = blank_context()
+        context["capabilities"]["components"]["PersonSelect"] = {
+            "create": {"devices": ["pc", "mobile"], "layouts": ["flow"],
+                       "writableProps": ["label", "name", "required", "placeholder", "personScope", "defaultValue"]}}
+        field = {"client_ref": "approver", "name": "approver", "label": "审批人",
+                 "component_name": "人员类型", "required": True, "placeholder": "请选择审批人"}
+        before = deepcopy(context)
+        result = compile_fields([field], context)
+        self.assertEqual(result["status"], "ready", result)
+        assert_action_draft(self, result)
+        payload = result["actions"][0]["payload"]
+        self.assertEqual(payload["componentName"], "PersonSelect")
+        self.assertEqual(payload["props"], {"label": "审批人", "name": "approver",
+                                           "required": True, "placeholder": "请选择审批人"})
+        self.assertEqual(context, before)
+        metadata = load_compiler_module("field_clarification")
+        self.assertIn("PersonSelect", metadata.available_components(context))
+        self.assertEqual(metadata._parse("component_name", "人员类型", ["PersonSelect"]), "PersonSelect")
+        self.assertNotIn("defaultValue", MODEL.model_host_context(context)["capabilities"]["components"]["PersonSelect"]["create"]["writableProps"])
+        for mutation in ("disabled", "empty", "missing_name", "wrong_device", "wrong_layout", "missing_catalog"):
+            blocked = deepcopy(context)
+            declaration = blocked["capabilities"]["components"]["PersonSelect"]["create"]
+            if mutation == "disabled":
+                declaration["supported"] = False
+            elif mutation == "empty":
+                declaration["writableProps"] = []
+            elif mutation == "missing_name":
+                declaration["writableProps"] = ["label", "required", "placeholder"]
+            elif mutation == "wrong_device":
+                declaration["devices"] = ["mobile"]
+            elif mutation == "wrong_layout":
+                blocked["canvas"]["layoutMode"] = "grid"
+            else:
+                del blocked["capabilities"]["components"]["PersonSelect"]
+            with self.subTest(mutation=mutation):
+                self.rejected(compile_fields([field], blocked))
+                self.assertNotIn("PersonSelect", metadata.available_components(blocked))
+
+    def test_raw_personnel_creation_cannot_bypass_deferred_configuration(self):
+        context = blank_context()
+        context["canvas"]["isBlank"] = False
+        context["capabilities"]["components"]["PersonSelect"] = {"create": {"writableProps": [
+            "label", "name", "personScope", "defaultValue", "multiple", "functionFormula"]}}
+        for key, value in (("personScope", {}), ("defaultValue", []), ("multiple", False),
+                           ("functionFormula", "unregistered")):
+            items = [{"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "mode": "append"}},
+                     {"capability": "form.add_component", "slots": {"payload": {
+                         "clientRef": "approver", "componentName": "PersonSelect",
+                         "props": {"label": "审批人", "name": "approver", key: value}, "target": {"kind": "root"}}}}]
+            with self.subTest(property=key):
+                self.rejected(compile_items(items, context), "UNSUPPORTED_PROPERTY")
 
     def test_public_static_configuration_and_no_snapshot_mutation(self):
         for component in LABELS:
@@ -297,6 +350,37 @@ class OrganizationPipelineTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
+
+    async def test_add_approver_uses_personnel_component_without_business_clarification(self):
+        host = blank_context()
+        host["canvas"]["isBlank"] = False
+        host["currentSchema"]["fields"] = [{"id": "existing", "componentName": "Input",
+                                             "props": {"label": "姓名", "name": "name"}}]
+        host["capabilities"]["components"]["PersonSelect"] = {
+            "create": {"writableProps": ["label", "name", "required", "placeholder"]}}
+        context = SimpleNamespace(inputs="新增审批人，组件类型为人员类型", context=host,
+                                  event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
+        async def generate(**kwargs):
+            capabilities = load_compiler_module("proposal").proposal_capabilities(host)
+            field = next(item for item in capabilities if item["capability"] == "form.field.define")
+            self.assertIn("PersonSelect", field["slots_schema"]["properties"]["component_name"]["enum"])
+            return kwargs["compiler"]({"plan_items": [
+                {"capability": "proposal.begin", "slots": {"result_kind": "form_fields", "mode": "append",
+                                                           "request_intent": "field_change"}},
+                {"capability": "form.field.define", "slots": {"client_ref": "approver", "name": "approver",
+                    "label": "审批人", "component_name": "PersonSelect"}},
+            ]}, None)
+        context.native_capability = SimpleNamespace(generate=generate)
+        result = await self.agent.generate_form_proposal(context)
+        self.assertEqual(set(result["output"]), {"form_proposal"})
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        assert_action_draft(self, proposal, "shared.form-change-confirm")
+        self.assertEqual(proposal["actions"][0]["payload"]["componentName"], "PersonSelect")
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], "审批人")
+        self.assertEqual(proposal["actions"][0]["payload"]["target"], {"kind": "root", "index": 1})
+        context.clarification.request.assert_not_awaited()
+        self.assertEqual([node["id"] for node in host["currentSchema"]["fields"]], ["existing"])
 
     async def test_native_input_receives_standard_names_and_unique_output(self):
         context = SimpleNamespace(inputs="人员选择关闭单选并换行显示", context=fixture(), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))

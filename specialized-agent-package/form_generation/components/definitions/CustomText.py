@@ -12,6 +12,8 @@ from ..validation import reject, validate_schema
 from ._shared import helper
 
 COMMON_PROPERTY_NAMES = helper.COMMON_PROPERTY_NAMES
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
+CREATION_CATEGORY = "helper"
 PROPERTIES = {
     **helper.PROPERTIES,
     "label": replace(COMMON_PROPERTIES["label"], default="文本", has_default=True, description="字段标题非空白且最多50字，reset恢复文本。共享运行时可能读取隐藏defaultValueConfig/formula、functionFormula、monitoredFields/monitoredType，但本组件无对应面板，接口依赖的公式/监控配置按约定暂缓，不新增可写规则"),

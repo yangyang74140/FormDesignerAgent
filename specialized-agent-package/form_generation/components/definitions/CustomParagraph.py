@@ -16,6 +16,8 @@ THEMES = {
     "darkBlue": ("#e3ecfb", "#002fa7"), "grey": ("#f6f7f8", "#dfe2e7"),
 }
 COLORS = ("backgroundColor", "fontColor", "borderColor")
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
+CREATION_CATEGORY = "helper"
 PROPERTIES = {
     **helper.PROPERTIES,
     "label": replace(COMMON_PROPERTIES["label"], default="描述文字", has_default=True, description="面板字段标题；组件名为描述文本而默认标题为描述文字。PC与移动当前正文Renderer直接读label，自定义标题配置由公共投影保存但不会替代此内绘标题。共享运行时可能读取隐藏defaultValueConfig/formula、functionFormula、monitoredFields/monitoredType，本组件无对应面板，接口依赖公式/监控配置按约定暂缓，不新增可写规则"),

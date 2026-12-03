@@ -3,7 +3,7 @@
 from typing import Any, Mapping
 import re
 
-from ..components import FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
+from ..components import FIELD_COMPONENTS, FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
 from ..completion import normalize_field_options
 from ..host import CapabilityUnavailable, explicitly_unsaved, reject_properties, require_component, target_node_id, validate_writable_props
 
@@ -47,13 +47,22 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
     client_ref = _text(payload.get("clientRef"))
     if not client_ref or not CLIENT_REF_PATTERN.fullmatch(client_ref):
         raise ValueError("新增组件必须包含合法 clientRef")
-    if component not in FLOW_COMPONENTS:
-        raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"首期不支持组件: {component}。")
+    if component not in FIELD_COMPONENTS:
+        raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"尚未登记组件新增规则: {component}。")
     require_component(component, context.get("capabilities"), context=context, creation=True)
     if "props" in payload and not isinstance(payload["props"], Mapping):
         raise ValueError("新增组件 props 必须是对象")
     props = payload.get("props", {})
     validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
+    if component not in FLOW_COMPONENTS:
+        validate_writable_props(component, {"label": props.get("label"), "name": props.get("name")},
+                                context.get("capabilities"), creation=True, context=context)
+        if any(not isinstance(props.get(key), str) or not props[key].strip() for key in ("label", "name")):
+            raise ValueError("新增组件必须包含非空字段标题和数据库字段名称")
+        if "required" in props and type(props["required"]) is not bool:
+            raise ValueError("required 必须为 boolean")
+        if "placeholder" in props and not isinstance(props["placeholder"], str):
+            raise ValueError("placeholder 必须为文本")
     validate_position(payload.get("target"), nodes, context)
     if component in OPTION_COMPONENTS:
         validate_writable_props(component, {"options": props.get("options")}, context.get("capabilities"), creation=True, context=context)
@@ -69,7 +78,7 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
         raise ValueError("现有字段 props.name 不可修改")
     component = _text(nodes.get(node_id, {}).get("componentName"))
     if component in PROPERTY_COMPONENTS and component not in FLOW_COMPONENTS:
-        raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 当前仅登记语义属性规则，请使用 form.property.change；不支持原始 props 修改。")
+        raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 的已有属性修改请使用 form.property.change；不支持原始 props 修改。")
     validate_writable_props(component, changes, context.get("capabilities"), context=context)
     if "options" in changes:
         if component not in OPTION_COMPONENTS:

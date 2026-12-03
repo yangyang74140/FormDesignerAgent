@@ -62,6 +62,8 @@ EVENT_SCHEMA = {
     "required": ["executeEvent"],
 }
 
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
+CREATION_CATEGORY = "helper"
 PROPERTIES = {
     **helper.PROPERTIES,
     "label": replace(COMMON_PROPERTIES["label"], default="按钮", has_default=True, description="默认按钮；字段标题最多50字符且不能仅含空白；不等于按钮文字。Flow在辅助组件内部显示，Grid标题由单元格承载；开启自定义标题后沿公共标题解析替换显示标题"),

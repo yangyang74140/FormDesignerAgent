@@ -6,6 +6,7 @@ from ..common import COMMON_PROPERTIES, boolean
 COMMON_PROPERTY_NAMES = (
     "label", "enableCustomTitle", "customTitle", "display", "titleHidden", "titlePosition", "size",
 )
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
 PROPERTIES = {
     "titleAlign": replace(COMMON_PROPERTIES["titleAlign"], description="面板文字对齐方式；ProjectIdField同时将textAlign用于系统ID正文，left左对齐/right右对齐；缺省左，unset/reset恢复继承；与普通字段只控制标题的语义不同。"),
     "isAuditGroup": boolean(default=False, has_default=True, label="审计组ID", aliases=("审计组 ID",),

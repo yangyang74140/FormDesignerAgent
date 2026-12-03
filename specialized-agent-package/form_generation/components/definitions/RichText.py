@@ -13,7 +13,7 @@ COMMON_PROPERTY_NAMES = (
     "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
 RAW_PROPERTY_NAMES = ()
-RAW_CREATE_PROPERTY_NAMES = ()
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required", "placeholder")
 DEFERRED_EXTENSION_ACTIONS = {
     "form.set_formula": "富文本函数公式配置按当前约定暂缓，不能通过通用公式动作配置或改写。",
     "form.upsert_linkage": "富文本尚无已核验的独立联动处理器，不能通过通用联动配置暂缓公式或未登记数据来源。",

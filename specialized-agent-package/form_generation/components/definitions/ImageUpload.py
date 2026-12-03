@@ -14,6 +14,7 @@ DEFAULT_SELECTION_SCHEMA = {
     "items": {"type": "object", "properties": {"uid": {"type": "string", "minLength": 1}},
               "required": ["uid"], "additionalProperties": False},
 }
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "relatedField": replace(COMMON_PROPERTIES["relatedField"], description="选择关联表单字段需要接口提供真实来源及图片值映射，当前按约定暂缓，图片模块明确拒绝配置；不影响普通静态属性"),
     "uploadType": enum(["click", "card", "drag"], default="click", has_default=True, label="上传类型", options=(("click", "点击"), ("card", "卡片"), ("drag", "拖拽")), description="默认点击；PC三种上传入口，查看保留卡片或列表；移动均适配为图片网格及拍照/相册菜单，历史button/dragger只作渲染兼容，不作为新配置枚举"),

@@ -17,6 +17,8 @@ IMAGE_SELECTION_SCHEMA = {
         "url": {"type": "string", "minLength": 1}, "name": {"type": "string"},
     }, "required": ["url"], "additionalProperties": False},
 }
+RAW_CREATE_PROPERTY_NAMES = ("label", "name")
+CREATION_CATEGORY = "helper"
 PROPERTIES = {
     **helper.PROPERTIES,
     "enableCustomTitle": replace(COMMON_PROPERTIES["enableCustomTitle"], description="面板真实存在的自定义标题开关，关闭保留文字；当前PC和移动轮播内部标题仍直接读取label，不能宣称开启后内部标题已切换"),

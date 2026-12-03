@@ -38,6 +38,10 @@ class ComponentRules:
         names = getattr(self._definition, "RAW_CREATE_PROPERTY_NAMES" if creation else "RAW_PROPERTY_NAMES", None)
         return frozenset(names) if names is not None else None
 
+    @property
+    def creation_category(self) -> str:
+        return getattr(self._definition, "CREATION_CATEGORY", "field")
+
     def canonical_property(self, prop: str) -> str:
         normalize = getattr(self._definition, "canonical_property", None)
         specialized = normalize(prop) if normalize else None

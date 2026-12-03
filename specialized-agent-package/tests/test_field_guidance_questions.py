@@ -119,6 +119,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         context = self.context(self.full_semantics())
         catalog = deepcopy(COMPONENT_CATALOG)
         catalog["Upload"] = {"writableProps": ["name", "label"]}
+        catalog["PersonSelect"] = {"create": {"writableProps": ["name", "label"]}}
         catalog["DatePicker"]["devices"] = ["mobile"]
         catalog["TimePicker"]["create"] = {"devices": ["mobile"], "writableProps": ["name", "label"]}
         catalog["NumberPicker"]["writableProps"] = ["label"]
@@ -131,7 +132,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
             if ":custom:form:" in kw["key"]:
                 types = kw["questions"][1]["options"]
                 self.assertEqual({option["label"] for option in types},
-                                 {"单行文本", "单选框", "下拉单选", "复选框"})
+                                 {"单行文本", "单选框", "下拉单选", "复选框", "附件", "人员选择"})
                 self.assertEqual(len({option["id"] for option in types}), len(types))
                 return answer_form(kw["questions"])
             return choose(kw["questions"], "custom")

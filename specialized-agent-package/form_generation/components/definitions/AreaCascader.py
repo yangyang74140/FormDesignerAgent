@@ -31,6 +31,7 @@ DEFAULT_SCHEMA = {"anyOf": [
     {"type": "array", "maxItems": 1000, "items": {"type": "string", "minLength": 1}, "uniqueItems": True},
     {"type": "null"},
 ]}
+RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "placeholder": string(default="请选择地区", has_default=True, label="placeholder", aliases=("占位提示", "占位符"), description="无本组件直接面板项；PC和移动Renderer消费的隐藏文字配置，空串运行时回退请选择地区；clear写空串，reset写请选择地区"),
     "allowClear": boolean(default=True, has_default=True, label="清除按钮", aliases=("允许清除",), description="默认true；清除运行时值发出null，不清理静态默认值；历史hasClear覆盖时需宿主先处理兼容键"),
