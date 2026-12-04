@@ -8,9 +8,18 @@
 ./package_agent.sh
 ```
 
-脚本调用现有的 `package_agent.py`，先运行回归测试，再校验源码和 ZIP 内容，按 `specialized-agent-package/manifest.yaml` 中的版本生成根目录下的 `specialized-agent-package-<版本>.zip`。成功后会替换同版本压缩包；测试或校验失败时保留已有产物。也可直接运行 `python3 -B package_agent.py`。
+脚本调用 `package_agent.py`，首次运行全量回归测试；源码、测试／fixtures、规范、根目录脚本与资料、doc 文件及 Python 环境均未变化时，复用上次成功测试结果。缓存按文件内容计算，新增、删除或修改都会失效，损坏缓存会自动重测。缓存位于 `.cache/form-agent-package/`，不进入上传包；首次或输入变化后的全量测试仍需原有耗时。
 
-脚本支持从其他工作目录通过完整路径调用，产物始终写入仓库根目录。
+每次都重新生成并校验实际 ZIP 的 CRC、UTF-8、Python 语法和相对导入，按 `specialized-agent-package/manifest.yaml` 中的版本输出根目录下的 `specialized-agent-package-<版本>.zip`。成功后原子替换同版本压缩包；测试、校验失败或运行期间输入变化时保留已有产物。脚本显示测试及压缩校验的分段耗时。也可直接运行 `python3 -B package_agent.py`。
+
+强制重新运行全量测试，或指定输出文件：
+
+```sh
+./package_agent.sh --retest
+./package_agent.sh --output /tmp/form-agent.zip
+```
+
+脚本支持从其他工作目录通过完整路径调用，默认产物始终写入仓库根目录；`--output` 的相对路径按调用时工作目录解析。
 
 ## 项目资料
 

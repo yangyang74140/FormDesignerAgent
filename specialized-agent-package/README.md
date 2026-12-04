@@ -354,7 +354,7 @@ ready、有效契约、匹配 kind、注册组件与当前业务白名单必须�
 
 上传 ZIP 根目录包含 `manifest.yaml`、`bootstrap.py`、`agent_definition.py`、`README.md`、`form_generation/` 及 `specs/`；递归包含动作和组件子包源码、业务规范。发布包不包含 `tests/`、测试数据、`__pycache__/` 或隐藏文件；测试在源码目录运行。升级保持原 `agent_key`、`plugin_key`，提升包版本，通过“更新代码包”上传并重新校验发布。
 
-请使用仓库根目录的 `python3 -B package_agent.py` 生成上传包，避免直接压缩整个源码文件夹。脚本将已读取并校验的 UTF-8 文本写入 ZIP，再直接检查 ZIP 条目的文本编码、Python 语法和相对导入依赖；任一失败都不会替换正式产物。回归测试直接从 ZIP 原始字节加载两个独立 Revision 的入口，并通过 SDK 接口替身验证注册调用；真实 SDK 的兼容性仍需在平台校验。
+请使用仓库根目录的 `python3 -B package_agent.py` 生成上传包，避免直接压缩整个源码文件夹。首次运行全量回归；源码、测试／fixtures、规范、根脚本与资料、doc 及 Python 环境内容未变时复用成功测试缓存，变化或缓存无效时自动重测；`--retest` 可强制全量重测，`--output /tmp/form-agent.zip` 可指定产物。缓存位于根目录 `.cache/form-agent-package/`，不进入 ZIP。脚本每次都检查 ZIP 实际字节的 CRC、文本编码、Python 语法和相对导入依赖，不重复解析同一条目；任一失败或运行期间输入变化都不会替换正式产物，并显示分段耗时。回归测试直接从 ZIP 原始字节加载两个独立 Revision 的入口，并通过 SDK 接口替身验证注册调用；真实 SDK 的兼容性仍需在平台校验。
 
 遇到 `bootstrap_load_failed` 时，应检查 ZIP **内部原始字节**。本机能打开或解压后能执行，不能证明平台拿到的是可执行源码：文件透明加密可能让压缩条目包含 `%TSD-Header-###%`、空字节等二进制内容，导致平台报 `source code string cannot contain null bytes`。这类条目应通过上述脚本从可读取的源码重新打包，不应通过修改相对导入规避。
 
@@ -405,7 +405,7 @@ python3 -B -m unittest discover -s specialized-agent-package/tests -q
 python3 package_agent.py
 ```
 
-在仓库根目录执行。脚本先运行回归测试，再检查 Python 语法和最终 ZIP 条目，按 manifest 版本生成上传包；当前版本为 `1.2.42`（`specialized-agent-package-1.2.42.zip`），保留“问题澄清”流程大标题、精简内容区标题并以同组标题、类型表单收集自定义字段，生成或上传不代表三端已部署。上传包根目录为插件入口，不包含测试、缓存或本地资料。
+在仓库根目录执行。脚本运行回归测试或复用内容指纹一致的成功结果，每次检查最终 ZIP 的 Python 语法、相对导入和内容完整性，按 manifest 当前版本生成上传包；强制重测使用 `--retest`。生成或上传不代表三端已部署。上传包根目录为插件入口，不包含测试、缓存或本地资料。
 
 
 ### 规则、联动和撤销上下文约定

@@ -41,7 +41,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 | `specialized-agent-development-guide.md` | **第三方 Agent 开发文档**：插件三件套、Builder SDK、能力生成、Pipeline、打包发布等平台机制 | **只读参考，不修改**；不要把本项目的表单业务规范写入、追加或改写到这份文档 |
 | `external-publish-api-reference.md` | 平台对外调用参考：认证、invoke、SSE、Run、会话、附件等接口和事件 | 接入平台时按需查阅；本项目业务结构调整不能被写成平台已支持的新接口、事件或 SDK 能力 |
 | `package_agent.sh` | 一键生成上传 ZIP 的 Shell 命令入口 | 执行 `./package_agent.sh`，内部调用同目录的 `package_agent.py`；支持从其他工作目录调用 |
-| `package_agent.py` | 运行 Agent 测试、校验源码和导入完整性，生成上传 ZIP | 打包工具，不是业务协议规范；需要交付插件时使用 |
+| `package_agent.py` | 按内容指纹运行或复用成功测试，每次校验最终 ZIP 的源码和导入完整性 | 打包工具，不是业务协议规范；需要交付插件时使用；`--retest` 强制全量重测 |
 | `sync_component_contracts.py` | 校验真实宿主导出的逐条及集合指纹，生成去重包内执行定义 | 构建期运行；`--check` 无写入检查重放一致，不信任未知格式或篡改定义 |
 | `canvas.json` | 本地表单画布数据样例 | 示例数据，不是规范或能力注册表；不能从示例中的具体业务标识推导通用规则 |
 | `aa.json` | 本地生成结果样例，供排查提案结构和重复数据 | 用户样例，不作为正式契约，不擅自覆盖或把其中结构推广为标准 |
@@ -115,7 +115,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 属性能力：本文件 → 包内 specs/properties.md 与对应组件族规范 → 组件属性清单 → 属性接入说明及示例 → 属性编译和宿主实现。
 - 组件／属性知识问答：读取包内属性规范的说明查询契约与 `form_generation/reference.py`；已登记规则说明走 component_description，当前值读取走 property_query，不能因后者缺少读取授权而拒绝前者。说明不授予宿主操作能力，不把完整文档注入每轮提示词。
 - 从设计器转换组件或属性：本文件 → [组件与属性转换规范](component-conversion.md)与[组件属性待办](component-property-backlog.md) → 包 README、动作／属性／组件规范 → 用户指定设计器的 AGENTS.md、相关规约与实际代码；用户提供目标组件／属性和真实项目路径即可按规范执行，无需重复输入通用规则。先区分面板配置、运行时消费与 Agent 操作授权，遵守接口依赖项的当前暂缓决定，保留未支持模式的明确拒绝。
-- 插件交付：核对源码与文档后，运行 `python3 -B package_agent.py`；它会先运行现有 Python 测试，再校验并打包。仅验证测试可使用 `python3 -B -m unittest discover -s specialized-agent-package/tests -q`。
+- 插件交付：核对源码与文档后，运行 `python3 -B package_agent.py`；首次或源码、测试、资料及 Python 环境变化后运行全量测试，输入未变时复用成功缓存，每次仍校验最终 ZIP；`--retest` 强制重测。运行期间输入变化拒绝替换产物。仅验证测试可使用 `python3 -B -m unittest discover -s specialized-agent-package/tests -q`。
 - 文档导航调整无需运行业务测试，但应检查文件路径、链接及第三方文件未被修改。
 
 保留用户已有未提交改动；没有明确要求，不提交、不推送、不切分支、不自动覆盖样例文件。
