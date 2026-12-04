@@ -7,7 +7,7 @@ are handwritten from sharedProperties.ts and select-{single,multi}.meta.ts.
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_component_reference import describe
 from test_form_field_list import assert_action_draft, assert_non_executable, blank_context, compile_fields
 from test_properties import change, host, run

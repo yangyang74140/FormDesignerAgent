@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import blank_context, compile_fields
 from test_form_proposal import compile_items
 

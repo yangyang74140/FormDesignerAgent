@@ -11,7 +11,7 @@
   "summary": "新增备注、修改提示并删除旧字段",
   "diagnostics": [],
   "requestId": "request-pc-mixed-example",
-  "catalogVersion": "properties.v1",
+  "catalogVersion": "component-properties.v1",
   "mode": "append",
   "actionVersion": "form_change_actions.v1",
   "actions": [

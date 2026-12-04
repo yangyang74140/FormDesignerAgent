@@ -8,7 +8,10 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 
-from form_generation import FLOW_COMPONENTS, compile_form_proposal
+from form_generation import FLOW_COMPONENTS
+from compiler_package import load_fixture_compiler_module
+
+compile_form_proposal = load_fixture_compiler_module("proposal").compile_form_proposal
 
 
 COMPONENT_CATALOG = {
@@ -29,6 +32,7 @@ def blank_context():
         "selection": {},
         "canvas": {"layoutMode": "flow", "isBlank": True},
         "capabilities": {
+            "contextVersion": "form_context.v1",
             "supportedProposalContracts": ["form_change_proposal.v1"],
             "supportedPresentationKinds": ["shared.form-create-confirm", "shared.form-change-confirm"],
             "supportedActionVersions": ["1.0", "form_change_actions.v1"],

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 from test_form_field_list import apply_field_actions, assert_action_draft, assert_non_executable, blank_context
-from form_generation import compile_form_proposal
+from test_form_field_list import compile_form_proposal
 
 
 SCHEMA = json.loads((Path(__file__).parent / "fixtures" / "student-form-data.json").read_text())

@@ -66,6 +66,9 @@ def validate_action(action: str, payload: dict[str, Any], context: Mapping[str, 
             raise ValueError(f"{action} 必须包含真实节点 ID")
     if rule.requires_node:
         node = nodes.get(target_node_id(payload, context), {})
+        if "propertyEditing" in context.get("capabilities", {}):
+            from ..host import require_component
+            require_component(node.get("componentName"), context.get("capabilities"), context=context)
         metadata = component_catalog(context.get("capabilities")).get(node.get("componentName"), {})
         validate_scope(metadata, context, str(node.get("componentName", "组件")))
     validate_component_payload(action, payload)

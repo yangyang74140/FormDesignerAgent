@@ -21,7 +21,7 @@ def declared(value, name):
 
 def change_enabled(context):
     caps = context.get("capabilities", {})
-    return isinstance(caps, Mapping) and all((
+    return isinstance(caps, Mapping) and ("propertyEditing" not in caps or declared(context.get("supportedProposalVersions"), CHANGE_CONTRACT)) and all((
         declared(caps.get("supportedProposalContracts"), CHANGE_CONTRACT),
         declared(caps.get("supportedPresentationKinds"), CHANGE_KIND),
         declared(caps.get("supportedActionVersions", context.get("supportedActionVersions")), CHANGE_VERSION),

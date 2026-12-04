@@ -6,7 +6,7 @@ property catalog has no CascaderSelect entry or dedicated tree/default handlers.
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import assert_action_draft, assert_non_executable
 from test_form_proposal import compile_items
 from test_properties import change

@@ -21,6 +21,7 @@ from .properties import compile_property_request, property_capabilities
 from .drafts import component_action_display, set_action_draft
 from .completion import FormInformationRequired, freeze_completion, normalize_field_options
 from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
+from .context_contract import validate_context_contract
 
 FORM_AGENT_PROTOCOL = "form-agent.v1"
 FORM_PROPOSAL_CONTRACT = "form_agent_proposal.v1"
@@ -40,10 +41,12 @@ _FIELD_CAPABILITY = "form.field.define"
 _FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
-def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+def proposal_capabilities(context: Mapping[str, Any] | None = None, *, components: list[str] | None = None) -> list[dict[str, Any]]:
     """Return controlled IR, narrowing generation to the current host catalog."""
     context = normalize_host_context(context) if context is not None else None
     available = component_names(context.get("capabilities")) if context is not None else set(CREATION_COMPONENTS)
+    if components is not None:
+        available &= set(components)
     if context is not None:
         allowed = set()
         for component in available:
@@ -222,7 +225,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
     for entry in capabilities:
         if entry["capability"] in _STATE_CAPABILITIES:
             schema = entry["slots_schema"]
-            schema["properties"]["field_requirements"] = requirements_schema()
+            schema["properties"]["field_requirements"] = requirements_schema(components)
             schema["properties"]["request_intent"] = {
                 "type": "string", "enum": ["form_creation", "field_change", "other"],
                 "description": "根据原始需求分类：生成表单、增删改字段或其他；不能因画布为空将字段操作改判为生成表单。",
@@ -269,10 +272,18 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     source = source if isinstance(source, Mapping) else {}
     capabilities = deepcopy(source.get("capabilities")) if isinstance(source.get("capabilities"), (Mapping, list)) else {}
     nested_capabilities = capabilities if isinstance(capabilities, Mapping) else {}
-    schema = _first_mapping(source, "currentSchema", "current_form_schema", "current_page_schema", "form_schema")
+    schema = _first_mapping(source, "currentSchema")
+    from .capability_profile import ResolvedCapabilities, resolve_profile
+    try:
+        profile = resolve_profile(capabilities, source)
+    except CapabilityUnavailable as error:
+        profile = {"capabilities": ResolvedCapabilities(diagnostic=(error.code, str(error)))}
+    capabilities = profile["capabilities"]
+    nested_capabilities = capabilities if isinstance(capabilities, Mapping) else {}
     return {
-        "requestId": _text(source.get("requestId") or source.get("request_id")),
-        "schemaVersion": _text(source.get("schemaVersion") or source.get("schema_version") or schema.get("schemaVersion"), FORM_SCHEMA_VERSION),
+        "snapshotScope": source.get("snapshotScope"),
+        "requestId": _text(source.get("requestId")),
+        "schemaVersion": _text(source.get("schemaVersion") or schema.get("schemaVersion"), FORM_SCHEMA_VERSION),
         "target": _first_mapping(source, "target"),
         "currentSchema": schema,
         "selection": _first_mapping(source, "selection"),
@@ -280,7 +291,8 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
         "capabilities": capabilities,
         "fieldNameRules": _first_mapping(source, "fieldNameRules") or deepcopy(nested_capabilities.get("fieldNameRules", {})),
         "optionRules": _first_mapping(source, "optionRules") or deepcopy(nested_capabilities.get("optionRules", {})),
-        "supportedActionVersions": deepcopy(source.get("supportedActionVersions")) if isinstance(source.get("supportedActionVersions"), (Mapping, list, str)) else {},
+        "supportedActionVersions": deepcopy(profile.get("supportedActionVersions", source.get("supportedActionVersions", {}))),
+        "supportedProposalVersions": deepcopy(profile.get("supportedProposalVersions", source.get("supportedProposalVersions", []))),
         "executionResult": deepcopy(source.get("executionResult")) if isinstance(source.get("executionResult"), Mapping) else {},
         "resolvedProperties": _first_mapping(source, "resolvedProperties"),
         "history": _first_mapping(source, "history"),
@@ -418,6 +430,8 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     if state == "unsupported":
         base["diagnostics"] = [_diagnostic(_text(slots.get("code"), "CAPABILITY_UNAVAILABLE"), summary)]
         return _completed(base)
+    if state == "begin":
+        validate_context_contract(context.get("capabilities"))
     if state == "no_change":
         return _completed(base)
     if state != "begin":
@@ -498,6 +512,9 @@ def _compile_form_fields(
         if not declared(declaration, "1.0"):
             raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", "新建确认要求 form.add_component 的 1.0 动作版本。")
         version = "1.0"
+    _require_profile_action_version(context, "form.add_component", version)
+    if mode == "replace_empty_form" and "propertyEditing" in context.get("capabilities", {}) and not declared(context.get("supportedProposalVersions"), FORM_PROPOSAL_CONTRACT):
+        raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "本轮宿主未开放新建提案协议。")
     supported_actions = _supported_actions(context)
     if "form.add_component" not in supported_actions:
         raise CapabilityUnavailable("ACTION_UNSUPPORTED", "宿主未声明 form.add_component，暂时无法生成完整表单。")
@@ -704,6 +721,7 @@ def _compile_form_actions(
         action = _text(item.get("capability"))
         if action not in supported_actions:
             raise CapabilityUnavailable("ACTION_UNSUPPORTED", f"宿主未声明支持动作: {action}。")
+        _require_profile_action_version(context, action, version)
         action_slots = item.get("slots") if isinstance(item.get("slots"), Mapping) else {}
         payload = deepcopy(action_slots.get("payload")) if isinstance(action_slots.get("payload"), Mapping) else {}
         validate_action(action, payload, context, batch_refs)
@@ -956,7 +974,17 @@ def _validate_existing_schema(schema: Mapping[str, Any]) -> None:
             raise ValueError("完整 FormSchema 的节点必须包含 componentName")
 
 
+def _require_profile_action_version(context: Mapping[str, Any], action: str, version: str) -> None:
+    if "propertyEditing" in context.get("capabilities", {}) and not declared(context.get("supportedActionVersions", {}).get(action), version):
+        raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"本轮宿主未开放 {action} 的 {version}。")
+
+
 def _supported_actions(context: Mapping[str, Any]) -> set[str]:
+    caps = context.get("capabilities", {})
+    if "propertyEditing" in caps:
+        versions = context.get("supportedActionVersions", {})
+        return {action for action in caps.get("actions", [])
+                if isinstance(versions, Mapping) and isinstance(versions.get(action), list) and versions[action]}
     result: set[str] = set()
     _collect_action_names(context.get("capabilities"), result)
     _collect_action_names(context.get("supportedActionVersions"), result)

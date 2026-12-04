@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import test_output_preview
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_component_reference import describe
 from test_form_field_list import assert_non_executable
 from test_form_proposal import compile_items

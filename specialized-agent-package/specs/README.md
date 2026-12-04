@@ -12,6 +12,7 @@
 | 哪些组件支持生成或属性修改 | [组件目录](./components/README.md) | `form_generation/components/` |
 | 如何从真实设计器转换组件或属性到 Agent | [组件与属性转换规范](../../component-conversion.md) | `components/`、`host.py`、`modes.py` 与对应编译入口；按用户指定路径核验宿主 |
 | 文本、数字、日期时间、选项的特殊规则 | 组件目录中的各族规范 | `components/definitions/<组件名>.py`；复用处理在 `_shared/` |
+| form_context.v2、本地静态能力profile、完整最新画布与按需规则 | [属性输入合同](./properties.md#静态能力profile合同2026-12-04)、[Agent README](../README.md) | `capability_profile.py`、`context_contract.py`、`requirements.py`、`model_context.py`、根目录`sync_component_contracts.py` |
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |
 
@@ -33,7 +34,10 @@ form_generation/
 ├── field_clarification.py # 无表单确认后的部分字段、逐题循环、暂停恢复与编译
 ├── host.py              # 宿主目录和节点身份读取
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
-├── model_context.py     # 模型可见的模式候选过滤
+├── capability_profile.py # 已核验静态能力引用、仅收窄限制与完整快照契约
+├── context_contract.py  # 内部已解析授权与包内执行定义解析
+├── requirements.py      # 第一阶段需求分析、规则范围及最终IR范围校验
+├── model_context.py     # 轻量索引与第二阶段按需模型视图
 ├── reference.py         # 已登记组件／属性知识说明，不读取画布当前值
 ├── action_rules/
 │   ├── __init__.py      # 动作名称、能力声明与校验分派

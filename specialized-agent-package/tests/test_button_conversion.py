@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import assert_action_draft, assert_non_executable
 from test_form_proposal import compile_items
 from test_properties import change
@@ -519,7 +519,8 @@ class ButtonModelPipelineTests(unittest.IsolatedAsyncioTestCase):
         async def generate(**kwargs):
             properties = kwargs["input_data"]["host_context"]["capabilities"]["components"]["CustomButton"]["properties"]
             on_click = properties["onClick"]
-            self.assertEqual(on_click["handlerId"], "button-static-event.test-only")
+            self.assertNotIn("handlerId", on_click)
+            self.assertEqual(on_click["operations"], context.context["capabilities"]["components"]["CustomButton"]["properties"]["onClick"]["operations"])
             self.assertEqual(on_click["valueSchema"]["properties"]["executeEvent"]["maxItems"], 100)
             self.assertEqual(on_click["valueSchema"]["properties"]["executeEvent"]["items"]["properties"]["actionType"]["enum"], ["openPage"])
             return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, change("按钮事件", deepcopy(value))]}, None)

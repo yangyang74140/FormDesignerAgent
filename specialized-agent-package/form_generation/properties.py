@@ -1,21 +1,11 @@
 """Deterministic property IR compiler; host execution is deliberately external.
 
-Host metadata: capabilities.catalogVersion and components[name].properties map
-semantic names to definitions (operations, valueSchema, handlerId, default,
-clearValue, reset={"source": "inherited"}). capabilities.nodePolicies[id] declares
-canRead/canModify/allowedProperties; legacy top-level nodePolicies with explicit
-writable/saved/disabledName/system is also accepted. Saved-lock properties always
-need saved/disabledName information. Structured values require a handlerId and a
-bounded JSON schema. supportedActionVersions maps action names to exact versions.
-resolvedProperties[id][property] supplies validated stored state for preconditions
-and source/resolvedValue for query and copy.
-
-Registered ruleCatalog/linkageCatalog entries contain handlerId, valueSchema,
-operations and compatible components. Linkages additionally declare astOperators.
-The rules/linkages context maps node IDs to current [{id, type, value}] snapshots.
-Extension actions use form.apply_property_rule/form.apply_property_linkage, with
-the same exact action contract version. Queries have a read-only presentation,
-status ready, contract form_property_query.v1 and no executable actions.
+form_context.v2 resolves a verified packaged capability baseline with explicit
+runtime narrowing and real handler/scope authorization. Execution schemas/defaults come
+from packaged contracts; node policies and resolved state remain host facts.
+Saved locks, bounded values, references and final candidate checks are independent
+of model-visible rules. Queries are read-only; property rule/linkage writes remain
+unsupported under the current action contract.
 """
 from __future__ import annotations
 
@@ -51,39 +41,91 @@ def property_capabilities() -> list[dict[str, Any]]:
     return [{"capability": name, "semantics": text, "slots_schema": {"type": "object", "required": required, "additionalProperties": False, "properties": props}} for name, required, props, text in definitions]
 
 
-def _json_safe(value: Any, depth: int = 0, *, max_depth: int = 30) -> bool:
+_JSON_DIAGNOSTIC_VERSION = "property-json.v1"
+_JSON_FORBIDDEN_KEYS = frozenset({"__proto__", "prototype", "constructor"})
+_JSON_PATH_KEYS = frozenset({
+    "capability", "slots", "property", "operation", "value", "selected", "node_id", "node_label", "node_name",
+    "requestId", "schemaVersion", "target", "schemaId", "formId", "revision", "currentSchema", "fields", "props",
+    "selection", "canvas", "capabilities", "components", "contextVersion", "propertyRules", "definitionRef", "handlers",
+    "create", "properties", "valueSchema", "schema", "type", "items", "oneOf", "anyOf",
+    "enum", "const", "default", "reset", "clearValue", "minimum", "maximum", "required", "additionalProperties",
+    "resolvedProperties", "stored", "exists", "resolvedValue", "source", "nodePolicies", "allowedProperties",
+    "operations", "handlerId", "supportedActionVersions", "fieldNameRules", "optionRules", "history", "rules",
+    "linkages", "executionResult", "dataSource", "children", "access",
+}) | frozenset(COMPONENTS) | frozenset(name for component in COMPONENTS for name in property_names(component))
+
+
+def _json_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, dict):
+        return "object"
+    if isinstance(value, list):
+        return "array"
+    return {str: "string", bool: "boolean", int: "number", float: "number"}.get(type(value), "non_json")
+
+
+def _json_issue(value: Any, depth: int = 0, *, max_depth: int = 30,
+                display_path: str = "$") -> dict[str, Any] | None:
+    def issue(reason: str, actual: Any = value, location: str = display_path, **details: Any) -> dict[str, Any]:
+        bounded_path = location if len(location) <= 400 else location[:200] + "..." + location[-197:]
+        return {"path": bounded_path, "reason": reason, "actualType": _json_type(actual), **details}
+
     if depth > max_depth:
-        return False
+        return issue("max_depth_exceeded", depth=depth, limit=max_depth)
     if value is None or type(value) in (str, bool, int):
-        return True
+        return None
     if type(value) is float:
-        return math.isfinite(value)
-    if isinstance(value, list):
-        return len(value) <= 1000 and all(_json_safe(v, depth + 1, max_depth=max_depth) for v in value)
-    if isinstance(value, dict):
-        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"} and _json_safe(v, depth + 1, max_depth=max_depth) for k, v in value.items())
-    return False
+        return None if math.isfinite(value) else issue("non_finite_number")
+    if not isinstance(value, (dict, list)):
+        return issue("unsupported_type")
+    if len(value) > 1000:
+        return issue("max_items_exceeded", count=len(value), limit=1000)
+    entries = value.items() if isinstance(value, dict) else enumerate(value)
+    for ordinal, (key, child) in enumerate(entries, 1):
+        if isinstance(value, dict):
+            key_path = f"{display_path}.<key#{ordinal}>"
+            if not isinstance(key, str):
+                return issue("non_string_key", key, key_path)
+            if key in _JSON_FORBIDDEN_KEYS:
+                return issue("forbidden_key", key, key_path)
+            child_path = f"{display_path}.{key}" if key in _JSON_PATH_KEYS else key_path
+        else:
+            child_path = f"{display_path}[{key}]"
+        failure = _json_issue(child, depth + 1, max_depth=max_depth, display_path=child_path)
+        if failure is not None:
+            return failure
+    return None
 
 
-def _context_json_safe(value: Any, path: tuple[str, ...] = ()) -> bool:
-    # Unrolled catalog schemas are metadata, not executable property values.
-    catalog_path = path
-    if path[:3] == ("capabilities", "propertyCatalog", "components"):
-        catalog_path = ("capabilities", "components", *path[3:])
-    if (len(catalog_path) in {6, 7} and catalog_path[0] == "capabilities"
-            and catalog_path[1] in {"components", "componentCatalog", "componentCapabilities"}
-            and catalog_path[-1] in {"valueSchema", "schema"}
-            and (len(catalog_path) == 6 and catalog_path[3] == "properties"
-                 or len(catalog_path) == 7 and catalog_path[3:5] == ("create", "properties"))):
-        return _json_safe(value, max_depth=128)
-    if len(path) > 30:
-        return False
-    if isinstance(value, dict):
-        return len(value) <= 1000 and all(isinstance(k, str) and k not in {"__proto__", "prototype", "constructor"}
-                                         and _context_json_safe(v, (*path, k)) for k, v in value.items())
-    if isinstance(value, list):
-        return len(value) <= 1000 and all(_context_json_safe(v, (*path, "[]")) for v in value)
-    return _json_safe(value)
+def _json_safe(value: Any, depth: int = 0, *, max_depth: int = 30) -> bool:
+    return _json_issue(value, depth, max_depth=max_depth) is None
+
+
+def _input_json_diagnostic(items: Any, context: Any) -> dict[str, Any] | None:
+    if not isinstance(context, dict):
+        source, failure = "host_context", {"path": "$", "reason": "invalid_root_type", "actualType": _json_type(context), "expectedType": "object"}
+    elif not isinstance(items, list):
+        source, failure = "property_request", {"path": "$", "reason": "invalid_root_type", "actualType": _json_type(items), "expectedType": "array"}
+    else:
+        source, failure = "property_request", _json_issue(items)
+        if failure is None:
+            source, failure = "host_context", _json_issue(context)
+        if failure is None:
+            return None
+    reasons = {
+        "invalid_root_type": "根容器类型不正确", "max_depth_exceeded": "嵌套深度超限",
+        "max_items_exceeded": "单个容器的成员数量超限", "non_finite_number": "存在非有限数值",
+        "unsupported_type": "存在非 JSON 类型", "non_string_key": "对象键不是字符串",
+        "forbidden_key": "对象含禁止的原型键",
+    }
+    label = "属性请求" if source == "property_request" else "宿主上下文"
+    message = f"{label} JSON 校验失败：{failure['path']}，{reasons[failure['reason']]}（类型 {failure['actualType']}"
+    if "limit" in failure:
+        message += f"，上限 {failure['limit']}，实际 {failure.get('depth', failure.get('count'))}"
+    message += f"；诊断 {_JSON_DIAGNOSTIC_VERSION}）。本次未生成可执行草稿；此错误不表示宿主快照缺失。"
+    return {"code": "INVALID_INPUT", "message": message, "diagnosticVersion": _JSON_DIAGNOSTIC_VERSION,
+            "source": source, **failure}
 
 
 def _id(prefix: str, value: Any) -> str:
@@ -156,16 +198,24 @@ def _definition(node: dict[str, Any], prop: str, caps: Mapping[str, Any], contex
     rules = get_component_rules(component)
     label = rules.property_metadata(prop).get("label")
     display_name = f"{label}（{prop}）" if label else prop
-    matches = [v for k, v in definitions.items() if rules.canonical_property(k) == prop or isinstance(v, dict) and prop in v.get("aliases", [])]
-    if len(matches) != 1 or not isinstance(matches[0], dict):
-        _reject("UNSUPPORTED_PROPERTY", f"宿主未唯一注册语义属性 {display_name}。")
-    if matches[0].get("supported") is False:
+    grant = definitions.get(prop)
+    if not isinstance(grant, dict):
+        _reject("UNSUPPORTED_PROPERTY", f"宿主未注册规范语义属性 {display_name}。")
+    if grant.get("supported") is False:
         _reject("UNSUPPORTED_PROPERTY", f"宿主不支持属性 {display_name}。")
-    validate_scope(matches[0], context, f"{component}.{prop}")
-    return matches[0]
+    from .context_contract import execution_definition
+    definition = execution_definition(component, prop, grant, caps.get("propertyRules", {}))
+    validate_scope(definition, context, f"{component}.{prop}")
+    return definition
 
 
 def _version(context: Mapping[str, Any], action: str) -> None:
+    caps = context.get("capabilities", {})
+    if "propertyEditing" in caps:
+        versions = context.get("supportedActionVersions", {}).get(action, [])
+        expected = "form_change_actions.v1" if action == "form.apply_property_change" else PROPERTY_ACTION_VERSION
+        if action not in caps.get("actions", []) or not isinstance(versions, list) or expected not in versions:
+            _reject("ACTION_VERSION_UNSUPPORTED", f"本轮宿主未开放 {action}。")
     if action == "form.apply_property_change" and change_enabled(context):
         return
     versions = context.get("supportedActionVersions", {}).get(action)
@@ -313,8 +363,14 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
     proposal.update(contractVersion=CHANGE_CONTRACT, diagnostics=[])
     property_context = ""
     try:
-        if not isinstance(context, dict) or not isinstance(items, list) or not _json_safe(items) or not _context_json_safe(context):
-            _reject("INVALID_INPUT", "属性请求或宿主上下文不是有限 JSON 数据。")
+        input_diagnostic = _input_json_diagnostic(items, context)
+        if input_diagnostic is not None:
+            proposal.update(status="unsupported", summary=input_diagnostic["message"], diagnostics=[input_diagnostic])
+            return proposal
+        from .context_contract import validate_context_contract
+        from .proposal import normalize_host_context
+        context = normalize_host_context(context)
+        validate_context_contract(context.get("capabilities"))
         context = deepcopy(context)
         context["canvas"] = canonical_canvas(context.get("canvas"))
         require_flow(context, properties=True)
@@ -346,6 +402,14 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         proposal["target"] = {key: deepcopy(target[key]) for key in ("schemaId", "formId", "appId", "layoutId") if key in target}
         proposal["target"]["baseRevision"] = revision
         caps = context.get("capabilities", {})
+        editing = caps.get("propertyEditing")
+        if isinstance(editing, Mapping):
+            if editing.get("enabled") is not True:
+                _reject("PROPERTY_EDITING_DISABLED", "本轮宿主未启用属性操作。")
+            if kind == "property_query" and editing.get("query") is not True:
+                _reject("QUERY_UNSUPPORTED", "本轮宿主未启用属性读取。")
+            if kind == "property_undo" and editing.get("transactionUndo") is not True:
+                _reject("UNDO_UNAVAILABLE", "本轮宿主未启用属性撤销。")
         if not isinstance(caps, dict) or not isinstance(caps.get("catalogVersion"), str) or not caps["catalogVersion"]:
             _reject("MISSING_CATALOG_VERSION", "缺少属性目录版本。")
         ir_definitions = {d["capability"]: d["slots_schema"] for d in property_capabilities()}
@@ -417,6 +481,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 property_context = f"{component} 的{label}（{prop}）"
                 definition = _definition(node, prop, caps, context)
                 op = slots.get("operation")
+                if isinstance(editing, Mapping) and op not in editing.get("operations", []):
+                    _reject("OPERATION_UNSUPPORTED", "本轮属性操作范围不包含此操作。")
                 _operation_allowed(definition, op)
                 _policy(node, prop, definition, context)
                 get_component_rules(node["componentName"]).validate_handler(prop, definition)

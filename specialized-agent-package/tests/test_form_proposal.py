@@ -4,7 +4,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import apply_field_actions, assert_action_draft, assert_non_executable
 
 
@@ -27,15 +27,16 @@ def host_context(**overrides):
         "selection": {"nodeId": "reason", "parentId": None},
         "canvas": {"layoutMode": "flow", "deviceMode": "pc", "isBlank": False},
         "capabilities": {
+            "contextVersion": "form_context.v1",
             "supportedProposalContracts": ["form_change_proposal.v1"],
             "supportedPresentationKinds": ["shared.form-create-confirm", "shared.form-change-confirm"],
             "supportedActionVersions": ["1.0", "form_change_actions.v1"],
-            "components": [
-                {"componentName": "Input", "writableProps": ["label", "name", "required", "placeholder"]},
-                {"componentName": "SelectSingle", "writableProps": ["label", "name", "required", "options"]},
-                {"componentName": "CheckboxGroup", "writableProps": ["label", "name", "required", "options"]},
-                {"componentName": "Tabs"},
-            ],
+            "components": {
+                "Input": {"writableProps": ["label", "name", "required", "placeholder"]},
+                "SelectSingle": {"writableProps": ["label", "name", "required", "options"]},
+                "CheckboxGroup": {"writableProps": ["label", "name", "required", "options"]},
+                "Tabs": {},
+            },
             "actions": list(proposal.ACTION_KINDS),
             "validators": [{"name": "required"}, {"name": "date_order"}],
             "functions": [{"name": "DATE_DIFF"}],
@@ -152,7 +153,7 @@ class FormProposalCompilerTests(unittest.TestCase):
         self.assertEqual(compiled["summary"], "无需修改。")
 
     def test_action_must_be_declared_by_host(self):
-        context = host_context(capabilities={"supportedProposalContracts": ["form_change_proposal.v1"], "supportedPresentationKinds": ["shared.form-change-confirm"], "components": [{"componentName": "Input"}], "actions": ["form.update_component"]})
+        context = host_context(capabilities={"supportedProposalContracts": ["form_change_proposal.v1"], "supportedPresentationKinds": ["shared.form-change-confirm"], "components": {"Input": {}}, "actions": ["form.update_component"]})
         result = compile_items([
             {"capability": "proposal.begin", "slots": {"summary": "添加字段", "result_kind": "form_actions"}},
             {"capability": "form.add_component", "slots": {"payload": {
@@ -264,7 +265,7 @@ class FormProposalCompilerTests(unittest.TestCase):
             "supportedProposalContracts": ["form_change_proposal.v1"],
             "supportedPresentationKinds": ["shared.form-create-confirm", "shared.form-change-confirm"],
             "supportedActionVersions": ["1.0", "form_change_actions.v1"],
-            "components": [{"componentName": "Input", "writableProps": ["label"]}],
+            "components": {"Input": {"writableProps": ["label"]}},
             "actions": ["form.update_component"],
         })
         result = compile_items([

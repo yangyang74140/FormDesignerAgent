@@ -17,10 +17,22 @@ class CatalogSchemaDepthTests(unittest.TestCase):
         schema = {"type": "string"}
         for _ in range(16):
             schema = {"type": "object", "properties": {"children": {"type": "array", "items": schema}}, "additionalProperties": False}
-        context["capabilities"]["components"]["Unused"] = {"properties": {"tree": {"valueSchema": schema}}}
-        self.assertEqual(run([change("label", "新标题")], context)["status"], "ready")
-        context["capabilities"]["propertyCatalog"] = {"components": deepcopy(context["capabilities"]["components"])}
-        self.assertEqual(run([change("label", "新标题")], context)["status"], "ready")
+        from compact_context_fixtures import compact_fixture_context
+        from compiler_package import load_compiler_module
+        compiler = load_compiler_module("properties")
+        context["capabilities"]["components"]["Unused"] = {"properties": {"tree": {
+            "operations": ["set"], "handlerId": "tree.test-only", "valueSchema": {"type": "string"},
+        }}}
+        with compact_fixture_context(context, compiler.__package__) as wire:
+            contract = load_compiler_module("context_contract")
+            ref = contract.COMPONENT_DEFINITIONS["Unused"]["tree"]
+            contract.DEFINITIONS[ref]["valueSchema"] = schema
+            self.assertNotIn("valueSchema", str(wire["capabilities"]["components"]))
+            result = compiler.compile_property_request([
+                {"capability": "proposal.begin", "slots": {"result_kind": "property_changes"}},
+                change("label", "新标题"),
+            ], wire, {})
+        self.assertEqual(result["status"], "ready", result)
 
     def test_metadata_budget_is_bounded_and_json_safe(self):
         for value in (nested({}, 129), {"__proto__": {}}, {"minimum": float("inf")}):

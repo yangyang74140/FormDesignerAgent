@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_properties import change, host, run
 
 COMPONENTS = load_compiler_module("components")

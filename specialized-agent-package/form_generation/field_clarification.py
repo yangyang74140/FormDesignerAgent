@@ -27,9 +27,9 @@ LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我�
 PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
 
 
-def partial_props_schema():
+def partial_props_schema(components=None):
     properties = {}
-    for component in CREATION_COMPONENTS:
+    for component in CREATION_COMPONENTS if components is None else components:
         for key, schema in creation_schemas(component).items():
             if key not in properties:
                 properties[key] = schema
@@ -38,12 +38,12 @@ def partial_props_schema():
     return {"type": "object", "additionalProperties": False, "properties": properties}
 
 
-def requirements_schema():
+def requirements_schema(components=None):
     return {"type": "object", "additionalProperties": False, "required": ["fields"], "properties": {
         "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "properties": {
                 **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "props"}},
-                "props": partial_props_schema(),
+                "props": partial_props_schema(components),
                 "required": {"type": "boolean"},
                 "options": {"type": "array", "items": {"type": "object", "additionalProperties": False,
                     "required": ["label", "value"], "properties": {"label": {"type": "string"}, "value": {"type": "string"}}}},
@@ -98,9 +98,12 @@ def freeze_requirements(value, proposal_id, fingerprint):
 
 
 def available_components(host):
-    from .model_context import model_host_context
+    from .modes import require_flow
 
-    host = model_host_context(host)
+    try:
+        require_flow(host)
+    except CapabilityUnavailable:
+        return []
     result = []
     for component in CREATION_COMPONENTS:
         if component not in component_names(host.get("capabilities")):

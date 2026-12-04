@@ -68,7 +68,7 @@
 
 新增不分配持久化 ID。clientRef 以小写字母开头，后续只允许小写字母、数字、下划线或连字符，必须唯一并原样保留；它是新节点身份，不是复选框 ID。字段定义路径进一步校验 label、业务 name、唯一 name/clientRef、选项 label/value、数量和总字段数；通用原始新增路径的既有校验深度不同，不能据此宣称已完成全部语义检查。
 
-字段生成、原始新增和转换要求组件在本轮非空 components/componentCatalog/componentCapabilities 目录中，`supported:false` 不开放；规则目录的兼容组件引用不授予组件能力。生成、原始新增、属性/选项更新要求明确且非空 writableProps；仅未提供该键时才读取 editableProps，显式空列表不回退。新增优先使用组件 create 中的可写目录，未提供 create 时读取组件根目录；属性/选项更新仍读取根目录。缺失、空列表或格式错误均拒绝，不从本地默认配置补授权。
+字段生成、原始新增和转换要求组件在本轮已解析能力目录中。网络仅接受 `form_context.v2` 的 `profileRef` 与可选稀疏restrictions，不再传components、处理器或动作版本表；编译器按当前canvas选择包内真实设计器profile并应用仅收窄限制，未知引用或扩权拒绝。详见属性规范；普通规则登记不等于已核验profile授权。生成、原始新增、属性/选项更新要求profile中明确且非空writableProps，不接受editableProps别名。新增独立读取create及create.writableProps，缺失／本轮删除不回退根目录；属性/选项更新只读取原始writableProps。每轮必须完整最新画布及未保存改动，profile不缓存画布事实。
 
 字段定义接受 client_ref、component_name、label、name、required、placeholder、options 及可选受控props；原四类创建收口不因props扩大。未知槽位不得静默丢弃。组件生命周期动作仅接受已定义payload，转换不接受未定义props补丁。宿主声明额外属性不会自动扩展本地创建schema或模型IR。
 

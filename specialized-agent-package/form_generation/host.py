@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any, Mapping
 
 from .components import PROPERTY_COMPONENTS, get_component_rules
@@ -24,8 +23,8 @@ def require_component(component: str, capabilities: Any, *, context: Mapping[str
     metadata = catalog[component]
     if context is not None:
         validate_scope(metadata, context, component)
-    if creation and "create" in metadata:
-        create = metadata["create"]
+    if creation:
+        create = metadata.get("create")
         if not isinstance(create, Mapping) or create.get("supported") is False:
             raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"宿主未开放组件新增: {component}。")
         if context is not None:
@@ -40,43 +39,18 @@ def reject_properties(component: str, names: Any, reason: str) -> None:
 
 
 def component_catalog(value: Any) -> dict[str, dict[str, Any]]:
-    result: dict[str, dict[str, Any]] = {}
-    catalog_keys = {"components", "componentCatalog", "componentCapabilities"}
-
-    def collect(catalog: Any) -> None:
-        if isinstance(catalog, Mapping):
-            component_name = _text(catalog.get("componentName"))
-            if component_name:
-                result[component_name] = deepcopy(dict(catalog))
-            else:
-                for key, child in catalog.items():
-                    if isinstance(key, str):
-                        result[key] = deepcopy(dict(child)) if isinstance(child, Mapping) else {}
-        elif isinstance(catalog, list):
-            for child in catalog:
-                if isinstance(child, str):
-                    result[child] = {}
-                else:
-                    collect(child)
-
-    def visit(current: Any) -> None:
-        if isinstance(current, Mapping):
-            for key in catalog_keys:
-                if key in current:
-                    collect(current[key])
-        elif isinstance(current, list):
-            for child in current:
-                visit(child)
-
-    visit(value)
-    return result
+    catalog = value.get("components", {}) if isinstance(value, Mapping) else {}
+    if not isinstance(catalog, Mapping):
+        return {}
+    return {name: dict(metadata) for name, metadata in catalog.items()
+            if isinstance(name, str) and isinstance(metadata, Mapping)}
 
 
 def writable_props(component: str, capabilities: Any, *, creation: bool = False, context: Mapping[str, Any] | None = None) -> set[str]:
     metadata = require_component(component, capabilities, context=context, creation=creation)
     if creation and isinstance(metadata.get("create"), Mapping):
         metadata = metadata["create"]
-    raw = metadata.get("writableProps") if "writableProps" in metadata else metadata.get("editableProps")
+    raw = metadata.get("writableProps")
     if not isinstance(raw, list) or not raw or any(not isinstance(item, str) or not item for item in raw):
         raise CapabilityUnavailable(
             "MISSING_WRITABLE_PROPS",

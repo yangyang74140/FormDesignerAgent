@@ -153,6 +153,33 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
         step.event_publisher.assert_awaited_once()
         self.assertNotIn("diagnostics", step.event_publisher.await_args.args[1])
 
+    async def test_invalid_property_input_reaches_proposal_and_business_event(self):
+        from test_properties import host, change
+
+        snapshot = host()
+        secret = "PRIVATE-BUSINESS-DATA"
+        step = SimpleNamespace(inputs="修改已有字段属性", context=snapshot, event_publisher=AsyncMock())
+
+        async def generate(**kwargs):
+            return kwargs["compiler"]({"plan_items": [
+                {"capability": "proposal.begin", "slots": {"result_kind": "property_changes"}},
+                change("options", {secret: {"constructor": secret}}),
+            ]}, None)
+
+        step.native_capability = SimpleNamespace(generate=generate)
+        result = await self.agent.generate_form_proposal(step)
+        proposal = result["output"]["form_proposal"]
+        assert_non_executable(self, proposal)
+        diagnostic = proposal["diagnostics"][0]
+        self.assertEqual(diagnostic["code"], "INVALID_INPUT")
+        self.assertEqual(diagnostic["source"], "property_request")
+        self.assertEqual(diagnostic["reason"], "forbidden_key")
+        self.assertEqual(diagnostic["path"], "$[1].slots.value.<key#1>.<key#1>")
+        self.assertEqual(diagnostic["diagnosticVersion"], "property-json.v1")
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertEqual(step.event_publisher.await_args.args[1]["proposal"]["diagnostics"], [diagnostic])
+        self.assertEqual([entry["stage"] for entry in result["diagnostics"]], ["handler", "compiler"])
+
     async def test_generation_failure_keeps_native_and_handler_diagnostics(self):
         failure = {"status": "failed", "error_code": "native_generation_failed", "diagnostics": [{"code": "NATIVE_FAILED"}]}
         step = SimpleNamespace(

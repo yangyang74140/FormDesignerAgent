@@ -5,7 +5,8 @@ import unittest
 from test_form_field_list import blank_context, compile_fields, assert_non_executable
 from test_form_proposal import compile_items, host_context, proposal
 from test_properties import host, run, change
-from form_generation.model_context import model_host_context
+from compiler_package import load_fixture_compiler_module
+model_host_context = load_fixture_compiler_module("model_context").model_host_context
 from form_generation.modes import resolve_modes, CapabilityUnavailable
 from form_generation.action_rules import validate_action
 
@@ -127,7 +128,7 @@ class ModeTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready", result)
         visible = model_host_context(context)["capabilities"]["components"]["Input"]
         self.assertEqual(visible["create"]["writableProps"], ["label", "name"])
-        self.assertNotIn("properties", visible)
+        self.assertEqual(visible["properties"], {})
         metadata["create"]["devices"] = []
         self.refused(compile_fields([self.field], context), "DEVICE_RESTRICTED")
 

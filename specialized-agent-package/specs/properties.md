@@ -47,7 +47,7 @@
 
 标准名、补充识别别名和已核验选项通过 `PropertyRule.label/aliases/options` 随公共、族或组件规则维护，由注册表统一归一化和返回脱离原数据的元数据；不另建整份重复组件规则。`数据库字段名称` 只作受保护身份名的识别映射，不加入可写属性注册表。
 
-`model_host_context()` 仅为本轮经过范围过滤且已存在的宿主属性条目补标准 label、合并 aliases、提供选项中文名；选项同时按宿主 valueSchema/schema 收窄。名称不合成目录、operations、handler、schema、服务或节点授权，不改变权威宿主快照。模型使用真实目录键生成 IR，编译器也接受本次标准中文名及已有别名，最终 payload.property 始终是既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
+`model_host_context(context, scope)` 只为需求分析明确涉及且已获真实授权的属性读取本地执行Schema及标准label/aliases/options，选项继续服从执行Schema；默认scope为空，不加载全组件规则。名称与知识不合成目录、operations、handler、服务或节点授权，不改变编译快照。模型使用规范语义键生成IR，编译器接受标准中文名与别名，最终payload.property仍为既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
 标准中文名也用于下述确认卡展示元数据；名称、枚举与格式文案仍只在 Agent 对应规则维护，ai-chat 不再按组件增加属性翻译表。其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。早期“名称仅补模型上下文”的实现记录属于历史，不再代表当前输出。
 
@@ -84,13 +84,33 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 这是三端项目的展示契约扩展，不更改动作名、IR、contractVersion/actionVersion 或平台事件。Agent、ai-chat、宿主分别打包更新，不依赖彼此源码；旧严格宿主需先更新以接受 display.property，旧卡片缺元数据可原值显示。生产部署仍需各端加载更新产物，本地测试不代表发布完成。
 
-## 宿主目录schema与数据预算
+## 静态能力profile合同（2026-12-04）
 
-宿主有界树schema展开会比真实值更深。属性编译仅对 `capabilities.components`（含同级目录别名）及 `capabilities.propertyCatalog.components` 中明确 `properties.<property>.valueSchema/schema`、`create.properties.<property>.valueSchema/schema` 的元数据子树使用128层有限JSON预算。IR、currentSchema、resolvedProperties、默认值及目录其他内容仍保持30层；原型键、非有限数及每容器1000项限制不放宽。不能在default/stored/nodes里藏schema获得更深数据权限。该预算不替代真实值的有界schema与专用handler校验。
+唯一网络输入为 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`；旧v1及完整components/propertyRules/propertyCatalog等静态目录全部拒绝。每轮 `snapshotScope:"full"` 和完整最新 `currentSchema.fields` 必需，包括所有节点、属性、选项、顺序及未保存改动。真实requestId/target/revision/selection、顶层nodePolicies和resolvedProperties继续发送；Agent不从历史提案猜测已修改内容。`snapshotScope`是宿主声明，不替代宿主实时取完整Store及最终Apply并发复验。
+
+包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:bfc2c075a05a001376d341cbefbf34dc97a6c9bd83ed19c3d61de66655410645`，按当前canvas选模式，不依据画布节点猜授权。
+
+稳定导出形状：`{format:"designer-capability-profile.v1",profileVersion:"designer-capabilities.v1",propertyRulesRef,profileRef,modes}`。profileRef是按下述规范JSON对 `{profileVersion,propertyRulesRef,modes}` 计算的sha256，绑定全部四模式及底层执行集合；不含schema/node/request/revision。未知或不匹配返回 `CAPABILITY_PROFILE_MISMATCH`，快照声明缺失返回 `FULL_SNAPSHOT_REQUIRED`；旧格式及网络顶层静态版本／命名覆盖返回 `CONTEXT_CONTRACT_UNSUPPORTED`。不接受远端profile下载或任意override，构建期同步命令见包README。
+
+`restrictions`可含mode同形稀疏 `capabilities/supportedActionVersions/supportedProposalVersions`，缺项继承基线。递归要求键已存在；授权数组只能原集合子集（可空），布尔只保持或true→false，标量不可改。null只能删除现有授权：`capabilities.components.<组件>`、`.<组件>.create`、`.<组件>.writableProps`、`.<组件>.properties.<语义键>`、`supportedActionVersions.<动作>`。含点组件名作为完整对象键处理。不能删除devices/layouts等校验范围、propertyRules、propertyEditing开关或命名约束；fieldNameRules/optionRules/unsupportedIntents整体只允许完整、类型严格相同的原值，不接受局部覆盖或布尔／数字混同，避免删除限制反而扩权。非法收窄返回 `INVALID_CAPABILITY_RESTRICTION`，整批不产动作。禁用adapter用propertyEditing.enabled=false并收窄actions／逐动作版本，不增删执行合同字符串。创建与原始更新授权独立；关闭属性不借用create，关闭create也不回退根writableProps。
+
+内部propertyRules仍为 `{definitionRef,handlers,devices,layouts}`，集合指纹为 `sha256:fe98095f015e6b6c0bbe18859130b260955bf3e97435512de29940361a540feb`。`execution_contracts.py` 保存去重执行定义与组件属性映射；描述与名称仍使用同组件 `PropertyRule`。两套静态发布物都不进入请求体，也不被整份注入模型。
+
+指纹算法：真实宿主属性定义去掉label/description/aliases/conditions/devices/layouts/supported后，有限JSON对象键按Unicode码点升序、数组顺序保留、紧凑UTF-8且不转义中文，逐条计算sha256；再对 `{component:{property:"sha256:..."}}` 映射按相同规范计算集合sha256。operations/handlerId/valueSchema/defaultValue/clearValue/storageKeys/inheritKey/lockAfterSave/constraints等执行字段均绑定；Schema或默认值变化必须生成新集合指纹并同步Agent，不静默使用旧规则或接受任意override。
+
+编译器只解析目标实际请求的属性，要求其规范键在已解析profile与本轮收窄后的授权中、operations为该本地定义允许的子集且实际handlerId在内部授权handlers中。公共propertyRules范围与逐属性范围取交集；propertyEditing启用、操作范围及逐动作声明必须同时满足。节点策略、保存锁、引用、设备布局、before/revision及最终候选继续独立复验；普通本地定义绝不自动生成授权。属性执行集合不一致返回 `PROPERTY_DEFINITION_MISMATCH`，操作/内部授权形状非法返回 `INVALID_PROPERTY_GRANT`，缺处理器仍明确拒绝。知识说明不要求宿主读写profile，不因此获得当前值读取或写入能力。
+
+网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。
+
+### JSON 输入失败诊断（1.2.51）
+
+属性编译保留 `unsupported/INVALID_INPUT`，但不再把不同失败统称为“不是有限 JSON”。`diagnostics` 的第一项与 `summary` 同源，增加 `diagnosticVersion=property-json.v1`、`source`（`property_request` 为内部 IR 项目数组，`host_context` 为归一化宿主上下文）、`path`、`reason`、`actualType`。深度／数量超限另含实际 `depth/count` 和 `limit`，根容器类型错误另含 `expectedType`。`reason` 区分 `invalid_root_type/max_depth_exceeded/max_items_exceeded/non_finite_number/unsupported_type/non_string_key/forbidden_key`。仅报告按原校验顺序发现的第一处失败，不把尚未检查的数据描述为已通过。
+
+路径从 `$` 开始，数组保留下标；仅显示本地固定协议、组件和语义键。任意业务键、节点 ID、非法键均用 `<key#N>` 代替（N 为该对象中从1起的成员位置），路径超过400字符保留首尾，中段省略。值、类型自定义名称、对象 repr、令牌及整份 IR／快照均不进入诊断。字段已有的业务提案目标仍按原契约保留，不属于新增诊断采集。该诊断沿既有提案和业务事件返回，不添加平台事件、日志或执行动作；失败无可应用草稿。不能由 `INVALID_INPUT` 推断快照缺失、宿主未授权或插件版本过旧，仍须按实际来源及路径核验。本包增加可观测性，不声称已修复线上尚未捕获的具体异常；JSON 预算、能力和保存锁不变。
 
 ## 宿主目录与策略
 
-宿主提供 `capabilities.catalogVersion` 和 `components.<componentName>.properties`。每个语义定义可声明 operations、valueSchema、handlerId、default、clearValue、reset、conditions、布局和设备限制；supported=false 明确关闭。
+宿主提供 `capabilities.catalogVersion`、`propertyRules` 集合引用及 `components.<componentName>.properties` 的逐项轻量授权；执行Schema、handler映射、default/clear/reset等定义来自匹配的本地规则，实际operations/handler可用性、节点与范围来自本轮宿主。supported=false明确关闭，不接受旧完整属性定义。
 
 节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format、选项配置不开放修改。宿主额外的 lockedProperties/readOnlyProperties 继续生效。
 

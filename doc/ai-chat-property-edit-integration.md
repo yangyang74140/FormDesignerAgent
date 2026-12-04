@@ -10,6 +10,16 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-04 静态能力本地化与完整最新画布
+
+网络统一 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`，不再传全components、逐属性operations、handlers、命名或协议目录。包内基线来自真实设计器四模式全builtin导出，以一个profileRef同时绑定静态能力和属性执行集合；模式由canvas选择。restrictions只表达确有变化的禁用／收窄，不能扩权，未提供项继承基线；null删除路径有明确白名单，不能删除校验范围。未知引用或旧v1wire明确拒绝，详情及两份稳定导出命令见[Agent README](../specialized-agent-package/README.md#静态能力本地化与按需规则2026-12-04)。宿主内部完整目录和最终Apply复验不删，卡片本地创建候选直接从宿主能力函数读取，不能为卡片把静态列表塞回网络context。
+
+每轮必须 `snapshotScope=full` 和完整最新currentSchema，保留全部节点、属性、选项、顺序及未保存修改；target/revision/requestId、selection、resolvedProperties、顶层nodePolicies同步保留。不是只发选中字段或已保存Schema，也不从历史对话／上轮提案推断当前内容。Agent先分析需求再读取相关本地规则，内部模型视图可投影，但编译器冻结的完整快照不裁剪。最终输出、确认、Apply、撤销及保存分离不变。
+
+ai-chat生产本来透明透传，本轮仍只更新真实样本、测试和文档，不解析profile、不修改通用请求或确认卡。两种真实invoke入口验证同conversation两轮未保存完整快照：新增／编辑／排序字段和选项、revision、selection、resolved/nodePolicies及动态restrictions原样保留且旧轮不污染。普通JSON网关64KiB上限不变；真实全注册空白context紧凑UTF8由v1的46,779降至532字节（-98.9%），带Input由49,575降至3,380字节（-93.2%）。完整画布较大仍可能触及上限，不以删字段规避，不宣称支持任意大小表单。
+
+本地跨端验证：ai-chat相关62/62、typecheck/build通过；设计器51项真实Python→Apply／单选框／AgentChatPanel、6项profile合同、65项context／模式／宿主提案通过，typecheck/build成功。Agent最终全量767/767通过（128.427秒），含42项真实profile及5项构建同步回归；两份真实v2样本解析完整快照不变，Input属性编译ready，四模式profile与698条执行集合均通过--check重放。临时上传ZIP102文件的源码、完整性和相对导入通过，未覆盖现有ZIP或业务样本。上一轮Agent720/720是历史基线。已确认的外部既有expanded创建断言28失败、ai-chat全form154/155的badge正则和无关JSON格式失败未扩大修改。均不是线上部署或真实模型Run验收。
+
 ## Agent 同源中文展示元数据
 
 本轮按用户确认的“Agent 提供展示数据，ai-chat 通用消费”方案实施。Agent、ai-chat、设计器独立打包，不依赖运行时读取彼此源码。公共及专有中文名、枚举继续由 Agent 的 PropertyRule 维护一次，复杂值文案引用 `_shared/display_formats.py`；编译器给本批语义属性动作加 `display.property={version:"1.0",label,options?,valueFormat?}`；普通字段修改的 `display.properties` 按原始配置键复用同结构规则，仅输出本动作已知项，不新增模型调用、平台事件或执行清单。完整结构和预算见[属性展示契约](../specialized-agent-package/specs/properties.md#确认卡展示元数据)。下文较早“只修改消费端映射／名称仅补模型上下文”的章节保留历史，不再代表当前实现。

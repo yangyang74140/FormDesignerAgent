@@ -36,7 +36,10 @@ class CapabilityRefusalTests(unittest.TestCase):
                 else:
                     context.context["capabilities"]["components"] = catalog
                 with self.subTest(catalog=catalog, action=action):
-                    self.refused(compile_items(self.action_items(action, payload), context), "组件目录")
+                    result = compile_items(self.action_items(action, payload), context)
+                    self.refused(result, "组件授权" if catalog == [] else "组件目录")
+                    if catalog == []:
+                        self.assertEqual(result["diagnostics"][0]["code"], "INVALID_COMPONENT_CATALOG")
 
     def test_explicitly_unsupported_components_cannot_be_added_or_converted(self):
         for action, payload in (
@@ -81,11 +84,13 @@ class CapabilityRefusalTests(unittest.TestCase):
             )
             for action, payload in actions:
                 with self.subTest(metadata=metadata, action=action):
-                    self.refused(compile_items(self.action_items(action, payload), context), "可写属性")
+                    reason = "新增" if action == "form.add_component" and not isinstance(metadata.get("writableProps"), list) else "可写属性"
+                    self.refused(compile_items(self.action_items(action, payload), context), reason)
             generation_context = blank_context()
             generation_context["capabilities"]["components"] = {"Input": metadata}
             with self.subTest(metadata=metadata, action="form.field.define"):
-                self.refused(compile_fields([self.field()], generation_context), "可写属性")
+                reason = "可写属性" if isinstance(metadata.get("writableProps"), list) else "新增"
+                self.refused(compile_fields([self.field()], generation_context), reason)
 
     def test_declared_properties_work_but_disabled_is_not_inferred(self):
         context = host_context()
@@ -129,11 +134,12 @@ class CapabilityRefusalTests(unittest.TestCase):
         self.assertEqual(context.context, original)
         self.refused(compile_properties([change("placeholder", "姓名"), change("disabled", True)]), "禁用")
 
-    def test_editable_props_fallback_requires_an_absent_writable_props_key(self):
+    def test_editable_props_alias_does_not_authorize_raw_writes(self):
         context = host_context()
         context.context["capabilities"]["components"] = {"Input": {"editableProps": ["label"]}}
         result = compile_items(self.action_items("form.update_component", {"fieldId": "reason", "changes": {"label": "姓名"}}), context)
-        self.assertEqual(result["status"], "ready", result)
+        self.refused(result, "可写属性")
+        self.assertEqual(result["diagnostics"][0]["code"], "MISSING_WRITABLE_PROPS")
 
     def test_explicit_authorized_edit_permission_remains_supported(self):
         context = property_host()
