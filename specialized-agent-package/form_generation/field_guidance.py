@@ -103,20 +103,17 @@ def _validate_fields(fields):
 
 
 def compile_draft(draft, fields, host):
-    from .proposal import compile_form_proposal, normalize_host_context
+    from .proposal import _compile_form_proposal, normalize_host_context
 
     if draft["hostFingerprint"] != _digest(normalize_host_context(host)):
         raise ValueError("宿主快照已变化，请基于最新画布重新生成字段引导")
     _validate_fields(fields)
-    result = compile_form_proposal({"plan_items": [
+    # Preserve capability and completion exceptions for the enclosing compiler.
+    result = _compile_form_proposal({"plan_items": [
         {"capability": "proposal.begin", "slots": deepcopy(draft["begin"])},
         *({"capability": "form.field.define", "slots": deepcopy(field)} for field in fields),
     ]}, host)
     proposal = result.get("output", {}).get("form_proposal", {})
-    if "formCompletion" in proposal:
-        completion = proposal["formCompletion"]
-        field_index = completion["path"][1] - 1
-        raise FormInformationRequired(fields[field_index], completion["slot"], proposal["summary"])
     if proposal.get("status") != "ready":
         raise ValueError(proposal.get("summary") or result.get("summary") or "字段组合不能编译")
     return proposal

@@ -251,7 +251,8 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
                 return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": scope}, None)
             props = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]
             self.assertEqual(list(props), ["label"])
-            self.assertLess(size(kwargs["input_data"]), 10000)
+            # The 37-component name index is retained; execution schemas remain scoped.
+            self.assertLess(size(kwargs["input_data"]), 12000)
             return kwargs["compiler"](property_ir(), None)
 
         result = await self.agent.generate_form_proposal(SimpleNamespace(inputs="把姓名标题改为学生姓名", context=host,

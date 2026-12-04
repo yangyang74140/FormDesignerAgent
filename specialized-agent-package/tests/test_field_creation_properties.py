@@ -5,15 +5,15 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from compiler_package import load_compiler_module
+from compiler_package import load_compiler_module, load_fixture_compiler_module
 from test_form_proposal import compile_items, host_context
 from test_field_guidance import choose
 
 creation = load_compiler_module("creation")
-guidance = load_compiler_module("field_guidance")
+guidance = load_fixture_compiler_module("field_guidance")
 questions = load_compiler_module("field_questions")
-proposal_module = load_compiler_module("proposal")
-metadata = load_compiler_module("model_context")
+proposal_module = load_fixture_compiler_module("proposal")
+metadata = load_fixture_compiler_module("model_context")
 
 BOUND = {"type": "object", "properties": {"value": {"type": "number"},
     "message": {"type": "string", "maxLength": 200}}, "required": ["value"], "additionalProperties": False}
@@ -215,6 +215,26 @@ class CreationPropertiesTests(unittest.TestCase):
             self.assertEqual(result["status"], "ready", result)
             self.assertEqual(host.context, before)
 
+    def test_raw_semantic_add_missing_options_keeps_complete_field_for_clarification(self):
+        host = context()
+        host.context["capabilities"]["components"]["Radio.Group"] = {"create": {
+            "writableProps": ["label", "name", "options"],
+            "properties": {"description": {"operations": ["set"], "handlerId": "scalar.v1",
+                "valueSchema": {"type": "string", "maxLength": 200}}}}}
+        props = {"label": "分类", "name": "category", "options": [], "description": "选择所属分类"}
+        request = [
+            {"capability": "proposal.begin", "slots": {"summary": "新增分类", "result_kind": "form_actions", "mode": "append"}},
+            {"capability": "form.add_component", "slots": {"payload": {"clientRef": "category",
+                "componentName": "Radio.Group", "props": props, "target": {"kind": "root"}}}},
+        ]
+        proposal = compile_items(request, host)
+        self.assertEqual(proposal["status"], "needs_clarification", proposal)
+        state = proposal["formCompletion"]
+        self.assertEqual(state["slot"], "options")
+        self.assertEqual(state["path"], ["plan_items", 1, "slots", "payload", "props"])
+        self.assertEqual(state["ir"]["plan_items"][1]["slots"]["payload"]["props"], props)
+        self.assertNotIn("actions", proposal)
+
     def test_mixed_semantic_batches_honor_each_actions_explicit_version(self):
         host = context()
         caps = host.context["capabilities"]
@@ -300,8 +320,8 @@ class CreationClarificationTests(unittest.IsolatedAsyncioTestCase):
             guidance.freeze_draft(draft, host)
 
     async def test_no_form_requirements_preserve_properties_and_do_not_guess_optional_values(self):
-        clarification = load_compiler_module("field_clarification")
-        from_form = load_compiler_module("guidance")
+        clarification = load_fixture_compiler_module("field_clarification")
+        from_form = load_fixture_compiler_module("guidance")
         host = context()
         host.context["currentSchema"]["fields"] = []
         host.context["canvas"]["isBlank"] = True

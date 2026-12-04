@@ -224,6 +224,8 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 ### 静态能力本地化与按需规则（2026-12-04）
 
+问题澄清、字段草稿修复与回答后的整批编译共用此版本的宿主快照。旧版澄清分支要求网络顶层 supportedActionVersions 的条件已失效；静态动作版本由 profileRef 恢复，restrictions 只能收窄。缺完整快照、引用不匹配或必需授权被关闭时，报告实际能力错误，不向业务用户追问协议键。候选冻结编译保留原始能力诊断并返回 unsupported，不将其转成普通校验异常。遇到“宿主未声明统一变更协议、展示组件及动作版本”时，须结合本轮真实 context/profileRef、restrictions 和正在运行的插件版本排查，不能仅凭界面事件断定哪一项缺失。
+
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
@@ -321,7 +323,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 1. 从 handler 的 `step_context.context` 归一化并隔离本轮宿主快照，不从历史对话补猜画布状态。生成器接收快照副本，编译器通过本轮闭包使用同一份权威快照；不再依赖 Native Capability 回调的第二个参数重新读取宿主状态，避免回调结构不同或旧数据造成误报、串单。
 2. Native Capability 只生成受控 IR，根对象统一为 `{"plan_items":[{"capability":"...","slots":{...}}]}`；一个 `proposal.*` 状态，新建时再生成若干 `form.field.define`。
-3. Python 编译器完成字段名、选项、组件、可写属性、单层 Flow、已有画布锚点和动作版本校验。平台回调仍使用文档签名 `(ir_payload, context)`，支持位置和关键字调用；第二个参数只用于脱敏诊断。handler 快照缺失 `currentSchema` 时返回 `HOST_CONTEXT_REQUIRED` 澄清；已有快照但缺少必要的 `capabilities` 或 `supportedActionVersions` 时返回 `HOST_CAPABILITY_REQUIRED` 的 unsupported。不从回调借用其他上下文，不生成动作；其余业务校验失败返回 `failed`、`form_proposal_validation_failed`、具体原因及 `abort_run: true`，阻止平台继续通用 `final_response`；不把无效提案作为成功结果。未知运行时异常仍交由平台处理。
+3. Python 编译器完成字段名、选项、组件、可写属性、单层 Flow、已有画布锚点和动作版本校验。平台回调仍使用文档签名 (ir_payload, context)，支持位置和关键字调用；第二个参数只用于脱敏诊断。handler 快照缺失 currentSchema 时返回 HOST_CONTEXT_REQUIRED 澄清；网络 capabilities 必须是匹配的 form_context.v2 profileRef，完整快照和具体能力错误按实际诊断返回 unsupported。网络顶层 supportedActionVersions 已禁止传入，动作版本由 profile 恢复并受 restrictions 收窄。编译器不从回调借用其他上下文，不生成动作；其余业务校验失败返回 failed、form_proposal_validation_failed、具体原因及 abort_run: true，阻止平台继续通用 final_response；不把无效提案作为成功结果。未知运行时异常仍交由平台处理。
 4. Native Capability 的返回值先归一化为步骤结果字典，兼容普通映射和通过属性暴露 `status/output/diagnostics` 的 SDK 结果对象，避免因非 dict 返回值跳过后处理。失败结果保留 `error_code/artifact_ref` 及原始诊断，统一设置 `abort_run: true`；缺少最终提案也按失败终止。提示词始终约束设计器表单场景，失败后不转问 Excel、CSV 或重复索要已明确的字段。handler 的最终 `output` 仅为 `{ form_proposal: proposal }`；对校验通过且可展示的 `ready` 结果，Python 在原提案的 `presentation.kind` 使用对应注册组件 ID，不复制提案为 `component.props.proposal`，不接受模型任意指定组件 ID。平台标准 `pipeline.step.output.completed` 的事件类型和步骤键不变。
 5. 保留原有的单次业务事件 `form.proposal.completed`，`block_id/title/status/proposal` 等原 payload 字段不变，仅移除重复 `component`；每个逻辑 output 或业务 payload 内完整提案只出现一次。不额外发布组件事件、骨架或逐字段事件。
 6. ai-chat 对完整文本 JSON、state 快照、标准步骤、自定义业务事件及历史回放统一校验、投影并按 `proposalId` 去重。设计器仍在用户确认后通过独立 Apply 幂等键事务应用，保存和回传 ID 映射由宿主负责。
@@ -449,7 +451,7 @@ JSON Schema 仅支持编译器已实现的受控子集，未实现关键字（�
 | proposal.contractVersion | 本轮提案契约 | 字段生成用 `form_agent_proposal.v1`，属性修改用 `form_change_proposal.v1` |
 | proposal.actionVersion | 本批动作协议 | 只从本批实际动作的版本集合协商，禁止借用其他动作版本 |
 
-新建仅接受明确声明的 1.0；变更仅接受三项协商后的 form_change_actions.v1。capabilities.supportedActionVersions 存在时优先，显式空值不回退；仅该键缺省才读取 context 顶层。旧字段版本及旧属性写动作版本不能授权当前可写提案。
+新建仅接受 profile 已声明的 1.0；变更仅接受三项协商后的 form_change_actions.v1。编译器使用 profile 解析出的 capabilities.supportedActionVersions，缺失或 restrictions 显式清空时不回退其他动作版本。网络顶层动作版本不接受，也不能以旧字段版本及旧属性写版本授权当前可写提案。
 
 ### 新增组件白名单
 

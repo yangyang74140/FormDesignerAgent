@@ -305,9 +305,12 @@ def validate_field_shape(field, *, index=None, complete=False):
     if unknown:
         prop = sorted(unknown)[0]
         raise field_value_error(field, prop, "字段结构未支持此配置；组件属性请放在属性配置中。", index=index)
+    component = field.get("component_name")
+    if component is not None and (not isinstance(component, str) or not component.strip()):
+        raise field_value_error(field, "component_name", "字段类型必须为明确的组件名称。", index=index)
     if complete:
         required = ("label", "component_name", "client_ref")
-        if requires_name(field.get("component_name")):
+        if requires_name(component):
             required += ("name",)
         for prop in required:
             if prop not in field:

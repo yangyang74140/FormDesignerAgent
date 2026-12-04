@@ -100,7 +100,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 
 本节规定当前唯一可写契约。已协商的新建使用 `form_agent_proposal.v1` / `1.0`、`replace_empty_form`、`shared.form-create-confirm`，仅纯新增。已有表单变更使用 `form_change_proposal.v1` / `form_change_actions.v1`、`append`、`shared.form-change-confirm`，actions 仍是唯一草稿，不改变动作 payload、before 或 dependsOn；display.property 按前述纯展示扩展提供同源中文元数据，不承载执行值。
 
-统一变更需同时声明 `capabilities.supportedProposalContracts` 包含新契约、`capabilities.supportedPresentationKinds` 包含新 kind、`capabilities.supportedActionVersions` 包含新动作版本（该键缺省才回退 context 顶层同名声明，显式空值不回退）；新建 kind 单独通过 supportedPresentationKinds 协商，新增动作仍需 1.0 授权。缺少任何必需能力时返回 unsupported，不回退旧契约、旧卡片或旧动作版本。查询与撤销保持独立专用路径；属性 rule/linkage 尚无已约定的新可写协议，明确拒绝。
+统一变更需同时具备 `capabilities.supportedProposalContracts` 中的新契约、`capabilities.supportedPresentationKinds` 中的新 kind、`capabilities.supportedActionVersions` 中的新动作版本；2026-12-04 起均由本轮 `form_context.v2` 的 `profileRef` 恢复并受 `restrictions` 收窄，网络不再传这些列表或顶层动作版本。新建 kind 单独协商，新增动作仍需 1.0 授权。问题澄清与候选编译使用同一完整快照，能力不足保留原始诊断并返回 unsupported，不升级为普通校验失败，不回退旧契约、旧卡片或旧动作版本。查询与撤销保持独立专用路径；属性 rule/linkage 尚无已约定的新可写协议，明确拒绝。
 
 新 IR `result_kind=form_changes` 支持既有字段动作及 `form.property.change`，保留动作相对顺序。统一变更要求 schemaId/baseRevision，formId 适用时保留，含属性才要求 catalogVersion；属性仅定位既有节点，新节点属性在已授权新增 props 中表达。同字段聚合和分组仅是 UI 投影，不复制执行清单或重排动作。不能证明安全的重叠整批拒绝，规则与样例见包内动作规范和三端接入说明。
 

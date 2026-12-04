@@ -149,7 +149,12 @@ class OrganizationCompilerTests(unittest.TestCase):
                          "clientRef": "approver", "componentName": "PersonSelect",
                          "props": {"label": "审批人", "name": "approver", key: value}, "target": {"kind": "root"}}}}]
             with self.subTest(property=key):
-                self.rejected(compile_items(items, context), "UNSUPPORTED_PROPERTY")
+                result = compile_items(items, context)
+                if key == "multiple":
+                    self.assertEqual(result["status"], "ready", result)
+                    self.assertIs(result["actions"][0]["payload"]["props"]["multiple"], False)
+                else:
+                    self.rejected(result, "UNSUPPORTED_PROPERTY")
 
     def test_public_static_configuration_and_no_snapshot_mutation(self):
         for component in LABELS:

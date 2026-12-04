@@ -14,7 +14,7 @@
 | 含已协商语义新增的追加／混合 | form_change_proposal.v1 | form_change_actions.v2 | append | shared.form-change-confirm |
 | 未协商 | unsupported，无可执行动作和确认卡 | — | — | — |
 
-新建只包含 form.add_component；以下 capabilities 条件均指由本轮 form_context.v2 profileRef 及仅收窄 restrictions 解析出的授权：需 capabilities.supportedPresentationKinds 声明新建 kind，且新增动作实际授权 1.0。统一变更需 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、capabilities.supportedPresentationKinds 包含 shared.form-change-confirm、capabilities.supportedActionVersions 包含 form_change_actions.v1（全局字符串、列表或布尔版本表；该键缺省才兼容 context 顶层同名声明，显式空值不回退）。统一版本不借用其他动作的旧版本，但字段动作仍需在宿主动作目录授权。缺少新能力时所有变更路径均返回 unsupported/CHANGE_CONTRACT_UNSUPPORTED；新建缺少 kind 时返回 CREATE_CONTRACT_UNSUPPORTED，缺少 1.0 时返回 ACTION_VERSION_UNSUPPORTED。
+新建只包含 form.add_component；以下能力条件均指由本轮 form_context.v2 profileRef 及仅收窄 restrictions 解析出的授权：新建需 capabilities.supportedPresentationKinds 声明确认组件 kind，新增动作实际授权 1.0。统一变更需 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、capabilities.supportedPresentationKinds 包含 shared.form-change-confirm、capabilities.supportedActionVersions 包含 form_change_actions.v1。网络顶层不传动作版本或协议表；内部声明被显式收窄为空时不回退其他版本。统一版本不借用其他动作的旧版本，字段动作仍需在宿主动作目录授权。缺少新能力时所有变更路径均返回 unsupported/CHANGE_CONTRACT_UNSUPPORTED；新建缺少 kind 时返回 CREATE_CONTRACT_UNSUPPORTED，缺少 1.0 时返回 ACTION_VERSION_UNSUPPORTED。
 
 `proposal.begin.slots.result_kind=form_changes` 可按原顺序交错字段定义 IR、通用动作注册表全集以及 form.property.change。纯字段 append、纯通用动作、纯属性 change 均要求新能力并输出统一变更。query 和 undo 维持专用路径；form.property.rule/linkage 尚无已约定的新可写协议，返回 PROPERTY_PROTOCOL_UNSUPPORTED，不输出动作。修改协议要求固定 target.schemaId/baseRevision；formId/appId/layoutId 适用时保留。含属性才要求 catalogVersion、节点策略与真实属性处理器。新节点属性仅通过已支持新增 props 表达，属性 change 不接受本批 clientRef。
 
@@ -235,7 +235,7 @@ begin 支持 `result_kind=form_fields` 或 `form_changes`，`mode` 必须显式�
 
 完整语义补丁一旦设置控件或属性，必须同时包含 label/name/component_name；如 `{"label":"手机号","name":"phone","component_name":"Input"}`，不凭名称推断必填、11位或动态来源。semantics/control 的可选 `unset` 数组显式列出要移除的 required/placeholder/options；其他属性组只能清除自己的键。禁止删除身份、同时设置并删除或重复键。省略属性表示保留，跨控件不自动清理；清理须有用户约束依据，并由用户确认及整体编译复验。完整语义候选与同字段其他分组不可重叠写属性，自定义合并也检查重叠，避免后组覆盖前组。候选属性的自然语言依据仍由模型判断，结构校验不能证明其业务真实性。
 
-前置步骤使用 `clarification_kind`（field_addition/property/scenario/target/other，输出为 clarificationKind）区分字段新增、属性修改、场景、定位及其他澄清，不用关键词路由。字段草稿隐含 field_addition。普通澄清缺分类，或已确认 field_addition 却缺 field_draft 时，检查宿主 currentSchema/capabilities/supportedActionVersions；缺失以 form_guidance_host_context_missing 明确失败。上下文齐备则仅调用一次相同 Native Capability 生成器，带原请求与修复要求重新分类并生成结构化候选；修复不能把未定需求猜成 ready/no_change。仍缺结构化字段草稿或分类则 form_field_guidance_repair_failed，模型/编译失败保留原失败，不进入空 options 等待。已明确属性/目标澄清、场景三个加其他、ready 需求维持原路径。修复只在有检查点的前置步骤执行；等待和选择后编译都不调用模型。
+前置步骤使用 `clarification_kind`（field_addition/property/scenario/target/other，输出为 clarificationKind）区分字段新增、属性修改、场景、定位及其他澄清，不用关键词路由。字段草稿隐含 field_addition。普通澄清缺分类，或已确认 field_addition 却缺 field_draft 时，检查完整最新 currentSchema、snapshotScope=full 与有效的 form_context.v2 profileRef；静态动作版本从 profile 恢复并受 restrictions 收窄，不要求网络顶层 supportedActionVersions。缺失或无效的宿主能力按实际合同错误拒绝，不向业务用户追问技术参数。上下文有效时仅调用一次相同 Native Capability 生成器，带原请求与修复要求重新分类并生成结构化候选；修复不能把未定需求猜成 ready/no_change。仍缺结构化字段草稿或分类则 form_field_guidance_repair_failed，模型/编译失败保留原失败，不进入空 options 等待。已明确属性/目标澄清、场景三个加其他、ready 需求维持原路径。修复只在有检查点的前置步骤执行；等待和选择后编译都不调用模型。
 
 每组最多20个冻结候选，每轮显示最多5个推荐；不足3个如实展示，自定义不算推荐。label 非空、不重复、至多16字且不能以选择/设置/配置开头。相同补丁不重复推荐。开放槽位总有显式“自定义”入口。外层流程大标题固定为“问题澄清”，内部题组说明使用“选择字段／自定义字段”，小标题如“第1个字段选什么？”“字段必填吗？”。用户题面只讲业务，不重复完整建议，不展示模型 prefill/reason、JSON、内部槽位键或字段数组；内部题组说明不替换外层流程标题。
 
@@ -255,7 +255,7 @@ ai-chat 严格识别上述原生身份及树结构后，把 custom 分支显示�
 
 组件、属性、动作或动作版本能力缺失时整批 `unsupported`，summary 与 diagnostics.message 说明原因，无执行动作或可应用确认卡。典型码：MISSING_COMPONENT_CATALOG、UNSUPPORTED_COMPONENT、MISSING_WRITABLE_PROPS、UNSUPPORTED_PROPERTY、ACTION_UNSUPPORTED、ACTION_VERSION_UNSUPPORTED。不得交付忽略不支持要求的部分 ready 提案。例如未声明禁用语义时说明“暂时还不支持禁用”，不猜 disabled/readOnly/edit=false/access 或以禁止手工编辑替代；用户明确要求且授权的权限操作仍使用既有语义。
 
-可补齐的生成业务信息缺口（字段、名称、类型及真实选项）进入上述 form_completion 原生澄清，不再将缺少 option 直接作为 Run 失败。其余非法 payload、引用或值由生产 handler 转为 `form_proposal_validation_failed` 并中止 Run；锚点缺失/歧义为 needs_clarification。其他属性诊断见属性规范。非 ready 状态不携带执行动作。
+可补齐的生成业务信息缺口（字段、名称、类型及真实选项）进入上述 form_completion 原生澄清，不再将缺少 option 直接作为 Run 失败。其余非法 payload、引用或值由生产 handler 转为 `form_proposal_validation_failed` 并中止 Run；锚点缺失/歧义为 needs_clarification。其他属性诊断见属性规范。非 ready 状态不携带执行动作。原始新增选项组件先核对宿主新增及 options 写入授权，再识别缺少或无效真实选项并进入补问，保留已确认的完整属性；补齐后的完整候选仍接受组件创建规则与整批校验。候选冻结中的能力不足保留原始诊断并返回 unsupported，不转成普通校验异常。
 
 生成校验只针对生成时快照；用户可编辑 payload，因此宿主必须再次校验最终草稿的目标、revision、能力/动作版本、before、依赖、引用、确定性顺序、位置与最终候选。类型转换的默认值、迁移、有损决定以及删除引用完整性须由支持处理器验证，不能用 UI 投影伪造。全部成功才原子应用，以独立 Apply 幂等键防重放，形成真实撤销事务；应用只更新画布，保存另行完成。完整请求和回执边界见[三端接入说明](../../doc/ai-chat-property-edit-integration.md)。
 

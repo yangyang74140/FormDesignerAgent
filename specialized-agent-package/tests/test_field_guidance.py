@@ -179,8 +179,11 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
                 compile_items([ir])
         ir = field_ir()
         ir["slots"]["field_draft"]["groups"][0] = {"field": 0, "slot": "control", "reason": "类型待确认", "options": [{"label": "不支持的组件", "patch": {"component_name": "Unknown"}}]}
-        with self.assertRaises(ValueError):
-            compile_items([ir])
+        proposal = compile_items([ir])
+        self.assertEqual(proposal["status"], "unsupported")
+        self.assertEqual(proposal["diagnostics"][0]["code"], "UNSUPPORTED_COMPONENT")
+        self.assertNotIn("actions", proposal)
+        self.assertNotIn("fieldGuidance", proposal)
 
     async def test_control_validation_and_static_source_are_independent(self):
         ir = field_ir()

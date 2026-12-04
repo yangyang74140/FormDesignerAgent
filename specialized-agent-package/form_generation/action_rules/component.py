@@ -68,9 +68,17 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
         semantic = validate_creation_properties(component, basic, values, context,
                                                 field={"component_name": component, **basic})
         payload["props"] = {**basic, **semantic}
+        if component in OPTION_COMPONENTS:
+            validate_writable_props(component, {"options": basic.get("options")},
+                                    context.get("capabilities"), creation=True, context=context)
+            normalize_field_options(props, context)
         validate_creation(component, basic, context)
     else:
         validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
+        if component in OPTION_COMPONENTS:
+            validate_writable_props(component, {"options": props.get("options")},
+                                    context.get("capabilities"), creation=True, context=context)
+            normalize_field_options(props, context)
         validate_creation(component, props, context)
     if semantic_creation or component not in RESTRICTED_COMPONENTS:
         required = ("label", "name") if requires_name(component) else ("label",)
@@ -83,9 +91,6 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
         if "placeholder" in props and not isinstance(props["placeholder"], str):
             raise ValueError("placeholder 必须为文本")
     validate_position(payload.get("target"), nodes, context)
-    if component in OPTION_COMPONENTS:
-        validate_writable_props(component, {"options": props.get("options")}, context.get("capabilities"), creation=True, context=context)
-        normalize_field_options(props, context)
 
 
 def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:

@@ -22,7 +22,6 @@ from .form_generation.proposal import (
     normalize_host_context,
     proposal_capabilities,
 )
-from .form_generation.contracts import change_enabled
 from .form_generation.model_context import model_host_context
 from .form_generation.requirements import KnowledgeScopeMismatch, analyze_requirements, resolve_scope, validate_ir_scope
 from .form_generation.context_contract import validate_context_contract
@@ -97,14 +96,7 @@ def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_
     if not pending_form_confirmation and not description_request and isinstance(items, list) and any(
         isinstance(item, dict) and item.get("capability") == "proposal.begin" for item in items
     ):
-        property_request = any(
-            isinstance(item, dict) and isinstance(item.get("slots"), dict)
-            and str(item["slots"].get("result_kind", "")).startswith("property_")
-            for item in items
-        )
-        required_context = ("currentSchema", "capabilities") if property_request or change_enabled(host) else (
-            "currentSchema", "capabilities", "supportedActionVersions"
-        )
+        required_context = ("currentSchema", "capabilities")
         missing = [key for key in required_context if not host.get(key)]
         if missing and "currentSchema" not in missing:
             return compile_form_proposal({
@@ -155,7 +147,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
     proposal = result["output"]["form_proposal"]
     if proposal.get("status") == "needs_clarification" and not proposal.get("fieldGuidance") and not proposal.get("clarificationOptions"):
         host = normalize_host_context(step_context)
-        missing = [key for key in ("currentSchema", "capabilities", "supportedActionVersions") if not host.get(key)]
+        missing = [key for key in ("currentSchema", "capabilities") if not host.get(key)]
         kind = proposal.get("clarificationKind")
         if kind in {None, "field_addition"}:
             if missing:
@@ -373,7 +365,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "用户已明确采购事项、采购物品、数量、预算金额、申请说明等字段名称，仅组件类型未定时，保留每个字段的名称和顺序，分别用 control 组提供真实可用类型。不得把这类类型选择放入 semantics 组，或把单行文本、多行文本当作字段名称；不得再问新增什么字段。未定字段名称才使用 semantics；明确的名称与其他已确认配置不重复询问。",
             "推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。label不以选择/设置/配置开头，尽量12至16字且可更短。自定义、保留当前值、重新生成和回退由Agent处理。不根据手机号等名称猜必填、11位、正则或数据源；明确要求必须全部保留，无法由已授权基础及新增语义属性表达时具体说明字段和配置并拒绝。静态options使用用户或真实宿主提供的label/value，新增性别可用前述男女同名值约定；不推广到其他字段，不把动态数据源伪装为静态选项。",
             "目标或属性歧义继续使用 question 和可选 choices；候选只引用真实快照与已支持语义，不为了凑四项虚构目标或能力。宿主上下文缺失不是业务场景缺失，不向用户询问 revision、节点 ID 或能力目录。",
-            "宿主 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、supportedPresentationKinds 包含 shared.form-change-confirm 且 capabilities.supportedActionVersions（缺省时读取 context 顶层同名声明）包含 form_change_actions.v1 时，已有表单的混合修改使用 result_kind=form_changes、mode=append；按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。已有表单的纯字段或纯属性修改也编译为统一变更契约；空白新建使用独立的新建契约。",
+            "经本轮 form_context.v2 profileRef 与仅收窄 restrictions 解析后，宿主 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、supportedPresentationKinds 包含 shared.form-change-confirm 且 supportedActionVersions 包含 form_change_actions.v1 时，已有表单的混合修改使用 result_kind=form_changes、mode=append；按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。已有表单的纯字段或纯属性修改也编译为统一变更契约；空白新建使用独立的新建契约。网络请求不得传动作版本目录。",
             "未协商必需的新能力时所有可写路径必须明确 unsupported，不能回退旧卡片或版本、拆批或忽略部分需求。统一变更仅对既有节点使用属性动作；新字段语义属性放在已授权的新增 properties 中，字段 IR 仅支持已声明槽位。查询和撤销维持独立专用路径；属性 rule/linkage 暂无新协议，必须明确 unsupported。",
             "新建完整表单必须使用 plan_items：第一项是 proposal.begin，result_kind=form_fields、mode=replace_empty_form；后续为全部字段各一条 form.field.define。",
             "已有画布只新增字段时，第一项为 proposal.begin，result_kind=form_fields、mode=append；后续仅定义新增的 form.field.define，不重生成已有字段。",

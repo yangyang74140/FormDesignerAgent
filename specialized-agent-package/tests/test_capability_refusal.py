@@ -191,12 +191,9 @@ class CapabilityRefusalBoundaryTests(unittest.IsolatedAsyncioTestCase):
             {"capability": "proposal.begin", "slots": {"summary": "生成姓名", "result_kind": "form_actions"}},
             {"capability": "form.add_component", "slots": {"payload": {"clientRef": "person-name", "componentName": "Input", "target": {"kind": "root"}}}},
         ], "组件目录"))
-        for key in ("capabilities", "supportedActionVersions"):
-            missing_context = deepcopy(context)
-            missing_context.pop(key)
-            if key == "supportedActionVersions":
-                missing_context["capabilities"].pop(key)
-            scenarios.append((missing_context, scenarios[0][1], key))
+        missing_context = deepcopy(context)
+        missing_context.pop("capabilities")
+        scenarios.append((missing_context, scenarios[0][1], "capabilities"))
         for host, items, reason in scenarios:
             with self.subTest(reason=reason):
                 step = SimpleNamespace(inputs="生成禁用的姓名字段", context=host, event_publisher=AsyncMock())

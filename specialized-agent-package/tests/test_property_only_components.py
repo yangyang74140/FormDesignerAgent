@@ -13,6 +13,7 @@ from test_form_proposal import compile_items
 from test_properties import change, host, run
 
 COMPONENTS = load_compiler_module("components")
+CREATION = load_compiler_module("creation")
 PROPOSAL = load_compiler_module("proposal")
 REFERENCE = load_compiler_module("reference")
 
@@ -37,7 +38,7 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             result = PROPOSAL.compile_form_proposal(describe(component_name=label), {})["output"]["form_proposal"]
             self.assertEqual(result["status"], "no_change", result)
             self.assertIn(f"`{name}`", result["summary"])
-            self.assertTrue(index[name]["creationRegistered"])
+            self.assertEqual(index[name]["creationRegistered"], name in COMPONENTS.FIELD_COMPONENTS)
             self.assertEqual(index[name]["fieldGenerationRegistered"], name in COMPONENTS.FIELD_COMPONENTS)
             assert_non_executable(self, result)
 
@@ -134,7 +135,8 @@ class PropertyOnlyComponentTests(unittest.TestCase):
     def test_host_create_authorization_requires_explicit_local_creation_rules(self):
         for name, label in PROPERTY_ONLY.items():
             context = deepcopy(blank_context())
-            context["capabilities"]["components"][name] = {"writableProps": ["label", "name", "required", "placeholder"]}
+            context["capabilities"]["components"][name] = {
+                "create": {"writableProps": list(CREATION.creation_schemas(name))}}
             field = {"client_ref": "new_field", "component_name": name, "label": label}
             if name not in AUXILIARY_COMPONENTS:
                 field["name"] = "new_field"
@@ -142,7 +144,7 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             self.assertEqual(result["status"], "ready", result)
             self.assertEqual(result["actions"][0]["payload"]["componentName"], name)
             self.assertTrue(set(result["actions"][0]["payload"]["props"]) <=
-                            COMPONENTS.get_component_rules(name).raw_property_names(creation=True))
+                            set(CREATION.creation_schemas(name)))
 
     def test_raw_creation_conversion_and_options_cannot_bypass_registration(self):
         for name, label in PROPERTY_ONLY.items():
@@ -192,13 +194,13 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             "create": {"writableProps": ["label", "name", "required", "placeholder"]}}
         fields = [
             {"client_ref": "name", "component_name": "Input", "label": "姓名", "name": "name"},
-            {"client_ref": "separator", "component_name": "Divider", "label": "分隔", "name": "separator"},
+            {"client_ref": "separator", "component_name": "Divider", "label": "分隔"},
         ]
         result = compile_fields(fields, context)
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(len(result["actions"]), 2)
         props = result["actions"][1]["payload"]["props"]
-        self.assertEqual(props, {"label": "分隔", "name": "separator"})
+        self.assertEqual(props, {"label": "分隔"})
         result = compile_fields([{**fields[1], "required": True}], context)
         self.assertEqual(result["status"], "unsupported", result)
         assert_non_executable(self, result)

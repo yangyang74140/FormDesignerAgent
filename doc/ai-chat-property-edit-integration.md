@@ -54,6 +54,8 @@ Agent全量686项、SDK主回归46项及末次版本子集回归31项、设计�
 
 ## 2026-12-04 静态能力本地化与完整最新画布
 
+问题澄清与一次性修复同样使用此能力引用和完整画布。新建及统一变更所需的提案协议、展示组件与动作版本从 profile 恢复，再受 restrictions 收窄；不能因网络顶层未传 supportedActionVersions 而失败，也不能要求业务用户补填版本。旧版按逐轮 capabilities 三项列表排查的文字仅记录历史协议，线上以本节 v2 合同为准。
+
 网络统一 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`，不再传全components、逐属性operations、handlers、命名或协议目录。包内基线来自真实设计器四模式全builtin导出，以一个profileRef同时绑定静态能力和属性执行集合；模式由canvas选择。restrictions只表达确有变化的禁用／收窄，不能扩权，未提供项继承基线；null删除路径有明确白名单，不能删除校验范围。未知引用或旧v1wire明确拒绝，详情及两份稳定导出命令见[Agent README](../specialized-agent-package/README.md#静态能力本地化与按需规则2026-12-04)。宿主内部完整目录和最终Apply复验不删，卡片本地创建候选直接从宿主能力函数读取，不能为卡片把静态列表塞回网络context。
 
 每轮必须 `snapshotScope=full` 和完整最新currentSchema，保留全部节点、属性、选项、顺序及未保存修改；target/revision/requestId、selection、resolvedProperties、顶层nodePolicies同步保留。不是只发选中字段或已保存Schema，也不从历史对话／上轮提案推断当前内容。Agent先分析需求再读取相关本地规则，内部模型视图可投影，但编译器冻结的完整快照不裁剪。最终输出、确认、Apply、撤销及保存分离不变。
@@ -175,7 +177,7 @@ ai-chat `src/form/confirmation.ts` 补齐“禁止手工编辑、隐藏标题、
 
 本节规定当前唯一可写契约。能力协商后的新建输出 `form_agent_proposal.v1` / `1.0` / `replace_empty_form` / `shared.form-create-confirm`，只接受纯新增。已有表单变更输出 `form_change_proposal.v1` / `form_change_actions.v1` / `append` / `shared.form-change-confirm`，支持既有字段动作和 form.apply_property_change；属性动作只定位已有节点。新节点属性由合法新增 props 表达。
 
-宿主 context 提供 `capabilities.supportedProposalContracts:["form_change_proposal.v1"]`、`capabilities.supportedPresentationKinds:["shared.form-create-confirm","shared.form-change-confirm"]`、`capabilities.supportedActionVersions:["form_change_actions.v1"]`（该键缺省才读取 context 顶层同名声明；显式空值不回退，新建需要在实际生效的版本声明中包含 1.0）。变更需三项同时授权，新建只协商展示 kind 并复验新增 1.0。缺少新能力时所有可写路径明确拒绝，不回退旧纯路径与旧注册组件。target.schemaId/baseRevision 必需，formId 适用时保留；仅含属性时要求 catalogVersion。query/undo 继续走独立专用路径；属性 rule/linkage 尚无新协议，明确拒绝。
+统一变更仍须同时具备 form_change_proposal.v1、shared.form-change-confirm 与 form_change_actions.v1；新建仍须 shared.form-create-confirm 与新增动作 1.0。form_context.v2 从 profileRef 对应的已核验基线恢复这些静态声明，并受本轮 restrictions 收窄；请求不再逐轮传协议列表或顶层动作版本。缺少或收窄必需能力时所有可写路径明确拒绝，不回退旧纯路径与旧注册组件。target.schemaId/baseRevision 必需，formId 适用时保留；仅含属性时要求 catalogVersion。query/undo 继续走独立专用路径；属性 rule/linkage 尚无新协议，明确拒绝。
 
 UI 按同一节点聚合多个 actionId，分组按需显示；编辑、选择和删除建议始终作用于唯一 actions 草稿，展示次序不改变执行次序。一次提交 `{proposal}`，独立 applyRequestId，一次原子应用和撤销帧；不能拆成两次 bridge.apply。SDK/宿主需要识别新增契约与版本并对完整批次复验，Agent 本地测试不代表外仓已接通。
 

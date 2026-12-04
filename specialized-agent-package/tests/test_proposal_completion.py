@@ -265,6 +265,21 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(proposal["status"], "needs_clarification")
                     assert_non_executable(self, proposal)
 
+    def test_raw_add_missing_options_requires_creation_authorization_before_business_question(self):
+        host = host_context().context
+        writable = host["capabilities"]["components"]["SelectSingle"]["writableProps"]
+        writable.remove("options")
+        proposal = compile_items([
+            {"capability": "proposal.begin", "slots": {"summary": "新增分类", "result_kind": "form_actions", "mode": "append"}},
+            {"capability": "form.add_component", "slots": {"payload": {
+                "clientRef": "new_choice", "componentName": "SelectSingle",
+                "props": {"label": "分类", "name": "new_choice", "options": []},
+                "target": {"kind": "root"}}}},
+        ], SimpleNamespace(context=host))
+        self.assertEqual(proposal["status"], "unsupported")
+        self.assertEqual(proposal["diagnostics"][0]["code"], "UNSUPPORTED_PROPERTY")
+        assert_non_executable(self, proposal)
+
     async def test_normal_clarification_answer_can_trigger_structural_followup(self):
         from test_guidance import scenario
         context = self.context(fields_ir(), {"kind": "text", "text": "学生信息登记"},

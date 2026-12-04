@@ -39,8 +39,10 @@ class ComponentReferenceTests(unittest.TestCase):
             self.assertIn(component, text)
             self.assertIn(label, text)
         self.assertIn(f"{len(COMPONENTS.PROPERTY_COMPONENTS)} 类", text)
-        self.assertIn("37 种支持基础字段生成", text)
-        self.assertNotIn("当前未登记基础字段生成", text)
+        self.assertIn(f"{len(COMPONENTS.FIELD_COMPONENTS)} 种支持基础字段生成", text)
+        self.assertIn("级联选择", text)
+        self.assertIn("CascaderSelect", text)
+        self.assertIn("当前未登记基础字段生成", text)
         self.assertIn("宿主", text)
 
     def test_business_component_aliases_share_registered_identity(self):

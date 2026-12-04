@@ -2,7 +2,7 @@
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import test_field_guidance as fixtures
 from test_field_guidance import field_ir, slots
@@ -310,8 +310,11 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
                 context = self.context([item])
                 context.context["capabilities"][key] = []
                 result = await self.agent.prepare_form_requirement(context)
-                self.assertEqual(result["status"], "failed")
-                self.assertIn("统一变更", result["summary"])
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["proposal"]
+                self.assertEqual(proposal["status"], "unsupported")
+                self.assertEqual(proposal["diagnostics"][0]["code"], "CHANGE_CONTRACT_UNSUPPORTED")
+                self.assertNotIn("actions", proposal)
                 context.clarification.request_group.assert_not_awaited()
                 context.event_publisher.assert_not_awaited()
 
@@ -353,12 +356,72 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
             context.clarification.request.assert_not_awaited()
 
     async def test_missing_context_reports_without_repair(self):
-        for key in ("currentSchema", "capabilities", "supportedActionVersions"):
+        for key in ("currentSchema", "capabilities"):
             context = self.context([plain()])
             context.context.pop(key)
             result = await self.agent.prepare_form_requirement(context)
             self.assertEqual(result["error_code"], "form_guidance_host_context_missing")
             context.native_capability.generate.assert_awaited_once()
+
+    async def test_v2_profile_context_repairs_unclassified_clarification_without_network_action_versions(self):
+        from test_capability_profile import host
+
+        context = self.context([])
+        context.context = host()
+        self.assertNotIn("supportedActionVersions", context.context)
+        previous = {"status": "needs_clarification", "question": "具体要添加哪个字段？", "summary": "字段待定"}
+        repaired = {**previous, "clarificationKind": "property"}
+        outputs = [{"status": "completed", "output": {"form_proposal": item}}
+                   for item in (previous, repaired)]
+        with patch.object(self.agent, "generate_form_proposal", new=AsyncMock(side_effect=outputs)) as generate:
+            result = await self.agent.prepare_form_requirement(context)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["proposal"]["clarificationKind"], "property")
+        self.assertEqual(generate.await_count, 2)
+
+    def test_v2_profile_action_version_is_resolved_before_compiler_guard(self):
+        from test_capability_profile import host, field_ir
+
+        context = host()
+        self.assertNotIn("supportedActionVersions", context)
+        result = self.agent.compile_platform_proposal(field_ir(), context)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+
+    async def test_v2_field_clarification_compiles_after_business_confirmation(self):
+        from test_capability_profile import host
+
+        item = complete_candidate()
+        item["slots"]["field_draft"]["begin"].pop("target")
+        context = self.context([item])
+        context.context = host()
+        analysis = AsyncMock(return_value={"status": "completed", "output": {"requirement_scope": {
+            "components": ["Input"], "properties": [], "node_ids": ["existing"]}}})
+        with patch.object(self.agent, "analyze_requirements", analysis):
+            result = await self.finish(context)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual(proposal["actionVersion"], "form_change_actions.v1")
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], "联系人")
+        context.native_capability.generate.assert_awaited_once()
+
+    async def test_v2_restricted_field_clarification_preserves_unsupported_reason(self):
+        from test_capability_profile import host, restrict
+
+        item = complete_candidate()
+        item["slots"]["field_draft"]["begin"].pop("target")
+        context = self.context([item])
+        context.context = restrict(host(), {"supportedPresentationKinds": []})
+        analysis = AsyncMock(return_value={"status": "completed", "output": {"requirement_scope": {
+            "components": ["Input"], "properties": [], "node_ids": ["existing"]}}})
+        with patch.object(self.agent, "analyze_requirements", analysis):
+            result = await self.agent.prepare_form_requirement(context)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["proposal"]
+        self.assertEqual(proposal["status"], "unsupported", result)
+        self.assertEqual(proposal["diagnostics"][0]["code"], "CHANGE_CONTRACT_UNSUPPORTED")
+        self.assertNotIn("actions", proposal)
+        self.assertNotIn("fieldGuidance", proposal)
+        context.clarification.request_group.assert_not_awaited()
 
     async def test_property_and_scenario_not_routed_to_fields(self):
         from test_guidance import scenario

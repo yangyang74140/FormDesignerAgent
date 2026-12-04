@@ -61,10 +61,14 @@ class ComponentCreationTests(unittest.TestCase):
         for component, properties in C.STATIC_PROPERTIES.items():
             context = context_for(component)
             capability = next(item for item in P.proposal_capabilities(context) if item['capability'] == 'form.field.define')
-            branch = next(branch for branch in capability['slots_schema']['oneOf']
-                          if branch['properties']['component_name']['const'] == component)
+            branches = [branch for branch in capability['slots_schema']['oneOf']
+                        if branch['properties']['component_name']['const'] == component]
+            if component not in load_compiler_module('components').FIELD_COMPONENTS:
+                self.assertNotIn(component, F.available_components(context))
+            branch = branches[0]
             self.assertEqual(set(branch['properties']['props']['properties']), set(C.creation_schemas(component)))
-            self.assertIn(component, F.available_components(context))
+            if component in load_compiler_module('components').FIELD_COMPONENTS:
+                self.assertIn(component, F.available_components(context))
             for key, schema in properties.items():
                 if key in {'placeholder'}:
                     continue
@@ -123,8 +127,7 @@ class ComponentCreationTests(unittest.TestCase):
         field = field_for('Rating', props={'count': 8})
         F.validate_fields([field])
         field['props']['unknown'] = 1
-        with self.assertRaises(ValueError):
-            F.validate_fields([field])
+        self.assertEqual(compile_fields([field], context)['status'], 'unsupported')
         fields = [field_for('Rating'), {**field_for('Rating'), 'client_ref': 'another'}]
         with self.assertRaises(ValueError):
             compile_fields(fields, context)

@@ -451,7 +451,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "needs_clarification")
         self.assertEqual(proposal["diagnostics"][0]["code"], "HOST_CONTEXT_REQUIRED")
-        self.assertIn("supportedActionVersions", proposal["question"])
+        self.assertIn("currentSchema", proposal["question"])
+        self.assertIn("capabilities", proposal["question"])
+        self.assertNotIn("supportedActionVersions", proposal["question"])
         assert_non_executable(self, proposal)
         self.assertNotIn("component", result["output"])
         context.event_publisher.assert_awaited_once_with("form.proposal.completed", {

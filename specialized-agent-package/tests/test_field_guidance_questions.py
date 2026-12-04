@@ -112,9 +112,9 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
     async def test_named_fields_ask_types_by_name_and_preserve_field_order(self):
         ir = named_field_ir()
         context = self.context()
-        context.context["capabilities"]["components"].extend([
-            {"componentName": component, "create": {"writableProps": ["name", "label"]}}
-            for component in ("Input.TextArea", "NumberPicker")])
+        context.context["capabilities"]["components"].update({
+            component: {"create": {"writableProps": ["name", "label"]}}
+            for component in ("Input.TextArea", "NumberPicker")})
         context.inputs["proposal"] = fixtures.compile_items([ir], context)
         self.assertEqual(context.inputs["proposal"]["question"], "选择字段类型")
         result = await guidance.collect_guidance(context)
@@ -242,8 +242,8 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_inline_custom_reasks_only_an_ambiguous_title_and_preserves_type(self):
         context = self.context(self.full_semantics())
-        context.context["capabilities"]["components"].append({
-            "componentName": "NumberPicker", "writableProps": ["name", "label"]})
+        context.context["capabilities"]["components"]["NumberPicker"] = {
+            "create": {"writableProps": ["name", "label"]}}
         context.inputs["proposal"] = fixtures.compile_items([self.full_semantics()], context)
         async def answer(**kw):
             if kw["key"].endswith(":inline"):
