@@ -45,91 +45,8 @@
     ]
   },
   "capabilities": {
-    "catalogVersion": "component-properties.v1",
-    "actions": [
-      "form.apply_property_change"
-    ],
-    "components": {
-      "Input": {
-        "properties": {
-          "placeholder": {
-            "title": "占位提示",
-            "aliases": [
-              "提示文字",
-              "水印文字"
-            ],
-            "valueSchema": {
-              "type": "string"
-            },
-            "operations": [
-              "set",
-              "clear",
-              "reset",
-              "query"
-            ],
-            "default": ""
-          },
-          "required": {
-            "title": "必填",
-            "aliases": [
-              "不能为空",
-              "必添"
-            ],
-            "valueSchema": {
-              "type": "boolean"
-            },
-            "operations": [
-              "set",
-              "reset",
-              "query"
-            ],
-            "default": false,
-            "handler": "field-access.required"
-          },
-          "size": {
-            "title": "组件尺寸",
-            "valueSchema": {
-              "type": "string",
-              "enum": [
-                "small",
-                "medium",
-                "large"
-              ]
-            },
-            "operations": [
-              "set",
-              "reset",
-              "query"
-            ],
-            "default": "medium"
-          }
-        }
-      }
-    },
-    "nodePolicies": {
-      "field-example": {
-        "canRead": true,
-        "canModify": true,
-        "allowedProperties": [
-          "placeholder",
-          "required",
-          "size"
-        ],
-        "forbiddenProperties": {
-          "name": "已有字段不可改名",
-          "identifiers": "不可更改身份标识"
-        }
-      }
-    },
-    "supportedProposalContracts": [
-      "form_change_proposal.v1"
-    ],
-    "supportedPresentationKinds": [
-      "shared.form-change-confirm"
-    ],
-    "supportedActionVersions": [
-      "form_change_actions.v1"
-    ]
+    "contextVersion": "form_context.v2",
+    "profileRef": "sha256:bfc2c075a05a001376d341cbefbf34dc97a6c9bd83ed19c3d61de66655410645"
   },
   "resolvedProperties": {
     "field-example": {
@@ -145,5 +62,21 @@
   },
   "history": {
     "canUndo": false
-  }
+  },
+  "nodePolicies": {
+    "field-example": {
+      "canRead": true,
+      "canModify": true,
+      "allowedProperties": [
+        "placeholder",
+        "required",
+        "size"
+      ],
+      "forbiddenProperties": {
+        "name": "已有字段不可改名",
+        "identifiers": "不可更改身份标识"
+      }
+    }
+  },
+  "snapshotScope": "full"
 }

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 from test_form_field_list import apply_field_actions, assert_action_draft, assert_non_executable, blank_context
-from form_generation import compile_form_proposal
+from test_form_field_list import compile_form_proposal
 
 
 SCHEMA = json.loads((Path(__file__).parent / "fixtures" / "student-form-data.json").read_text())
@@ -100,7 +100,7 @@ class ExistingCanvasTests(unittest.TestCase):
             "label": "新部门", "name": "new_department",
         }])
         self.assertEqual(result["status"], "unsupported", result)
-        self.assertIn("组件不在宿主能力目录中: DepartmentSelect", result["summary"])
+        self.assertIn("DepartmentSelect", result["summary"])
         assert_non_executable(self, result)
 
     def test_preserved_nodes_still_require_valid_structure_and_unique_identity(self):

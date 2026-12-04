@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import assert_action_draft, assert_non_executable
 from test_form_proposal import compile_items
 from test_properties import change

@@ -75,6 +75,19 @@ class ComponentRules:
             metadata["options"] = [{"value": deepcopy(value), "label": label} for value, label in rule.options]
         return metadata
 
+    def display_metadata(self, prop: str) -> dict[str, Any]:
+        canonical = self.canonical_property(prop)
+        rule = self._properties.get(canonical)
+        if not rule or not rule.label:
+            return {}
+        metadata = {"version": "1.0", "label": rule.label}
+        options = [{"value": deepcopy(value), "label": label} for value, label in rule.options if label.strip()]
+        if options:
+            metadata["options"] = options
+        if rule.value_format:
+            metadata["valueFormat"] = deepcopy(dict(rule.value_format))
+        return metadata
+
     def intrinsic_schema(self, prop: str) -> dict[str, Any] | None:
         rule = self._properties.get(prop)
         return deepcopy(rule.schema) if rule else None

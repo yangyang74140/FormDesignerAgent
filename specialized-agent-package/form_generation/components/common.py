@@ -37,6 +37,7 @@ class PropertyRule:
     aliases: tuple[str, ...] = ()
     options: tuple[tuple[Any, str], ...] = ()
     description: str = ""
+    value_format: Mapping[str, Any] | None = None
 
 
 def boolean(**kwargs: Any) -> PropertyRule:

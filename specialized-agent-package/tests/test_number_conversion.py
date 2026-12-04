@@ -7,7 +7,7 @@ Local authorization fixtures deliberately include leaves absent from the real ca
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_component_reference import describe
 from test_form_field_list import assert_action_draft, assert_non_executable, blank_context, compile_fields
 from test_properties import change, host, run
@@ -370,7 +370,7 @@ class NumberConversionTests(unittest.TestCase):
                                  "valueSchema": {"type": "object" if isinstance(extras[prop], dict) else "array" if isinstance(extras[prop], list) else "boolean" if type(extras[prop]) is bool else "number"}}
         original = deepcopy(context)
         visible = MODEL.model_host_context(context)["capabilities"]["components"]["NumberPicker"]["properties"]
-        self.assertEqual(set(visible), EXPECTED_PROPERTIES)
+        self.assertEqual(set(visible), EXPECTED_PROPERTIES - {"relatedField"})
         self.assertEqual(context, original)
         for prop, value in extras.items():
             with self.subTest(prop=prop):

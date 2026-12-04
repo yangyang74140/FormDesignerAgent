@@ -14,13 +14,13 @@
 | 含已协商语义新增的追加／混合 | form_change_proposal.v1 | form_change_actions.v2 | append | shared.form-change-confirm |
 | 未协商 | unsupported，无可执行动作和确认卡 | — | — | — |
 
-新建只包含 form.add_component；需 capabilities.supportedPresentationKinds 声明新建 kind，且新增动作实际授权 1.0。统一变更需 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、capabilities.supportedPresentationKinds 包含 shared.form-change-confirm、capabilities.supportedActionVersions 包含 form_change_actions.v1（全局字符串、列表或布尔版本表；该键缺省才兼容 context 顶层同名声明，显式空值不回退）。统一版本不借用其他动作的旧版本，但字段动作仍需在宿主动作目录授权。缺少新能力时所有变更路径均返回 unsupported/CHANGE_CONTRACT_UNSUPPORTED；新建缺少 kind 时返回 CREATE_CONTRACT_UNSUPPORTED，缺少 1.0 时返回 ACTION_VERSION_UNSUPPORTED。
+新建只包含 form.add_component；以下 capabilities 条件均指由本轮 form_context.v2 profileRef 及仅收窄 restrictions 解析出的授权：需 capabilities.supportedPresentationKinds 声明新建 kind，且新增动作实际授权 1.0。统一变更需 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、capabilities.supportedPresentationKinds 包含 shared.form-change-confirm、capabilities.supportedActionVersions 包含 form_change_actions.v1（全局字符串、列表或布尔版本表；该键缺省才兼容 context 顶层同名声明，显式空值不回退）。统一版本不借用其他动作的旧版本，但字段动作仍需在宿主动作目录授权。缺少新能力时所有变更路径均返回 unsupported/CHANGE_CONTRACT_UNSUPPORTED；新建缺少 kind 时返回 CREATE_CONTRACT_UNSUPPORTED，缺少 1.0 时返回 ACTION_VERSION_UNSUPPORTED。
 
 `proposal.begin.slots.result_kind=form_changes` 可按原顺序交错字段定义 IR、通用动作注册表全集以及 form.property.change。纯字段 append、纯通用动作、纯属性 change 均要求新能力并输出统一变更。query 和 undo 维持专用路径；form.property.rule/linkage 尚无已约定的新可写协议，返回 PROPERTY_PROTOCOL_UNSUPPORTED，不输出动作。修改协议要求固定 target.schemaId/baseRevision；formId/appId/layoutId 适用时保留。含属性才要求 catalogVersion、节点策略与真实属性处理器。新节点属性仅通过已支持新增 props 表达，属性 change 不接受本批 clientRef。
 
 同一节点多个属性操作复用完整属性候选校验，重复语义属性整批拒绝。删除与修改、转换与修改、原始 update 与属性操作等同节点重叠保守返回 CHANGE_OVERLAP；表单级或无法定位目标的跨字段动作和其他动作同批也保守拒绝。各类动作独立使用仍可通过授权。未指定 target 的字段 IR 可与删除已有节点同批，按动作顺序基于候选列表计算默认追加下标，保留尾部非字段节点及新增顺序。每条这样的新增依赖其前序新增、删除动作。字段 IR 的其他结构混合（包括显式 target 与删除同批，或与原始 add/move/convert 同批）仍返回 CHANGE_POSITION_OVERLAP，可改用明确位置的原始新增动作。不能分别应用两批代替原子提交。
 
-单一 actions、actionId、dependsOn、display、属性 preconditions.before 和 payload 保持原结构。UI 同字段聚合和按需分组仅是投影，不能重排 actions；依赖缺选、复杂位置子集仍按下文规则阻止。编辑后真实宿主必须复验整批最终候选。真实编译样例见 [统一变更](../../doc/form-change-proposal.example.json) 与 [新建](../../doc/form-create-proposal.example.json)，对应输入见同目录 form-change-context.example.json / form-change-ir.example.json。
+单一 actions、actionId、dependsOn、属性 preconditions.before 和 payload 保持原结构；display.property 仅按属性展示契约提供同源中文元数据，不复制执行值。UI 同字段聚合和按需分组仅是投影，不能重排 actions；依赖缺选、复杂位置子集仍按下文规则阻止。编辑后真实宿主必须复验整批最终候选。真实编译样例见 [统一变更](../../doc/form-change-proposal.example.json) 与 [新建](../../doc/form-create-proposal.example.json)，对应输入见同目录 form-change-context.example.json / form-change-ir.example.json。
 
 ## 层次与共同前置条件
 
@@ -35,7 +35,7 @@
 | `actionId` | 本提案内唯一、稳定的动作标识，也是 UI 勾选标识 |
 | `action`、`payload` | 既有受控名称与其载荷；新字段配置和属性目标新值只有这一份 |
 | `dependsOn` | 本批其他动作的 actionId 数组，无依赖用 `[]`；无重复、自依赖、环或悬空引用；新节点引用必须依赖在前创建动作 |
-| `display` | `selectedByDefault` 为布尔值；可选 `effects` 为解释派生影响的字符串数组，不承载执行指令或另一份新值 |
+| `display` | `selectedByDefault` 为布尔值；可选 `effects` 为派生说明；属性动作的 `property` 为 Agent 同源中文元数据（version/label/options/valueFormat），普通字段修改的 `properties` 按配置键复用同结构描述，均不承载执行指令或另一份新值，详见[属性展示契约](./properties.md#确认卡展示元数据) |
 | `preconditions.before` | 属性变更的原语义状态 `{exists,value?}`；exists=false 不带 value，见[属性规则](./properties.md) |
 
 只有 ready 修改或专用撤销交付执行动作。宿主须声明相应动作、动作版本，提供真实组件目录、当前 Schema、固定目标和 revision；字段生成额外要求单层 Flow、命名和选项约束。基础新建使用 1.0、变更使用 form_change_actions.v1；包含新增语义属性时使用下节独立协商的 1.1／v2。撤销专用动作仍需 form_property_actions.v1 授权，不借用修改版本。
@@ -46,12 +46,21 @@
 
 `proposal.begin.slots.result_kind=component_description` 后接单项 `form.component.describe`，是 Agent 内部知识说明 IR，不是新增宿主动作。输出沿用 `form_agent_proposal.v1` 的 `no_change/summary`，无 actions、presentation、mode 或 actionVersion，不改变表单，不需要宿主新增卡片、Apply 协议或事件。只使用已登记规则，不把说明能力当作可写授权；当前值查询仍保留独立授权。slots、前置条件、未知项和范围见[说明查询契约](./properties.md#组件与属性知识说明2026-11-30)。
 
+## 受控创建扩展（2026-12-02）
+
+创建规则扩至37类已登记组件（原四类Input、Input.TextArea、NumberPicker、TimePicker保留原创建收口，另33类按指定宿主 `component-creation-catalog.ts` 对齐）。`form.field.define` 保留基础槽位，增加可选 `props`：必须是该组件显式静态创建键组成的有界对象，与真实 `create.writableProps` 取交集。字段IR与原始 `form.add_component` 共用创建校验，不开放任意JSON、身份、公式或远程资料。组件逐类键见[创建矩阵](./components/README.md#2026-12-02-受控创建矩阵)。
+
+- label仍为非空标题；普通字段name依宿主命名规则校验。CustomText、CustomButton、Divider、CustomParagraph、CustomSlider、PowerPoint不要求数据库name；ProjectId为宿主系统值字段的命名例外，同样不由模型构造name。无name不等于可以改系统身份或跳过clientRef。
+- 基础槽位和props表达同一键时明确拒绝，即使值相同也不隐式覆盖；未知静态键整批拒绝。字段核心信息和选项完整性检查同样适用于raw add。`options`仅四种平面选项组件允许，1–1000项，每项只含非空字符串label/value，业务值唯一；节点id、activeKey、颜色、来源对象及其他选项键不能夹带。宿主分配选项身份和默认模板。
+- 复杂默认、树、图集、公式、远程来源不由模型通过创建props补丁生成，未传键由真实meta初始化；这不表示模板业务资料已经有效或静态创建键能表达全部已有属性。新节点不使用property.change补改绕过。
+- 生成仍单层Flow；原始修改及类型转换保持原10类独立范围，不随创建目录扩大。属性操作仍PC Flow，已有专用语义校验与保存锁保持。
+
 ## 组件动作
 
 | action | payload 与含义 | 能力与校验边界 |
 | --- | --- | --- |
-| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | `FIELD_COMPONENTS` 登记的36类基础新增；本地基础键与宿主 create、可写属性及位置共同校验 |
-| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；新扩26类仍须用语义属性路径，不因新增扩大而开放原始 props |
+| `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 37类受控创建范围；各组件静态键、宿主create目录、完整性及位置分别校验 |
+| `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；[组件目录](./components/README.md)中所有仅属性登记组件须用语义属性路径，禁止原始 props 绕行 |
 | `form.update_component_options` | 目标身份；`options` | 仅 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti；宿主 options 可写声明及真实选项身份；该原始动作不等同于语义属性补丁处理器 |
 | `form.move_component` | 目标身份；`target` | 节点存在、位置合法；完整顺序和引用由宿主复验 |
 | `form.remove_component` | 目标身份 | 删除已有画布节点；引用检查和事务由宿主执行 |
@@ -61,11 +70,11 @@
 
 新增不分配持久化 ID。clientRef 以小写字母开头，后续只允许小写字母、数字、下划线或连字符，必须唯一并原样保留；它是新节点身份，不是复选框 ID。字段定义路径进一步校验 label、业务 name、唯一 name/clientRef、选项 label/value、数量和总字段数；通用原始新增路径的既有校验深度不同，不能据此宣称已完成全部语义检查。
 
-字段生成、原始新增和转换要求组件在本轮非空 components/componentCatalog/componentCapabilities 目录中，`supported:false` 不开放；规则目录的兼容组件引用不授予组件能力。生成、原始新增、属性/选项更新要求明确且非空 writableProps；仅未提供该键时才读取 editableProps，显式空列表不回退。新增优先使用组件 create 中的可写目录，未提供 create 时读取组件根目录；属性/选项更新仍读取根目录。缺失、空列表或格式错误均拒绝，不从本地默认配置补授权。
+字段生成、原始新增和转换要求组件在本轮已解析能力目录中。网络仅接受 `form_context.v2` 的 `profileRef` 与可选稀疏restrictions，不再传components、处理器或动作版本表；编译器按当前canvas选择包内真实设计器profile并应用仅收窄限制，未知引用或扩权拒绝。详见属性规范；普通规则登记不等于已核验profile授权。生成、原始新增、属性/选项更新要求profile中明确且非空writableProps，不接受editableProps别名。新增独立读取create及create.writableProps，缺失／本轮删除不回退根目录；属性/选项更新只读取原始writableProps。每轮必须完整最新画布及未保存改动，profile不缓存画布事实。
 
-字段定义接受基础 client_ref、component_name、label、name、required、placeholder、options，以及下节受控 properties；未知项不得静默丢弃。组件生命周期动作仅接受已定义 payload，转换 props 是单独协商的目标语义配置，不能作为任意原始补丁。宿主声明额外 raw 属性不会自动扩大本地语义规则。
+字段定义接受基础 client_ref、component_name、label、name、required、placeholder、options，以及可选受控 properties／props；原四类创建收口不因 props 扩大，未知槽位不得静默丢弃。组件生命周期动作仅接受已定义 payload，转换 props 是单独协商的目标语义配置，不能用未定义原始补丁绕行。宿主声明额外属性不会自动扩展本地创建 schema 或模型 IR。
 
-2026-12-02 新增组件与标准名、别名、自定义类型候选统一读取组件目录；“人员类型／人员选择”对应 PersonSelect。新增高级组件仅写各定义显式登记的基础键，真实模板由宿主工厂创建。辅助组件保留真实类别，不计业务字段上限、不写必填；未配置来源、图集或计算公式时不得声称服务生效。CascaderSelect 静态树尚未接入新增，不能采用模板示例树或平面 options 代替。详见[当前基础新增范围](./components/README.md#基础新增范围2026-12-02)。
+“人员类型／人员选择”对应 PersonSelect；辅助组件按真实类别处理，不强加必填或业务名称。CascaderSelect 不得采用模板示例树或平面 options 代替真实静态树。详见[受控创建矩阵](./components/README.md#2026-12-02-受控创建矩阵)。
 
 组件目录约束本轮新增、转换或属性写入，不是完整 `currentSchema` 中全部既有节点的白名单。单层 Flow 中未被修改的既有 `DepartmentSelect` 等节点即使不在目录内或被标为 `supported:false`，也原样保留，不阻止追加已授权的 `Input` 姓名字段；既有节点仍需有非空组件名和唯一非空 ID，字段重名、引用、位置、数量和非空画布禁止覆盖等检查不变。保留既有节点不授予其新增或修改能力；请求操作这些组件时仍按对应动作能力拒绝。用户明确列出字段时只生成所列字段，不按表名补充其他字段。
 
@@ -174,7 +183,7 @@
 
 无表单字段操作的状态槽位必须包含 `field_requirements`，格式为 `{fields:[部分字段对象],unsupported_reason?:非空支持边界说明}`，最多20个字段。基础七项与受控 properties 均可保留；无法由本轮授权表达的要求保存在 unsupported_reason，具体说明字段和配置，不能静默丢弃。字段对象可以为空：生成一个字段用 `[{}]`；生成姓名字段用 `[{label:"姓名"}]`；未说明控件、必填或其他属性不能提前写值。Python 冻结为 proposal.fieldClarification，最终步骤使用这些信息收集，不再调用模型补猜。缺少 field_requirements 时生产编译回调明确失败。自然语言的初始提取仍依赖模型，确定性校验不证明所有用户要求都已保留。
 
-依字段原顺序，每次仅问一题，先 label，再 component_name，再该组件属性。组件候选只来自本地36类基础创建与宿主有效新增授权的交集；不预选，不把普通/随便一个框解释为 Input。已明确值不重复问；同槽位的无效或模糊回答在下一稳定 key 继续。名称／占位提示输入文本，类型接受本题选项或明确组件名称，required 接受明确布尔语义。选项组件必须提供真实 label/value，题面要求逐行“显示名=业务值”，不要求JSON、不猜序号；无业务值继续追问。每个题面只询问当前属性，不把类型、必填、提示一起抛出。
+依字段原顺序，每次仅问一题，先 label，再 component_name，再该组件属性。组件候选只来自本地受控创建规则与宿主有效新增授权的交集；不预选，不把普通/随便一个框解释为 Input。已明确值不重复问；同槽位的无效或模糊回答在下一稳定 key 继续。名称／占位提示输入文本，类型接受本题选项或明确组件名称，required 接受明确布尔语义。选项组件必须提供真实 label/value，题面要求逐行“显示名=业务值”，不要求JSON、不猜序号；无业务值继续追问。每个题面只询问当前属性，不把类型、必填、提示一起抛出。
 
 无表单循环仍只按真实缺口询问基础属性，不把全部可选面板项逐一追问；已明确的扩展 properties 保留到最终组件规则及独立创建授权复验。描述、行数、数字范围等按“新增组件语义属性”约定可表达；不能据已有属性编辑能力推断新字段写入权限。无法表达的要求整批 unsupported，不静默采用其他组件或丢要求。删除、移动、转换不存在节点不能被解释为创建新字段；禁用、动态来源和接口暂缓仍按各自边界处理。
 
@@ -232,7 +241,7 @@ begin 支持 `result_kind=form_fields` 或 `form_changes`，`mode` 必须显式�
 
 字段名称已明确、只有组件类型待选时，必须使用 control，不用 semantics 重问名称。纯 control 题组的内部标题为“选择字段类型”，每题按字段名显示“采购事项用什么类型？”“采购物品用什么类型？”等；名称与原字段顺序保持。该组 key 为 `field-<24hex>:v<1..4>:types`，每题 ID 为 `<组key>:g<原组下标>`，仍用原生平铺单选和原推荐映射，只写 component_name。混合组保持 `:inline`；无同字段 semantics 歧义的 control 题也带名称，名称仍未定则保留通用短问题。名称是否明确由模型按原需求与已确认信息分类，编译器不从名称关键词推断类型或授权。
 
-2026-12-03 起选择 semantics 题的“自定义”就在当前题内展开“字段标题”输入框和“字段类型”下拉框，不先提交推荐组、不另发第二轮标题／类型表单。每个字段仍只占一条原生题，推荐与自定义可混合后整组一次确定。类型来自本地36类基础创建与本轮宿主实际新增授权、可写属性、端和布局的交集，必须选择当前冻结 ID，不按文字猜类型、不预选组件。仅改标题且组件未变时保持最小名称补丁；修改组件则形成完整语义补丁，保留已有其他配置。完整语义的选项组件仍须补齐真实选项。直接普通文字回答继续按对应受控槽位解析；其余类别只收集本题对应的组件、必填与否、占位提示或静态选项，选项每行填写“选项名称=实际保存的值”，不猜保存值。模糊标题仅补问标题并保留已选类型；其他无法明确解析的内容按需补问，每项最多三次。全组收集后才原子合并和整批复验。更换组件导致原选项不兼容时，单独确认，不隐式清理。control 不能补写 options；缺少选项且未在独立选项组补齐时明确阻断，需通过完整字段自定义确认组件及选项。
+2026-12-03 起选择 semantics 题的“自定义”就在当前题内展开“字段标题”输入框和“字段类型”下拉框，不先提交推荐组、不另发第二轮标题／类型表单。每个字段仍只占一条原生题，推荐与自定义可混合后整组一次确定。类型来自本地受控创建规则与本轮宿主实际新增授权、可写属性、端和布局的交集，必须选择当前冻结 ID，不按文字猜类型、不预选组件。仅改标题且组件未变时保持最小名称补丁；修改组件则形成完整语义补丁，保留已有其他配置。完整语义的选项组件仍须补齐真实选项。直接普通文字回答继续按对应受控槽位解析；其余类别只收集本题对应的组件、必填与否、占位提示或静态选项，选项每行填写“选项名称=实际保存的值”，不猜保存值。模糊标题仅补问标题并保留已选类型；其他无法明确解析的内容按需补问，每项最多三次。全组收集后才原子合并和整批复验。更换组件导致原选项不兼容时，单独确认，不隐式清理。control 不能补写 options；缺少选项且未在独立选项组补齐时明确阻断，需通过完整字段自定义确认组件及选项。
 
 语义未定／混合同题组身份为 `field-<24hex>:v<1..4>:inline`，题 ID 为 `<组key>:g<原组下标>`；增加后缀以避免复用旧 key 却改变候选含义。semantics 题使用 SDK 既有 `options_mode=tree`、`selection_mode=single`、`allow_free_text=true`：推荐叶子为 `<题ID>:oN`，可选保留项为 `:keep`，最后一项为 `{id:"<题ID>:custom",label:"自定义",selectable:false,children:[...]}`。children 只包含冻结类型叶子 `{id:"<题ID>:custom:component:<组件键>",label:"<标准中文名>",selectable:true}`。其他类别仍为普通平铺题；不增加条件题、表单或任意 payload 参数。
 

@@ -2,6 +2,12 @@
 
 本规范维护三十七类已登记组件的属性语义，完整范围见[组件目录](./components/README.md)，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 和 relatedField 从该组件规则移除，宿主额外授权不重新开放。详见[多行文本清单](./components/text.md#多行文本字段配置)。
 
+## 批量接入的双授权边界（2026-12-02）
+
+用户明确选择批量打通33类组件的创建及已有属性配置。已有属性继续使用本文件的语义规则与 `properties`、operations、handler、节点策略授权；创建独立读取 `create.writableProps`，不得由属性规则或测试fixture补成宿主能力。新增静态配置与已有节点属性配置不是同一个值通道：创建必须通过本地有界创建规则，已有节点仍用 `form.property.change`；禁止后补修改本批clientRef绕过创建限制。
+
+33类已有本地语义共673条，包含公共复用、复合语义及暂缓知识，不等于673项均可写。接口依赖来源／字段／函数、远程人员部门目录、文件选择与监控配置继续按约定暂缓；静态开关、文字、数值及本表引用不得仅因运行时依赖接口被误拒。原 Input、Input.TextArea、NumberPicker 收口不变，Grid／mobile属性操作、系统节点只读、保存锁、revision、before、依赖和整批候选校验不因本轮批量接入放宽。逐类创建与宿主验证现状见[组件目录](./components/README.md)，历史“未接入”记录须按其核验日期理解，不用旧计数推断当前可写目录。
+
 ## 规则的组织方式
 
 组件规则按公共定义、实际复用的族定义和具体组件定义组合。每个组件在 `form_generation/components/definitions/` 下有同名属性文件，例如 `NumberPicker.py`；`Input.TextArea` 映射为 `InputTextArea.py`。运行时注册表提供单个组件的完整属性定义；编译器无需维护一份汇总各组件的巨型属性字典。值校验、默认值和清空、预览联动应使用同一条规则链。
@@ -43,13 +49,70 @@
 
 标准名、补充识别别名和已核验选项通过 `PropertyRule.label/aliases/options` 随公共、族或组件规则维护，由注册表统一归一化和返回脱离原数据的元数据；不另建整份重复组件规则。`数据库字段名称` 只作受保护身份名的识别映射，不加入可写属性注册表。
 
-`model_host_context()` 仅为本轮经过范围过滤且已存在的宿主属性条目补标准 label、合并 aliases、提供选项中文名；选项同时按宿主 valueSchema/schema 收窄。名称不合成目录、operations、handler、schema、服务或节点授权，不改变权威宿主快照。模型使用真实目录键生成 IR，编译器也接受本次标准中文名及已有别名，最终 payload.property 始终是既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
+`model_host_context(context, scope)` 只为需求分析明确涉及且已获真实授权的属性读取本地执行Schema及标准label/aliases/options，选项继续服从执行Schema；默认scope为空，不加载全组件规则。名称与知识不合成目录、operations、handler、服务或节点授权，不改变编译快照。模型使用规范语义键生成IR，编译器接受标准中文名与别名，最终payload.property仍为既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
-名称元数据只是模型输入，不新增最终 proposal/display/payload 字段或第二份执行清单。确认卡仍从唯一 actions 与真实目录投影；消费端及宿主目录的展示名也须对齐面板。2026-11-30 单行文本只读显示的本地三端接入见[接入说明](../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)，其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。
+标准中文名也用于下述确认卡展示元数据；名称、枚举与格式文案仍只在 Agent 对应规则维护，ai-chat 不再按组件增加属性翻译表。其他尚未核验的属性名称不按经验补全，按[转换规范](../../component-conversion.md#53-属性中文名与设计器一致)逐项维护。早期“名称仅补模型上下文”的实现记录属于历史，不再代表当前输出。
+
+## 确认卡展示元数据
+
+每条 `form.apply_property_change` 的 `display.property` 由编译器确定性生成，不接受模型填写。它与中文识别使用同一 `PropertyRule.label/options`；复杂格式通过同一规则的 `value_format` 引用 `_shared/display_formats.py`。公共属性复用公共规则，不按组件在 ai-chat 维护副本。仅输出本动作所需元数据，不输出整份目录或完整规范，不新增模型调用或网络请求。
+
+```json
+{"version":"1.0","label":"只读显示","options":[
+  {"value":false,"label":"显示输入框"},
+  {"value":true,"label":"显示文本"}
+]}
+```
+
+结构为 `{version:"1.0",label,options?,valueFormat?}`，选项为 `{value,label}`，严格区分字符串、布尔、数值与 null。真实面板空选项名不伪造翻译，省略该选项映射并保留原值。元数据不含 aliases、before/after、目标新值副本或执行指令。`options[].value` 是枚举字典，不是该动作第二份新值。目标新值仍只在 payload.value；原状态仍只在 preconditions.before。
+
+`valueFormat` 是受控纯 JSON 描述，不是模板、脚本、HTML 或表达式。当前通用格式：
+
+| kind | 结构和解释 |
+| --- | --- |
+| `modeled-default` | valueType 为 string/number/time，modes 为原值与中文名；解释无、自定义和已登记系统时间，不计算动态值 |
+| `text-length` | labels.enabled/disabled/limit，解释标量上限或 stored 的 enabled/maxLength；保留关闭与阈值 |
+| `format-validation` | noneValue、options、labels.message/inactive，解释 format/message；none 下保留提示并标为不生效 |
+| `numeric-range` | labels.min/max/message/inclusive/disabled，逐侧解释 value/message，保留零、不进行百分比换算 |
+| `temporal-bound` | valueType=time，labels.disabled/fixed/field/dynamic/current，解释固定、字段和填写时边界；不执行计算 |
+| `choice-options` | fields 为 key/label/valueType（string/boolean/nullable-string），labels.item/items/isColor/nextValueSeed/enabled/disabled，解释选项数组、dataSource 容器或补丁，保留真实身份与业务值 |
+| `choice-default` | multiple 为布尔；用真实选项唯一 value 查找中文文字，区分单选与多选 |
+
+ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用旧中文摘要。默认选项优先使用同节点同组件的宿主快照，无快照时只读同字段 options 动作的 before；此前选项身份补丁仅影响变更后文字。不能唯一匹配、未知字段、非法结构时整体保留该值，不根据 label/primaryKey 猜业务 value。clear/unset/reset 的操作文案独立保留，不误当成选项值。快照晚到可补入，取得后按本提案冻结，避免画布变化污染 before。
+
+普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={原始属性键: 同结构描述}`，同样由目标真实组件的规则生成，只包含本动作涉及且已知的配置。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
+
+元数据版本未知、缺失或校验不通过时，确认卡按项回退原属性键与通用原值，不恢复旧的按组件翻译白名单。描述校验限制深度10、总节点4096、单容器1000项（对象100键）、单字符串4096字符；不执行或渲染为 HTML。宿主只允许此展示字段通过 JSON 封装检查，执行完全忽略它；伪造中文不能改变 payload 类型、枚举、授权、before、固定身份、revision 或原子校验。
+
+这是三端项目的展示契约扩展，不更改动作名、IR、contractVersion/actionVersion 或平台事件。Agent、ai-chat、宿主分别打包更新，不依赖彼此源码；旧严格宿主需先更新以接受 display.property，旧卡片缺元数据可原值显示。生产部署仍需各端加载更新产物，本地测试不代表发布完成。
+
+## 静态能力profile合同（2026-12-04）
+
+唯一网络输入为 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`；旧v1及完整components/propertyRules/propertyCatalog等静态目录全部拒绝。每轮 `snapshotScope:"full"` 和完整最新 `currentSchema.fields` 必需，包括所有节点、属性、选项、顺序及未保存改动。真实requestId/target/revision/selection、顶层nodePolicies和resolvedProperties继续发送；Agent不从历史提案猜测已修改内容。`snapshotScope`是宿主声明，不替代宿主实时取完整Store及最终Apply并发复验。
+
+包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:bfc2c075a05a001376d341cbefbf34dc97a6c9bd83ed19c3d61de66655410645`，按当前canvas选模式，不依据画布节点猜授权。
+
+稳定导出形状：`{format:"designer-capability-profile.v1",profileVersion:"designer-capabilities.v1",propertyRulesRef,profileRef,modes}`。profileRef是按下述规范JSON对 `{profileVersion,propertyRulesRef,modes}` 计算的sha256，绑定全部四模式及底层执行集合；不含schema/node/request/revision。未知或不匹配返回 `CAPABILITY_PROFILE_MISMATCH`，快照声明缺失返回 `FULL_SNAPSHOT_REQUIRED`；旧格式及网络顶层静态版本／命名覆盖返回 `CONTEXT_CONTRACT_UNSUPPORTED`。不接受远端profile下载或任意override，构建期同步命令见包README。
+
+`restrictions`可含mode同形稀疏 `capabilities/supportedActionVersions/supportedProposalVersions`，缺项继承基线。递归要求键已存在；授权数组只能原集合子集（可空），布尔只保持或true→false，标量不可改。null只能删除现有授权：`capabilities.components.<组件>`、`.<组件>.create`、`.<组件>.writableProps`、`.<组件>.properties.<语义键>`、`supportedActionVersions.<动作>`。含点组件名作为完整对象键处理。不能删除devices/layouts等校验范围、propertyRules、propertyEditing开关或命名约束；fieldNameRules/optionRules/unsupportedIntents整体只允许完整、类型严格相同的原值，不接受局部覆盖或布尔／数字混同，避免删除限制反而扩权。非法收窄返回 `INVALID_CAPABILITY_RESTRICTION`，整批不产动作。禁用adapter用propertyEditing.enabled=false并收窄actions／逐动作版本，不增删执行合同字符串。创建与原始更新授权独立；关闭属性不借用create，关闭create也不回退根writableProps。
+
+内部propertyRules仍为 `{definitionRef,handlers,devices,layouts}`，集合指纹为 `sha256:fe98095f015e6b6c0bbe18859130b260955bf3e97435512de29940361a540feb`。`execution_contracts.py` 保存去重执行定义与组件属性映射；描述与名称仍使用同组件 `PropertyRule`。两套静态发布物都不进入请求体，也不被整份注入模型。
+
+指纹算法：真实宿主属性定义去掉label/description/aliases/conditions/devices/layouts/supported后，有限JSON对象键按Unicode码点升序、数组顺序保留、紧凑UTF-8且不转义中文，逐条计算sha256；再对 `{component:{property:"sha256:..."}}` 映射按相同规范计算集合sha256。operations/handlerId/valueSchema/defaultValue/clearValue/storageKeys/inheritKey/lockAfterSave/constraints等执行字段均绑定；Schema或默认值变化必须生成新集合指纹并同步Agent，不静默使用旧规则或接受任意override。
+
+编译器只解析目标实际请求的属性，要求其规范键在已解析profile与本轮收窄后的授权中、operations为该本地定义允许的子集且实际handlerId在内部授权handlers中。公共propertyRules范围与逐属性范围取交集；propertyEditing启用、操作范围及逐动作声明必须同时满足。节点策略、保存锁、引用、设备布局、before/revision及最终候选继续独立复验；普通本地定义绝不自动生成授权。属性执行集合不一致返回 `PROPERTY_DEFINITION_MISMATCH`，操作/内部授权形状非法返回 `INVALID_PROPERTY_GRANT`，缺处理器仍明确拒绝。知识说明不要求宿主读写profile，不因此获得当前值读取或写入能力。
+
+网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。
+
+### JSON 输入失败诊断（1.2.51）
+
+属性编译保留 `unsupported/INVALID_INPUT`，但不再把不同失败统称为“不是有限 JSON”。`diagnostics` 的第一项与 `summary` 同源，增加 `diagnosticVersion=property-json.v1`、`source`（`property_request` 为内部 IR 项目数组，`host_context` 为归一化宿主上下文）、`path`、`reason`、`actualType`。深度／数量超限另含实际 `depth/count` 和 `limit`，根容器类型错误另含 `expectedType`。`reason` 区分 `invalid_root_type/max_depth_exceeded/max_items_exceeded/non_finite_number/unsupported_type/non_string_key/forbidden_key`。仅报告按原校验顺序发现的第一处失败，不把尚未检查的数据描述为已通过。
+
+路径从 `$` 开始，数组保留下标；仅显示本地固定协议、组件和语义键。任意业务键、节点 ID、非法键均用 `<key#N>` 代替（N 为该对象中从1起的成员位置），路径超过400字符保留首尾，中段省略。值、类型自定义名称、对象 repr、令牌及整份 IR／快照均不进入诊断。字段已有的业务提案目标仍按原契约保留，不属于新增诊断采集。该诊断沿既有提案和业务事件返回，不添加平台事件、日志或执行动作；失败无可应用草稿。不能由 `INVALID_INPUT` 推断快照缺失、宿主未授权或插件版本过旧，仍须按实际来源及路径核验。本包增加可观测性，不声称已修复线上尚未捕获的具体异常；JSON 预算、能力和保存锁不变。
 
 ## 宿主目录与策略
 
-宿主提供 `capabilities.catalogVersion` 和 `components.<componentName>.properties`。每个语义定义可声明 operations、valueSchema、handlerId、default、clearValue、reset、conditions、布局和设备限制；supported=false 明确关闭。
+宿主提供 `capabilities.catalogVersion`、`propertyRules` 集合引用及 `components.<componentName>.properties` 的逐项轻量授权；执行Schema、handler映射、default/clear/reset等定义来自匹配的本地规则，实际operations/handler可用性、节点与范围来自本轮宿主。supported=false明确关闭，不接受旧完整属性定义。
 
 节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format、选项配置不开放修改。宿主额外的 lockedProperties/readOnlyProperties 继续生效。
 
@@ -58,6 +121,8 @@
 最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”需要远程元数据并按约定暂缓，自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 
 “禁用”没有已注册语义及写入规则时，必须说明“暂时还不支持禁用”，不能猜 disabled/readOnly 或擅自映射 edit=false、access、disableManualEdit。edit、display、disableManualEdit 只用于对应已确认的权限语义，并继续要求本轮属性目录与节点授权。无法表达的用户要求不能静默省略；含不支持项的修改批次不交付任何动作。拒绝原因同时出现在 summary 与 diagnostics.message，避免摘要仍显示请求已完成。
+
+值 schema 的对象字段校验失败使用 `INVALID_VALUE`，message 包含出错属性标准名／语义键、值路径（如 `$[0]`）以及缺失必需字段或不支持字段名，不复制提交值。该诊断只证明本次提交值与 schema 不匹配；缺少真实选项快照使用 `MISSING_OPTIONS`，选项身份不合法使用 `INVALID_OPTIONS`，节点／能力门禁各自使用对应诊断。最终解释不能把通用值错误推广为快照不存在或宿主服务拒绝读取；未完成的前置检查应如实标记未验证。
 
 ## IR 与统一动作
 
@@ -90,7 +155,7 @@
 ]}
 ```
 
-- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；“人员类型／人员选择”解析为PersonSelect；省略时列出三十七种已登记组件、36类基础新增及三十七种属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
+- `component_name` 可用本地组件键或已登记中文组件名；“图片”解析为ImageUpload（标准面板名“图片上传”），与附件Upload分开；“人员类型／人员选择”解析为PersonSelect；省略时列出三十七种已登记组件及其受控创建／属性规则范围；标准名为单选框、复选框、下拉单选、下拉复选，保留复选框组／下拉多选识别别名。`property` 可选，使用语义键、已有标准名／别名，仅输出对应规则；省略时逐项输出该组件全部已登记规则。受保护 name/id/identifiers 可以解释其身份边界，不会被加入可写注册表。
 - `use_selection=true` 或 `node_id` 仅从真实快照定位组件类型；无选择、目标不存在或与指定类型冲突返回 needs_clarification。明确组件类型无需节点、revision、catalogVersion、capabilities 或 resolvedProperties；空画布不触发表单创建引导。
 - 编译器复用组件注册表的类型、枚举、默认、重置、prerequisite、保存锁、专用处理器需求和描述元数据。描述放在公共／族／组件同名规则中，不另建重复属性表，不读取 Markdown。模型每轮只得到简短 component_reference 索引，按语义选择该路径，由 Python 确定性生成说明。
 - 说明沿用 `{form_proposal: proposal}`、`protocol=form-agent.v1`、`contractVersion=form_agent_proposal.v1`、`status=no_change`，文字在 summary；没有 actions、presentation、mode、actionVersion 或新输出结构。此处 no_change 表示只回答知识，最终用户回答须根据 summary 展开属性与规则，不能仅显示“无需修改”。平台最终 output 和 form.proposal.completed 不变，无新增宿主动作、确认卡或平台事件。

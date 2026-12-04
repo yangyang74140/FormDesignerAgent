@@ -2,9 +2,13 @@
 
 生成与属性修改是不同的登记范围。下表保留截至2026-12-01的属性登记及新增基线；**当前新增扩展见下节，不是设计器真实组件全集，也不代表宿主已支持全部属性操作**。2026-11-30 按指定设计器源码复核并补齐多行文本、数字、时间的全量属性映射；来源、暂缓、身份保护及本地／外部差异见[三组件核验](../../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
 
-七类组件的历史宿主资料见仓库属性核验清单；后续全量复核见各族规范。2026-11-30 本地补齐单选框、复选框、下拉单选、下拉复选，随后补入日期区间、级联选择、附件属性规则，随后全量转换文本、按钮、分割线、图片上传、开关、描述文本、轮播图、评分，2026-12-01 再补入17种组件，共三十七种组件、十种基础字段、三十七类属性规则。真实宿主的七类属性处理器范围未因此扩大，操作仍以本轮 capabilities 和对应源码为准。
+七类组件的历史宿主资料见仓库属性核验清单；后续全量复核见各族规范。2026-11-30至12-01的属性转换共登记37类，最初仅10类基础创建；该历史转换本身不授予宿主能力。**当前（2026-12-02批量接入后）**指定本地宿主已接入用户33类组件的创建及609条非暂缓属性语义，1312条实际存储操作逐项验证通过，非仅最初七类或单选接入后的八类。四选项组件的属性／操作数分别为 Radio.Group 20／47、CheckboxGroup 21／49、SelectSingle 23／54、SelectMulti 25／59。当前状态见[批量接入说明](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)；下面历史表不构成当前拒绝依据，每轮仍校验真实 capabilities、节点策略和操作前置条件。
 
-| componentName | 新增登记历史基线（12-01） | Agent 已登记属性修改 | 属性定义文件 | 已有规则说明 |
+### 历史属性转换登记表（截至2026-12-02批量接入前）
+
+本表保留来源定义与此前接入事实；其中创建及宿主缺口已由下方当前创建矩阵、属性核验及三端接入记录更新，不能把历史“未登记／未接入”作为本轮拒绝依据。
+
+| componentName | 历史创建登记 | 属性规则与历史接入 | 属性定义文件 | 已有规则说明 |
 | --- | --- | --- | --- | --- |
 | Input | 支持 | 支持 | [Input.py](../../form_generation/components/definitions/Input.py) | [文本](./text.md) |
 | Input.TextArea | 支持 | 支持 | [InputTextArea.py](../../form_generation/components/definitions/InputTextArea.py) | [文本](./text.md) |
@@ -13,7 +17,7 @@
 | TimePicker | 支持 | 支持 | [TimePicker.py](../../form_generation/components/definitions/TimePicker.py) | [日期时间](./temporal.md) |
 | SelectSingle | 支持 | 支持 | [SelectSingle.py](../../form_generation/components/definitions/SelectSingle.py) | [选项](./choice.md)／[下拉](./dropdown.md) |
 | SelectMulti | 支持 | 支持 | [SelectMulti.py](../../form_generation/components/definitions/SelectMulti.py) | [选项](./choice.md)／[下拉](./dropdown.md) |
-| Radio.Group | 已登记（真实 create 白名单未接入） | 支持（真实宿主属性目录未接入） | [RadioGroup.py](../../form_generation/components/definitions/RadioGroup.py) | [单／复选框](./choice-groups.md) |
+| Radio.Group | 支持（2026-12-02 指定本地宿主接入 Flow 创建） | 支持（指定本地宿主接入20条非暂缓 PC Flow 属性；未部署） | [RadioGroup.py](../../form_generation/components/definitions/RadioGroup.py) | [单／复选框](./choice-groups.md) |
 | CheckboxGroup | 已登记（真实 create 白名单未接入） | 支持（真实宿主属性目录未接入） | [CheckboxGroup.py](../../form_generation/components/definitions/CheckboxGroup.py) | [单／复选框](./choice-groups.md) |
 | RangePicker | 未登记 | 支持（真实宿主属性目录未接入） | [RangePicker.py](../../form_generation/components/definitions/RangePicker.py) | [日期区间](./date-range.md) |
 | CascaderSelect | 未登记 | 支持（真实宿主属性目录未接入） | [CascaderSelect.py](../../form_generation/components/definitions/CascaderSelect.py) | [级联选择](./cascader.md) |
@@ -44,21 +48,53 @@
 | AssociateData | 未登记 | 本地规则（真实宿主未接入；远程来源暂缓） | [AssociateData.py](../../form_generation/components/definitions/AssociateData.py) | [关联与项目](./associations.md) |
 | ProjectId | 未登记 | 本地规则（真实宿主未接入） | [ProjectId.py](../../form_generation/components/definitions/ProjectId.py) | [关联与项目](./associations.md) |
 
-## 基础新增范围（2026-12-02）
+2026-12-02 创建已独立扩展，逐类键见下方矩阵；属性登记本身仍不授予创建或转换能力。`FLOW_COMPONENTS` 旧十类原始更新／转换范围独立保留；人员类型／人员选择归一为 PersonSelect。CascaderSelect 不得将模板示例树当作真实选项，CustomButton 的移动 Flow 创建未注册。原始 `form.update_component` 不能绕过专用语义校验，新增扩展的27类已有配置必须使用 `form.property.change`。
 
-`FIELD_COMPONENTS` 现包含上表除 `CascaderSelect` 外的36类；原始新增和字段 IR 共用该目录。额外26类在各自定义文件以 `RAW_CREATE_PROPERTY_NAMES` 显式登记基础键，三类组织选择复用族定义；后续只新增属性注册不会自动得到新增授权。`FLOW_COMPONENTS` 保留旧十类，用于原始更新和转换的独立门禁，不随创建扩展。未登记原始更新的组件须使用 `form.property.change`，新增能力不授予平面 options 或复杂配置透传。
+当前 `form.field.define` 接收基础槽位及可选受控props，不表示可以一次性生成已有属性全部语义。完整生成仍支持单层Flow，不自动开放容器或Grid；原始转换保留原10类范围。
 
-| 基础创建键 | 组件 |
-| --- | --- |
-| label/name/required/placeholder | PersonSelect、DepartmentSelect、CorrespondenceUnit、RichText、AssociateData |
-| label/name/required | RangePicker、Upload、Rating、ImageUpload、AreaCascader、CustomProgress、CustomDatasourceCascader、RepeatCycle、MessageRemind、SerialNo、AssociateProcess、AssociateForm、AssociateDocument |
-| label/name | CustomText、CustomButton、Divider、CustomParagraph、CustomSlider、PowerPoint、Calculate、ProjectId |
+## 2026-12-02 受控创建矩阵
 
-以上仍取真实 `create.writableProps`、属性关闭、端与布局的交集；没有授权不输出 ready。人员类型／人员选择归一为 PersonSelect，部门类型归一为 DepartmentSelect。辅助组件保留 `helper` 类别、不计业务字段数量，不统一写 required；Calculate 和 ProjectId 同样无本地必填键。宿主工厂补真实默认模板，不把整份 defaultProps 放进 actions。未配来源或内容时仅生成真实空态组件，业务服务和高级配置分别处理。
+当前37类均有本地创建登记，不再仅原10类；上表的历史“未登记／未接入”描述按此前转换时点理解。本轮新增33类与指定宿主创建目录逐项对齐，真实context中33类静态props均编译ready；新增 `creation.py` 管受控schema，原始新增与字段IR复用。Calculate／Switch必填边界反例补齐后全套635项回归通过。**这只证明创建编译，不等于每项已有属性的真实存储／清空／重置均已验证，也不代表已部署。**
 
-`CascaderSelect` 的模板含示例省市树，不能当真实业务选项；现有 options 七槽位只表达四类平面选项，静态树创建暂未接入，已有树仍可依语义属性修改。CustomButton 的真实移动 Flow 未注册，宿主不可开放其移动创建。Grid 和容器仍未开放。
+表中“字段”通常有label/name/required基础键；Calculate排除required，Switch仅允许required=false，不由创建绕过面板限制。“辅助／命名例外”仅label；附加键不是任意props入口。ProjectId真实类别仍field，仅命名例外，不改为helper或伪造system=false。所有未传配置使用宿主真实meta，不由Agent构造复杂默认。最终仍取每轮create授权交集。
 
-当前 `form.field.define` 只接收 client_ref、component_name、label、name、required、placeholder、options。属性模块支持 precision 等配置，不代表字段定义 IR 已支持一次性生成所有这些属性。完整字段生成支持单层 Flow；不因属性注册表扩展而自动开放容器或 Grid。
+| componentName | 创建身份 | 附加静态创建键 |
+| --- | --- | --- |
+| Radio.Group | 字段 | options |
+| CheckboxGroup | 字段 | direction、supportReverseSelect、options |
+| SelectSingle | 字段 | placeholder、options |
+| SelectMulti | 字段 | placeholder、options |
+| DatePicker | 字段 | placeholder |
+| RangePicker | 字段 | dateFormat、allowClear |
+| CascaderSelect | 字段 | placeholder、multiple、showSearch、allowClear、changeOnSelect |
+| Upload | 字段 | buttonText、singleFileUpload、showUploadButton、uploadFileLimit |
+| CustomText | 辅助 | textAlign（内容对齐） |
+| CustomButton | 辅助 | buttonText |
+| Divider | 辅助 | 无 |
+| ImageUpload | 字段 | singleImageUpload、uploadQuantityLimit、hideImageTitle |
+| Switch | 字段 | type、checkedChildren、unCheckedChildren、defaultValue（布尔） |
+| CustomParagraph | 辅助 | 无 |
+| CustomSlider | 辅助 | speed |
+| Rating | 字段 | count、allowHalf、size、character |
+| AssociateProcess | 字段 | multiple、enableDataHyperlink |
+| PersonSelect | 字段 | placeholder、multiple、allowClear |
+| DepartmentSelect | 字段 | placeholder、multiple、allowClear |
+| AssociateForm | 字段 | multiple、enableDataHyperlink |
+| AssociateDocument | 字段 | single、enableDataHyperlink |
+| RichText | 字段 | placeholder、contentHeight、autoHeight |
+| SerialNo | 字段 | 无 |
+| Calculate | 字段 | precision、thousandsSeparator |
+| AreaCascader | 字段 | allowClear、showSearch、showCountry |
+| CustomProgress | 字段 | defaultValue（有限数字） |
+| PowerPoint | 辅助 | customInterval、lazyLoad |
+| CustomDatasourceCascader | 字段 | placeholder、showSearch、hasClear |
+| ProjectId | 命名例外 | 无 |
+| AssociateData | 字段 | placeholder、multiple |
+| CorrespondenceUnit | 字段 | placeholder、multiple |
+| RepeatCycle | 字段 | 无 |
+| MessageRemind | 字段 | 无 |
+
+创建props不包括已有属性全部语义。图集、富文本内容、级联树、周期／提醒复合默认、本表引用等创建时未开放；已有节点按相应语义和真实handler单独授权，不通过后补修改本批clientRef绕行。PowerPoint自定义间隔仅保存静态隐藏配置，不自动开启自定义轮播。接口暂缓项继续明确拒绝。原Input、Input.TextArea、NumberPicker、TimePicker基础创建范围保留；旧原始update/convert范围也保持10类独立登记。
 
 ## 如何维护
 

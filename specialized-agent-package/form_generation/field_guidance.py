@@ -55,7 +55,9 @@ def _patch(fields, group, patch):
     if slot == "semantics":
         if not set(values) & {"label", "name"}:
             raise ValueError("语义候选必须包含字段名称")
-        if (set(values) - {"label", "name"} or unset) and not {"label", "name", "component_name"} <= set(values):
+        from .creation import requires_name
+        core = {"label", "component_name"} | ({"name"} if requires_name(values.get("component_name", fields[group["field"]].get("component_name"))) else set())
+        if (set(values) - {"label", "name"} or unset) and not core <= set(values):
             raise ValueError("完整语义候选必须同时给出 label/name/component_name")
     for key, value in values.items():
         if key == "required":

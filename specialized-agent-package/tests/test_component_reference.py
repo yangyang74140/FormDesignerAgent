@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import assert_non_executable
 from test_properties import host, run
 import test_output_preview
@@ -39,8 +39,8 @@ class ComponentReferenceTests(unittest.TestCase):
             self.assertIn(component, text)
             self.assertIn(label, text)
         self.assertIn(f"{len(COMPONENTS.PROPERTY_COMPONENTS)} 类", text)
-        self.assertIn("36 种支持基础字段生成", text)
-        self.assertIn("当前未登记基础字段生成", text)
+        self.assertIn("37 种支持基础字段生成", text)
+        self.assertNotIn("当前未登记基础字段生成", text)
         self.assertIn("宿主", text)
 
     def test_business_component_aliases_share_registered_identity(self):

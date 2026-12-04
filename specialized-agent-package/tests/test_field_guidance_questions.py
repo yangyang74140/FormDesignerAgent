@@ -163,7 +163,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         catalog["NumberPicker"]["writableProps"] = ["label"]
         catalog["Switch"]["supported"] = False
         catalog["SelectMulti"]["create"] = {"supported": False}
-        catalog["Input.TextArea"]["properties"] = {"name": {"supported": False}}
+        catalog["Input.TextArea"]["create"] = {"writableProps": ["label"]}
         context.context["capabilities"]["components"] = catalog
         context.inputs["proposal"] = fixtures.compile_items([self.full_semantics()], context)
         async def answer(**kw):

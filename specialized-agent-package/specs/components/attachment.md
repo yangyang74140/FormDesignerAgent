@@ -1,5 +1,7 @@
 # 附件 `Upload`
 
+2026-12-02 更新：附件已纳入受控创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)；本轮接入证据见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文仅属性／七槽位／目录缺失为此前转换时点；接口目录与新增文件来源继续暂缓，普通配置不以上传服务为前提。
+
 2026-11-30 依据指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前磁盘源码转换；HEAD 为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，仅 `packages/form-designer/package.json` 有既有改动。真实组件名 `Upload`、面板名“附件”，不是 `ImageUpload`。本次只实现 Agent；外部项目保持只读。
 
 来源全集以 `configs/component-metas/basic/upload.meta.ts` 的 `composeFieldProperties("Upload", …)` 展开公共面板，再核对专用 setter、PC 编辑／查看、移动公共 Renderer／独立 Grid、共享 runtime、默认模板及 AI 目录。来源面板共 30 项：16 项公共（包括受保护 `name`）、14 项专有（包括 `relatedField`）；目标登记 29 条语义规则，`name` 作为身份解释而不写入。显示设置还展开 3 个子键及 10 个选项。隐藏兼容键、运行时值、公式／监控和接口配置分别登记于会话 `attachment-conversion-audit.json`，没有把现有规则表当作来源全集。

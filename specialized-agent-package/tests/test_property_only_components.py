@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import test_output_preview
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_component_reference import describe
 from test_form_field_list import assert_non_executable, blank_context, compile_fields
 from test_form_proposal import compile_items
@@ -18,6 +18,8 @@ REFERENCE = load_compiler_module("reference")
 
 PROPERTY_ONLY = {name: label for name, label in COMPONENTS.COMPONENT_LABELS.items()
                  if name in COMPONENTS.PROPERTY_COMPONENTS and name not in COMPONENTS.FLOW_COMPONENTS}
+AUXILIARY_COMPONENTS = {"CustomText", "CustomButton", "Divider", "CustomParagraph",
+                        "CustomSlider", "PowerPoint", "ProjectId"}
 
 
 class PropertyOnlyComponentTests(unittest.TestCase):
@@ -35,8 +37,8 @@ class PropertyOnlyComponentTests(unittest.TestCase):
             result = PROPOSAL.compile_form_proposal(describe(component_name=label), {})["output"]["form_proposal"]
             self.assertEqual(result["status"], "no_change", result)
             self.assertIn(f"`{name}`", result["summary"])
-            if name not in COMPONENTS.FIELD_COMPONENTS:
-                self.assertIn("不能通过 form.field.define 新增", result["summary"])
+            self.assertTrue(index[name]["creationRegistered"])
+            self.assertEqual(index[name]["fieldGenerationRegistered"], name in COMPONENTS.FIELD_COMPONENTS)
             assert_non_executable(self, result)
 
     def test_requested_component_labels_and_rule_metadata_are_registered(self):
@@ -133,15 +135,14 @@ class PropertyOnlyComponentTests(unittest.TestCase):
         for name, label in PROPERTY_ONLY.items():
             context = deepcopy(blank_context())
             context["capabilities"]["components"][name] = {"writableProps": ["label", "name", "required", "placeholder"]}
-            result = compile_fields([{"client_ref": "new_field", "component_name": name, "label": label, "name": "new_field"}], context)
-            if name in COMPONENTS.FIELD_COMPONENTS:
-                self.assertEqual(result["status"], "ready", result)
-                self.assertEqual(result["actions"][0]["payload"]["componentName"], name)
-                self.assertTrue(set(result["actions"][0]["payload"]["props"]) <=
-                                COMPONENTS.get_component_rules(name).raw_property_names(creation=True))
-            else:
-                self.assertEqual(result["status"], "unsupported", result)
-                assert_non_executable(self, result)
+            field = {"client_ref": "new_field", "component_name": name, "label": label}
+            if name not in AUXILIARY_COMPONENTS:
+                field["name"] = "new_field"
+            result = compile_fields([field], context)
+            self.assertEqual(result["status"], "ready", result)
+            self.assertEqual(result["actions"][0]["payload"]["componentName"], name)
+            self.assertTrue(set(result["actions"][0]["payload"]["props"]) <=
+                            COMPONENTS.get_component_rules(name).raw_property_names(creation=True))
 
     def test_raw_creation_conversion_and_options_cannot_bypass_registration(self):
         for name, label in PROPERTY_ONLY.items():
@@ -165,10 +166,9 @@ class PropertyOnlyComponentTests(unittest.TestCase):
                         {"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "mode": "append", "request_intent": "other"}},
                         {"capability": action, "slots": {"payload": payload}},
                     ], context)
-                    if action == "form.add_component" and name in COMPONENTS.FIELD_COMPONENTS:
-                        self.assertEqual(result["status"], "ready", result)
-                    else:
-                        self.assertEqual(result["status"], "unsupported", result)
+                    accepted = action == "form.add_component" and name not in AUXILIARY_COMPONENTS
+                    self.assertEqual(result["status"], "ready" if accepted else "unsupported", result)
+                    if not accepted:
                         assert_non_executable(self, result)
                     self.assertEqual(context, original)
 

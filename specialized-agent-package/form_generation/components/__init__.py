@@ -1,7 +1,7 @@
 """Generation component catalog and registered intrinsic property rules."""
 from .registry import PROPERTY_COMPONENTS, get_component_rules, property_names
 
-FLOW_COMPONENTS = (
+LIFECYCLE_COMPONENTS = (
     "Input",
     "Input.TextArea",
     "DatePicker",
@@ -13,6 +13,7 @@ FLOW_COMPONENTS = (
     "CheckboxGroup",
     "Switch",
 )
+FLOW_COMPONENTS = LIFECYCLE_COMPONENTS
 OPTION_COMPONENTS = frozenset({"Radio.Group", "SelectSingle", "SelectMulti", "CheckboxGroup"})
 COMPONENT_LABELS = {
     "Input": "单行文本",
@@ -69,7 +70,10 @@ FIELD_COMPONENTS = FLOW_COMPONENTS + tuple(
     and get_component_rules(name).raw_property_names(creation=True)
 )
 
+CREATION_COMPONENTS = tuple(COMPONENT_LABELS)
+
 __all__ = [
-    "FLOW_COMPONENTS", "FIELD_COMPONENTS", "OPTION_COMPONENTS", "COMPONENT_LABELS", "COMPONENT_ALIASES", "PROPERTY_COMPONENTS",
+    "CREATION_COMPONENTS", "LIFECYCLE_COMPONENTS", "FLOW_COMPONENTS", "FIELD_COMPONENTS",
+    "OPTION_COMPONENTS", "COMPONENT_LABELS", "COMPONENT_ALIASES", "PROPERTY_COMPONENTS",
     "get_component_rules", "property_names",
 ]

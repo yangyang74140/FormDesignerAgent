@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import AsyncMock
 
 import test_output_preview
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import assert_action_draft, assert_non_executable, blank_context, compile_fields
 from test_form_proposal import compile_items
 from test_properties import change

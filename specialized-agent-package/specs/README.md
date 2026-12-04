@@ -12,9 +12,14 @@
 | 哪些组件支持生成或属性修改 | [组件目录](./components/README.md) | `form_generation/components/` |
 | 如何从真实设计器转换组件或属性到 Agent | [组件与属性转换规范](../../component-conversion.md) | `components/`、`host.py`、`modes.py` 与对应编译入口；按用户指定路径核验宿主 |
 | 文本、数字、日期时间、选项的特殊规则 | 组件目录中的各族规范 | `components/definitions/<组件名>.py`；复用处理在 `_shared/` |
+| form_context.v2、本地静态能力profile、完整最新画布与按需规则 | [属性输入合同](./properties.md#静态能力profile合同2026-12-04)、[Agent README](../README.md) | `capability_profile.py`、`context_contract.py`、`requirements.py`、`model_context.py`、根目录`sync_component_contracts.py` |
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |
 | 新增字段扩展配置、属性澄清及定位诊断 | [新增语义属性](./actions.md#新增组件语义属性2026-12-03) | `creation.py`、`field_property_questions.py`、字段编译与澄清入口 |
+
+## 2026-12-02 创建与属性批量接入
+
+用户已选择33类组件同时打通新增与已有属性配置。历史“十种／七槽位／仅属性登记”记录按其日期理解；当前创建目录、静态props与类别规则以[动作规范](./actions.md)及[组件目录](./components/README.md)为准。创建与已有属性分别授权，不用属性登记扩大create，不用create扩大原始修改／转换；接口配置暂缓、身份／保存锁、整批候选及PC Flow属性门禁不变。原 Input、Input.TextArea、NumberPicker 收口保持。本地实现、真实宿主集成和实际部署须分别提供证据。
 
 ## 代码结构
 
@@ -34,7 +39,10 @@ form_generation/
 ├── persistence.py       # 真实入库证据、替换资格与原始存储写入保护
 ├── conversion.py        # 单动作原子替换授权、迁移及目标属性整批验证
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
-├── model_context.py     # 模型可见的模式候选过滤
+├── capability_profile.py # 已核验静态能力引用、仅收窄限制与完整快照契约
+├── context_contract.py  # 内部已解析授权与包内执行定义解析
+├── requirements.py      # 第一阶段需求分析、规则范围及最终IR范围校验
+├── model_context.py     # 轻量索引与第二阶段按需模型视图
 ├── reference.py         # 已登记组件／属性知识说明，不读取画布当前值
 ├── action_rules/
 │   ├── __init__.py      # 动作名称、能力声明与校验分派

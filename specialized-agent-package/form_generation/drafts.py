@@ -1,6 +1,26 @@
 """Canonical editable action drafts shared by field and property proposals."""
 
-from typing import Any
+from typing import Any, Mapping
+
+from .components import PROPERTY_COMPONENTS, get_component_rules
+
+
+def component_action_display(action: str, payload: Mapping[str, Any], node: Mapping[str, Any]) -> dict[str, Any]:
+    display = {"selectedByDefault": True}
+    component = node.get("componentName")
+    if component not in PROPERTY_COMPONENTS:
+        return display
+    if action == "form.update_component":
+        keys = payload.get("changes", {})
+    elif action == "form.update_component_options":
+        keys = {"options"}
+    else:
+        return display
+    rules = get_component_rules(component)
+    metadata = {key: description for key in keys if (description := rules.display_metadata(key))}
+    if metadata:
+        display["properties"] = metadata
+    return display
 
 
 def set_action_draft(

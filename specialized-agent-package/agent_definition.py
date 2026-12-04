@@ -24,6 +24,10 @@ from .form_generation.proposal import (
 )
 from .form_generation.contracts import change_enabled
 from .form_generation.model_context import model_host_context
+from .form_generation.requirements import KnowledgeScopeMismatch, analyze_requirements, resolve_scope, validate_ir_scope
+from .form_generation.context_contract import validate_context_contract
+from .form_generation.modes import CapabilityUnavailable
+from .form_generation.components.validation import Rejected
 from .form_generation.reference import DESCRIPTION_KIND, component_reference_index
 
 FORM_DOMAIN_RULE = (
@@ -78,6 +82,9 @@ def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_
     """Accept the documented callback signature and retain validation diagnostics."""
     host = normalize_host_context(context)
     items = ir_payload.get("plan_items", [ir_payload]) if isinstance(ir_payload, dict) else []
+    caps = host.get("capabilities")
+    if getattr(caps, "diagnostic", None):
+        return compile_form_proposal(ir_payload, host, form_creation_confirmed=form_creation_confirmed)
     pending_form_confirmation = has_no_form(host) and not form_creation_confirmed and isinstance(items, list) and any(
         isinstance(item, Mapping) and isinstance(item.get("slots"), Mapping)
         and item["slots"].get("request_intent") == "field_change" for item in items
@@ -252,12 +259,64 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
                                  form_creation_confirmed: bool = False) -> Any:
     """Generate one capability-aware proposal and publish only the final artifact."""
     host_context = normalize_host_context(step_context)
-    context_diagnostics = [host_context_diagnostic(step_context, "handler")]
+    original_input = deepcopy(step_context.inputs if user_input is None else user_input)
+    diagnostics = [host_context_diagnostic(step_context, "handler")]
+    result, retry = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
+                                                   form_creation_confirmed=form_creation_confirmed)
+    if retry:
+        diagnostics.append({"code": "FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY"})
+        result, _ = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
+                                                   form_creation_confirmed=form_creation_confirmed,
+                                                   retry_knowledge_scope=True)
+    if not _completed(result) or not publish:
+        return result
+    proposal = result["output"]["form_proposal"]
+    diagnostics = result["diagnostics"]
+    if proposal.get("status") == "needs_clarification" and "formCompletion" in proposal:
+        from .form_generation.completion import collect_completion
+        collected = await collect_completion(step_context, {"proposal": proposal, "diagnostics": diagnostics,
+                                                            "original_input": original_input})
+        if not _completed(collected):
+            return collected
+        proposal = collected["output"]["proposal"]
+    return await _deliver_proposal(step_context, proposal, diagnostics)
+
+
+async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str, Any], original_input: Any,
+                                    context_diagnostics: list, *, form_creation_confirmed: bool,
+                                    retry_knowledge_scope: bool = False) -> tuple[Any, bool]:
+    analysis = _step_result(await analyze_requirements(step_context, host_context, original_input,
+                                                     retry_knowledge_scope=retry_knowledge_scope))
+    if not _completed(analysis):
+        return ({**analysis, "abort_run": True} if isinstance(analysis, dict) else analysis), False
+    try:
+        scope = resolve_scope(_result_output(analysis)["requirement_scope"], host_context)
+    except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
+        return {"status": "failed", "error_code": "form_requirement_analysis_failed",
+                "summary": str(error), "abort_run": True}, False
+
+    if not scope.get("knowledge_only"):
+        try:
+            validate_context_contract(host_context.get("capabilities"))
+        except CapabilityUnavailable as error:
+            compiled = compile_form_proposal({"plan_items": [{"capability": "proposal.unsupported", "slots": {
+                "summary": str(error), "code": error.code}}]}, host_context)
+            return {"status": "completed", "output": compiled["output"], "diagnostics": context_diagnostics}, False
+
+    knowledge_scope_conflict = False
 
     def compile_with_host_snapshot(ir_payload: Any, context: Any) -> dict[str, Any]:
+        nonlocal knowledge_scope_conflict
+        knowledge_scope_conflict = False
         trace = host_context_diagnostic(context, "compiler")
         trace["compile_source"] = "handler_snapshot"
         context_diagnostics.append(trace)
+        try:
+            validate_ir_scope(ir_payload, scope, host_context)
+        except (Rejected, ValueError, TypeError, AttributeError) as error:
+            knowledge_scope_conflict = isinstance(error, KnowledgeScopeMismatch)
+            return {"status": "failed", "error_code": "form_requirement_scope_mismatch",
+                    "summary": str(error), "abort_run": not knowledge_scope_conflict or retry_knowledge_scope}
         return compile_platform_proposal(ir_payload, host_context, require_request_intent=True,
                                          form_creation_confirmed=form_creation_confirmed)
 
@@ -270,23 +329,26 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "禁止直接返回最终提案字段，也禁止使用其他根结构。"
         ),
         input_data={
-            "user_input": step_context.inputs if user_input is None else user_input,
-            "host_context": model_host_context(host_context),
+            "user_input": deepcopy(original_input),
+            "host_context": model_host_context(host_context, scope),
+            "requirement_scope": deepcopy(scope),
             "component_reference": component_reference_index(),
             "form_creation_confirmed": form_creation_confirmed,
         },
         allow_plan_items=True,
         max_plan_items=64,
-        allowed_capabilities=proposal_capabilities(host_context),
+        allowed_capabilities=proposal_capabilities(host_context, components=scope["components"]),
         forbidden_fields=[
             "id", "schema", "form_schema", "javascript", "eval", "sql",
-            "dom", "react_state", "local_storage", "primaryKey", "nextValueSeed",
+            "dom", "react_state", "local_storage", "nextValueSeed",
         ],
         compiler=compile_with_host_snapshot,
         output_type="json",
         output_contract=FORM_PROPOSAL_CONTRACT,
         prompt_rules=[
             FORM_DOMAIN_RULE,
+            "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。",
+            "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
             "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。生成前检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；选项组件必须有非空、唯一真实业务值的 label/value 选项。缺少名称、类型或真实选项时进入表单业务澄清，不生成空 options，不猜业务值或把选项组件换成文本框。编译器会冻结待补齐 IR，通过原生问题收集后整批复验；不能忽略其他字段、属性、位置、依赖或原始要求。缺少能力、非法身份或引用不是业务缺口，继续按既有规则拒绝。",
             "新增性别字段允许采用已确认的男、女两项，未指定业务编码时 label/value 分别均为男、女，不编造0/1或male/female。没有其他歧义且宿主授权具体单选组件时直接用 proposal.begin + form.field.define 生成完整提案，不为这两项强制制造 field_draft。用户或宿主已有真实选项、指定编码、其他范围或明确表示待确认时保留约束，不自动套用男女；信息确实不足时走原生业务澄清，不能报缺选项后终止，也不能改写已有性别字段。",
             "只输出严格 JSON，不要输出 Markdown、代码围栏、解释文字或最终 form_proposal。",
@@ -312,7 +374,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。label不以选择/设置/配置开头，尽量12至16字且可更短。自定义、保留当前值、重新生成和回退由Agent处理。不根据手机号等名称猜必填、11位、正则或数据源；明确要求必须全部保留，无法由已授权基础及新增语义属性表达时具体说明字段和配置并拒绝。静态options使用用户或真实宿主提供的label/value，新增性别可用前述男女同名值约定；不推广到其他字段，不把动态数据源伪装为静态选项。",
             "目标或属性歧义继续使用 question 和可选 choices；候选只引用真实快照与已支持语义，不为了凑四项虚构目标或能力。宿主上下文缺失不是业务场景缺失，不向用户询问 revision、节点 ID 或能力目录。",
             "宿主 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、supportedPresentationKinds 包含 shared.form-change-confirm 且 capabilities.supportedActionVersions（缺省时读取 context 顶层同名声明）包含 form_change_actions.v1 时，已有表单的混合修改使用 result_kind=form_changes、mode=append；按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。已有表单的纯字段或纯属性修改也编译为统一变更契约；空白新建使用独立的新建契约。",
-            "未协商必需的新能力时所有可写路径必须明确 unsupported，不能回退旧卡片或版本、拆批或忽略部分需求。统一变更仅对既有节点使用属性动作；新字段属性只放在已授权的新增 props 中，字段 IR 仍仅支持已声明槽位。查询和撤销维持独立专用路径；属性 rule/linkage 暂无新协议，必须明确 unsupported。",
+            "未协商必需的新能力时所有可写路径必须明确 unsupported，不能回退旧卡片或版本、拆批或忽略部分需求。统一变更仅对既有节点使用属性动作；新字段语义属性放在已授权的新增 properties 中，字段 IR 仅支持已声明槽位。查询和撤销维持独立专用路径；属性 rule/linkage 暂无新协议，必须明确 unsupported。",
             "新建完整表单必须使用 plan_items：第一项是 proposal.begin，result_kind=form_fields、mode=replace_empty_form；后续为全部字段各一条 form.field.define。",
             "已有画布只新增字段时，第一项为 proposal.begin，result_kind=form_fields、mode=append；后续仅定义新增的 form.field.define，不重生成已有字段。",
             "append 不指定位置时省略 target，默认在最后一个字段后、尾部非字段组件前追加。混合批次只包含默认追加、删除和互不冲突的属性修改时，用 form_changes 在同一批生成动作，编译器按动作顺序计算位置。用户未指定位置不需要追问。",
@@ -331,6 +393,8 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
             "例如生成禁用的姓名字段：姓名应使用 Input；如果禁用能力未声明，返回 unsupported，明确姓名可用 Input 但暂时还不支持禁用。本轮不交付忽略禁用要求的可执行提案；不能声称已完成或静默降级。",
             "form.field.define 保留基础七项，并以 properties 对象表达受控新增语义配置。只有capabilities.componentCreation声明component_creation_properties.v1、atomic=true及匹配actionVersions，且组件create.properties独立授权的语义才可新增。描述、行数、小数位、复合数值范围、静态默认值等依真实目录和本地规则设置；不拿create.writableProps或已有properties推导语义新增权。基础五键label/name/required/placeholder/options不得在properties重复，身份绑定、任意路径、接口依赖配置和公式继续拒绝。全批校验与最终联动配置均通过才生成唯一add动作。",
             "属性目录提供值类型、枚举、范围、默认值和操作；开启必填转换 boolean，数字 0 是合法值，文本默认值 1 保留字符串；选项必须保留真实业务 value，不猜序号。",
+            "已有 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti 的 options 使用 option-patches.v1 时，value 是非空补丁数组，每项必须从同一真实目标的最新 options/dataSource 读取 primaryKey，并只携带需改的 label/disabled/color。primaryKey 是已有选项引用，不是可生成或修改的身份；新增选项仍只允许 label/value，不携带 primaryKey。补丁不夹带业务 value、activeKey、dataSource、isColor、nextValueSeed 或关联配置；默认值使用真实业务 value（单选字符串、多选字符串数组），颜色开关用独立 enableColor，不能包装进选项补丁。所有属性始终绑定原快照中同一真实 node_id，不因修改标题重新定位；选项、默认值和颜色同批保留依赖，整批候选校验，不静默省略或补造值。",
+            "校验失败只依据 diagnostics 的具体原因说明。INVALID_INPUT 按 source/path/reason 区分属性请求或宿主上下文的 JSON 失败，不据此推断快照缺失、插件未更新或版本过旧；诊断不足时说明原因尚未定位，不让用户手填身份或补造快照。INVALID_VALUE 表示提交值不符合 schema，不能据此断言宿主快照缺失、目标不存在、节点无授权或服务端拒绝访问；未验证的信息说明尚不能确定，不要求用户先保存字段、迁移数据或更换目标来修复值结构错误。",
             "数字上下限优先使用宿主成组 numericRange，value={min:{value:数字,message:提示},max:{value:数字,message:提示}}，省略未指定边界；最多选择数用 selectionLimit 的 {count:整数,message:提示}。不能改成未声明的底层叶子。严格大于0不等于最小值0，宿主未声明严格比较规则时必须澄清或不支持。",
             "textLengthLimit 对应面板的显示计数器及输入长度上限，set value 为正整数，不是开关布尔值；仅要求开启时使用真实快照的已有有效阈值，无法确定则澄清，不能猜上限；关闭使用 clear，重置使用 reset，均不携带 value。原状态由编译器写入 action.preconditions.before，新值只在 payload，不输出 after。宿主 resolvedProperties 使用 stored、resolvedValue、source。",
             "大一点、加一个规则等存在多种解释时使用 proposal.needs_clarification；宿主未声明的宽度、规则、联动或撤销使用 unsupported，不生成 JS 字符串表达式。",
@@ -622,26 +686,17 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
         if isinstance(result, dict):
             if result.get("status") == "failed":
                 result["abort_run"] = True
-            return {**result, "diagnostics": diagnostics}
-        return result
+            return {**result, "diagnostics": diagnostics}, knowledge_scope_conflict
+        return result, False
     output = _result_output(result)
     proposal = output.get("form_proposal") if isinstance(output, dict) else None
     if not isinstance(proposal, dict):
         return {
             "status": "failed", "summary": "未得到有效表单提案。",
             "error_code": "form_proposal_missing", "diagnostics": diagnostics, "abort_run": True,
-        }
-    if not publish:
-        return {"status": "completed", "output": {"form_proposal": proposal},
-                "summary": proposal.get("summary", ""), "diagnostics": diagnostics}
-    if proposal.get("status") == "needs_clarification" and "formCompletion" in proposal:
-        from .form_generation.completion import collect_completion
-        collected = await collect_completion(step_context, {"proposal": proposal, "diagnostics": diagnostics,
-                                            "original_input": deepcopy(step_context.inputs if user_input is None else user_input)})
-        if not _completed(collected):
-            return collected
-        proposal = collected["output"]["proposal"]
-    return await _deliver_proposal(step_context, proposal, diagnostics)
+        }, False
+    return {"status": "completed", "output": {"form_proposal": proposal},
+            "summary": proposal.get("summary", ""), "diagnostics": diagnostics}, False
 
 
 async def _deliver_proposal(step_context: Any, proposal: Mapping[str, Any], diagnostics: list) -> dict:

@@ -18,3 +18,9 @@ def load_compiler_module(name):
         package.__spec__.submodule_search_locations = package.__path__
         sys.modules[_PACKAGE] = package
     return importlib.import_module(f"{_PACKAGE}.{name}")
+
+
+def load_fixture_compiler_module(name):
+    """Load opt-in intrinsic fixtures; leave raw wire-contract tests untouched."""
+    from compact_context_fixtures import fixture_compiler_module
+    return fixture_compiler_module(load_compiler_module(name))

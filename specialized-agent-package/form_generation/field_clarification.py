@@ -6,6 +6,7 @@ import json
 import re
 
 from .components import COMPONENT_ALIASES, COMPONENT_LABELS as STANDARD_COMPONENT_LABELS, FIELD_COMPONENTS, OPTION_COMPONENTS
+from .creation import requires_name
 from .host import CapabilityUnavailable, component_names, writable_props
 from .creation import FIELD_KEYS, field_properties_schema, validate_field_shape
 
@@ -27,7 +28,8 @@ def requirements_schema(context=None):
     return {"type": "object", "additionalProperties": False, "required": ["fields"], "properties": {
         "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "properties": {
-                **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "properties"}},
+                **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "properties", "props"}},
+                "props": {"type": "object"},
                 "properties": field_properties_schema(context),
                 "required": {"type": "boolean"},
                 "options": {"type": "array", "items": {"type": "object", "additionalProperties": False,
@@ -61,9 +63,12 @@ def freeze_requirements(value, proposal_id, fingerprint):
 
 
 def available_components(host):
-    from .model_context import model_host_context
+    from .modes import require_flow
 
-    host = model_host_context(host)
+    try:
+        require_flow(host)
+    except CapabilityUnavailable:
+        return []
     result = []
     for component in FIELD_COMPONENTS:
         if component not in component_names(host.get("capabilities")):
@@ -72,7 +77,7 @@ def available_components(host):
             writable = writable_props(component, host.get("capabilities"), creation=True, context=host)
         except CapabilityUnavailable:
             continue
-        minimum = {"name", "label"} | ({"options"} if component in OPTION_COMPONENTS else set())
+        minimum = ({"name", "label"} if requires_name(component) else {"label"}) | ({"options"} if component in OPTION_COMPONENTS else set())
         if minimum <= writable:
             result.append(component)
     return result
@@ -82,7 +87,7 @@ def _slot(field, deferred, host):
     for key in ("label", "component_name"):
         if key not in field:
             return key
-    writable = writable_props(field["component_name"], host.get("capabilities"), creation=True)
+    writable = writable_props(field["component_name"], host.get("capabilities"), creation=True, context=host)
     if field["component_name"] in OPTION_COMPONENTS and not field.get("options"):
         return "options"
     for key in ("required", "placeholder"):
@@ -217,7 +222,7 @@ def compile_collected(state, context):
         if field["component_name"] in OPTION_COMPONENTS and not field.get("options"):
             raise ValueError("选项组件必须先提供真实选项，不生成空选项字段")
         for key, used in (("name", names), ("client_ref", refs)):
-            if key not in field:
+            if key not in field and (key != "name" or requires_name(field["component_name"])):
                 number = index + 1
                 while f"field_{number}" in used or f"field_{number}" in host.get("fieldNameRules", {}).get("reserved", []):
                     number += 1

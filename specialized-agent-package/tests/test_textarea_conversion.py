@@ -7,7 +7,7 @@ metadata cannot reopen excluded TextArea rules; Input retains its leaf tests.
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import assert_non_executable, blank_context, compile_fields
 from test_properties import change, host
 

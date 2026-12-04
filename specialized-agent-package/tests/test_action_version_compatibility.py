@@ -17,9 +17,9 @@ def mixed_context(version="1.1.0"):
         "componentLabel": "开关", "writableProps": ["label", "name"],
         "create": {"writableProps": ["label", "name"]},
     }
-    value["capabilities"]["propertyCatalog"] = {"components": {
-        "Switch": {"properties": {"required": {"valueSchema": {"type": "boolean"}}}},
-    }}
+    value["capabilities"]["components"]["Switch"]["properties"] = {
+        "required": {"operations": ["set"], "valueSchema": {"type": "boolean"}},
+    }
     value["supportedActionVersions"]["form.apply_property_change"] = ["form_property_actions.v1"]
     return value
 

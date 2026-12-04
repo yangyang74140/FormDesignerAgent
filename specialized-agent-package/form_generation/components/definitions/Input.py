@@ -7,8 +7,14 @@ from ..common import PropertyRule, boolean, enum, string
 from ..validation import reject, validate_schema
 from ._shared import text
 from ._shared.text import matches, normalize_copy
+from ._shared.display_formats import format_validation
 
-INPUT_FORMATS = ["none", "chinese", "number", "letter", "letter_num", "phone", "tel", "postcode", "idcard", "email"]
+INPUT_FORMAT_OPTIONS = (
+    ("none", "无"), ("chinese", "中文"), ("number", "数字"), ("letter", "字母"),
+    ("letter_num", "字母和数字"), ("phone", "手机号码"), ("tel", "电话号码"),
+    ("postcode", "邮政编码"), ("idcard", "身份证号码"), ("email", "邮箱"),
+)
+INPUT_FORMATS = [value for value, _ in INPUT_FORMAT_OPTIONS]
 FORMAT_VALIDATION_SCHEMA = {
     "type": "object",
     "properties": {
@@ -23,9 +29,9 @@ PROPERTIES = {
     "allowClear": boolean(reset=False, has_reset=True, label="清除按钮"),
     "isUnique": boolean(handler_required=True, reset=False, has_reset=True, label="不允许重复值", description="只配置唯一性开关；配置不要求查重服务，不表示已执行查重或后端约束生效；reset 为 false 并保留提示"),
     "uniqueMessage": string(prerequisite="isUnique", reset="", has_reset=True, label="提示内容（不允许重复值）", aliases=("重复提示", "重复值提示", "重复提示内容"), description="可同批开启 isUnique 后填写；clear/reset 为空串，真实重复判定及提示展示由设计器负责"),
-    "format": enum(INPUT_FORMATS, reset="none", has_reset=True, label="格式校验", description="与格式提示按宿主 formatValidation 复合语义处理；已有自定义 pattern 会遮蔽内置格式，冲突须先处理"),
+    "format": enum(INPUT_FORMATS, reset="none", has_reset=True, label="格式校验", options=INPUT_FORMAT_OPTIONS, description="与格式提示按宿主 formatValidation 复合语义处理；已有自定义 pattern 会遮蔽内置格式，冲突须先处理"),
     "formatMessage": string(label="格式校验提示内容", description="依赖最终 format 非 none；不得绕过复合语义授权单独写入"),
-    "formatValidation": PropertyRule(handler_required=True, label="格式校验及提示", description='成组配置 {format,message?}，message 最多 200 字符；format 枚举为 ' + '/'.join(INPUT_FORMATS) + '；省略 message 删除旧提示，clear/reset 写 none 并删除提示，unset 不支持；已有非空 pattern 时拒绝'),
+    "formatValidation": PropertyRule(handler_required=True, label="格式校验及提示", value_format=format_validation(INPUT_FORMAT_OPTIONS), description='成组配置 {format,message?}，message 最多 200 字符；format 枚举为 ' + '/'.join(INPUT_FORMATS) + '；省略 message 删除旧提示，clear/reset 写 none 并删除提示，unset 不支持；已有非空 pattern 时拒绝'),
 }
 
 

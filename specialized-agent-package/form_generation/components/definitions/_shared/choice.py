@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from ...common import PropertyRule, boolean, string
 from ...validation import reject, validate_schema
+from .display_formats import choice_options
 
 SINGLE_COMPONENTS = frozenset({"SelectSingle", "Radio.Group"})
 MULTI_COMPONENTS = frozenset({"SelectMulti", "CheckboxGroup"})
@@ -23,8 +24,8 @@ PROPERTIES = {
     "popupMatchSelectWidth": boolean(default=False, has_default=True, label="下拉菜单宽度限制"),
     "showSearch": boolean(default=False, has_default=True, label="可搜索"),
     "relatedParentField": PropertyRule(handler_required=True, saved_lock=True, reset=None, has_reset=True, label="关联父字段", description="自定义选项内的本表单静态关系，不需要远程接口；引用真实父组件和业务 value，按最终候选核验父子身份、关系及循环；清空删除局部关系，需宿主专用处理器，当前真实目录未开放"),
-    "enableColor": boolean(default=False, has_default=True, saved_lock=True, handler_required=True, label="颜色", aliases=("选项颜色", "启用颜色"), description="位于选项配置内；专用处理器原子同步 options.isColor/enableColor，关闭清空选项颜色；开启需已有色值或同批明确颜色补丁，不自行生成随机颜色"),
-    "options": PropertyRule(saved_lock=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), description="meta 中 label 为空白，所属 setter 标题为自定义选项；按已有 primaryKey 提交 label/disabled/color 补丁，保留原始数组或 dataSource 对象及未知键；完整对象仅在宿主明确授权相应结构时使用，不新增删除或更换 value，不改关联目录与父关系"),
+    "enableColor": boolean(default=False, has_default=True, saved_lock=True, handler_required=True, label="颜色", aliases=("选项颜色", "启用颜色"), options=((False, "关闭"), (True, "开启")), description="位于选项配置内；专用处理器原子同步 options.isColor/enableColor，关闭清空选项颜色；开启需已有色值或同批明确颜色补丁，不自行生成随机颜色"),
+    "options": PropertyRule(saved_lock=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), value_format=choice_options(), description="meta 中 label 为空白，所属 setter 标题为自定义选项；按已有 primaryKey 提交 label/disabled/color 补丁，保留原始数组或 dataSource 对象及未知键；完整对象仅在宿主明确授权相应结构时使用，不新增删除或更换 value，不改关联目录与父关系"),
 }
 
 

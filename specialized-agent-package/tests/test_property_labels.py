@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_proposal import compile_items
 from test_properties import change, host
 from test_form_field_list import assert_non_executable
@@ -34,7 +34,8 @@ class PropertyLabelTests(unittest.TestCase):
                 action = result["actions"][0]
                 self.assertEqual(action["payload"]["property"], prop)
                 self.assertEqual(action["payload"]["value"], value)
-                self.assertEqual(set(action["display"]), {"selectedByDefault", "effects"})
+                self.assertEqual(set(action["display"]), {"selectedByDefault", "effects", "property"})
+                self.assertEqual(action["display"]["property"]["label"], label)
                 self.assertEqual(context, before)
 
     def test_custom_title_panel_names_compile_with_switch_dependency(self):
@@ -191,7 +192,7 @@ class PropertyLabelTests(unittest.TestCase):
         refused = self.compile([change("组件尺寸", "small")], context)
         self.assertEqual(refused["status"], "unsupported", refused)
         assert_non_executable(self, refused)
-        self.assertIn("尺寸", visible["size"]["aliases"])
+        self.assertEqual(visible["size"]["aliases"], COMPONENTS.get_component_rules("Input").property_metadata("size")["aliases"])
         self.assertNotIn("isUnique", visible)
         self.assertNotIn("readOnlyDisplay", visible)
         self.assertNotIn("name", visible)

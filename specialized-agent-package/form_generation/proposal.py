@@ -9,7 +9,8 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from .action_rules import ACTION_KINDS, CLIENT_REF_PATTERN, action_capabilities, validate_action
-from .components import COMPONENT_ALIASES, FIELD_COMPONENTS, FLOW_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
+from .components import COMPONENT_ALIASES, FIELD_COMPONENTS, FLOW_COMPONENTS, CREATION_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
+from .creation import RESTRICTED_COMPONENTS, props_schema, requires_name, validate_creation
 from .host import (
     CapabilityUnavailable, component_catalog, component_names, node_index, reject_properties,
     require_component, target_node_id, validate_writable_props, writable_props,
@@ -17,12 +18,13 @@ from .host import (
 from .modes import canonical_canvas, require_flow
 from .reference import DESCRIPTION_KIND, DESCRIPTION_CAPABILITY, reference_capabilities, compile_component_description
 from .properties import compile_property_request, property_capabilities
-from .drafts import set_action_draft
+from .drafts import component_action_display, set_action_draft
 from .completion import FormInformationRequired, freeze_completion, normalize_field_options
 from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
 from .creation import (FieldConfigurationError, creation_version, field_properties_schema,
                        field_value_error, semantic_creation_in, validate_creation_properties,
                        validate_creation_action_versions)
+from .context_contract import validate_context_contract
 
 FORM_AGENT_PROTOCOL = "form-agent.v1"
 FORM_PROPOSAL_CONTRACT = "form_agent_proposal.v1"
@@ -42,24 +44,26 @@ _FIELD_CAPABILITY = "form.field.define"
 _FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
-def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+def proposal_capabilities(context: Mapping[str, Any] | None = None, *, components: list[str] | None = None) -> list[dict[str, Any]]:
     """Return controlled IR, narrowing generation to the current host catalog."""
     context = normalize_host_context(context) if context is not None else None
-    available = component_names(context.get("capabilities")) if context is not None else set(FIELD_COMPONENTS)
+    available = component_names(context.get("capabilities")) if context is not None else set(CREATION_COMPONENTS)
+    if components is not None:
+        available &= set(components)
     if context is not None:
         allowed = set()
         for component in available:
             try:
                 require_flow(context)
                 writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
-                if not {"label", "name"} <= writable:
+                if not ({"label", "name"} if requires_name(component) else {"label"}) <= writable:
                     continue
-                validate_writable_props(component, {"label": "", "name": ""}, context.get("capabilities"), creation=True, context=context)
+                validate_writable_props(component, {key: "" for key in ({"label", "name"} if requires_name(component) else {"label"})}, context.get("capabilities"), creation=True, context=context)
                 allowed.add(component)
             except CapabilityUnavailable:
                 pass
         available = allowed
-    components = [component for component in FIELD_COMPONENTS if component in available]
+    components = [component for component in CREATION_COMPONENTS if component in available]
     capabilities = [
         {
             "capability": "proposal.begin",
@@ -100,7 +104,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
             ),
             "slots_schema": {
                 "type": "object",
-                "required": ["client_ref", "component_name", "label", "name"],
+                "required": ["client_ref", "component_name", "label"],
                 "additionalProperties": False,
                 "properties": {
                     "client_ref": {
@@ -192,6 +196,26 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None) -> list[dict
             },
         },
     ]
+    field_schema = capabilities[1]["slots_schema"]
+    branches = []
+    for component in components:
+        writable = writable_props(component, context.get("capabilities"), creation=True, context=context) if context is not None else None
+        branch = deepcopy(field_schema)
+        branch["properties"]["component_name"] = {"const": component}
+        if requires_name(component):
+            branch["required"].append("name")
+        if component not in RESTRICTED_COMPONENTS:
+            branch["properties"]["props"] = props_schema(component, writable)
+        branches.append(branch)
+    merged_props = {}
+    for branch in branches:
+        for key, schema in branch["properties"].get("props", {}).get("properties", {}).items():
+            if key not in merged_props:
+                merged_props[key] = schema
+            elif merged_props[key] != schema:
+                merged_props[key] = {"anyOf": [merged_props[key], schema]}
+    field_schema["properties"]["props"] = {"type": "object", "additionalProperties": False, "properties": merged_props}
+    field_schema["oneOf"] = branches
     state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
     field_schema = state_schemas[_FIELD_CAPABILITY]
     state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["fields"]["items"] = deepcopy(field_schema)
@@ -256,10 +280,18 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     source = source if isinstance(source, Mapping) else {}
     capabilities = deepcopy(source.get("capabilities")) if isinstance(source.get("capabilities"), (Mapping, list)) else {}
     nested_capabilities = capabilities if isinstance(capabilities, Mapping) else {}
-    schema = _first_mapping(source, "currentSchema", "current_form_schema", "current_page_schema", "form_schema")
+    schema = _first_mapping(source, "currentSchema")
+    from .capability_profile import ResolvedCapabilities, resolve_profile
+    try:
+        profile = resolve_profile(capabilities, source)
+    except CapabilityUnavailable as error:
+        profile = {"capabilities": ResolvedCapabilities(diagnostic=(error.code, str(error)))}
+    capabilities = profile["capabilities"]
+    nested_capabilities = capabilities if isinstance(capabilities, Mapping) else {}
     return {
-        "requestId": _text(source.get("requestId") or source.get("request_id")),
-        "schemaVersion": _text(source.get("schemaVersion") or source.get("schema_version") or schema.get("schemaVersion"), FORM_SCHEMA_VERSION),
+        "snapshotScope": source.get("snapshotScope"),
+        "requestId": _text(source.get("requestId")),
+        "schemaVersion": _text(source.get("schemaVersion") or schema.get("schemaVersion"), FORM_SCHEMA_VERSION),
         "target": _first_mapping(source, "target"),
         "currentSchema": schema,
         "selection": _first_mapping(source, "selection"),
@@ -267,7 +299,8 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
         "capabilities": capabilities,
         "fieldNameRules": _first_mapping(source, "fieldNameRules") or deepcopy(nested_capabilities.get("fieldNameRules", {})),
         "optionRules": _first_mapping(source, "optionRules") or deepcopy(nested_capabilities.get("optionRules", {})),
-        "supportedActionVersions": deepcopy(source.get("supportedActionVersions")) if isinstance(source.get("supportedActionVersions"), (Mapping, list, str)) else {},
+        "supportedActionVersions": deepcopy(profile.get("supportedActionVersions", source.get("supportedActionVersions", {}))),
+        "supportedProposalVersions": deepcopy(profile.get("supportedProposalVersions", source.get("supportedProposalVersions", []))),
         "executionResult": deepcopy(source.get("executionResult")) if isinstance(source.get("executionResult"), Mapping) else {},
         "resolvedProperties": _first_mapping(source, "resolvedProperties"),
         "history": _first_mapping(source, "history"),
@@ -410,6 +443,8 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     if state == "unsupported":
         base["diagnostics"] = [_diagnostic(_text(slots.get("code"), "CAPABILITY_UNAVAILABLE"), summary)]
         return _completed(base)
+    if state == "begin":
+        validate_context_contract(context.get("capabilities"))
     if state == "no_change":
         return _completed(base)
     if state != "begin":
@@ -490,6 +525,9 @@ def _compile_form_fields(
         if not declared(declaration, "1.0"):
             raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", "新建确认要求 form.add_component 的 1.0 动作版本。")
         version = "1.0"
+    _require_profile_action_version(context, "form.add_component", version)
+    if mode == "replace_empty_form" and "propertyEditing" in context.get("capabilities", {}) and not declared(context.get("supportedProposalVersions"), FORM_PROPOSAL_CONTRACT):
+        raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "本轮宿主未开放新建提案协议。")
     supported_actions = _supported_actions(context)
     if "form.add_component" not in supported_actions:
         raise CapabilityUnavailable("ACTION_UNSUPPORTED", "宿主未声明 form.add_component，暂时无法生成完整表单。")
@@ -622,7 +660,7 @@ def _compile_field(
     client_ref = _text(slots.get("client_ref"))
     requested_component = _text(slots.get("component_name"))
     component = COMPONENT_ALIASES.get(requested_component, requested_component)
-    unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options", "properties"}
+    unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options", "properties", "props"}
     if unknown:
         prop = sorted(unknown)[0]
         prefix = "暂时还不支持禁用" if prop == "disabled" else "暂时还不支持所请求的属性"
@@ -638,22 +676,31 @@ def _compile_field(
         if not available_components(context):
             raise CapabilityUnavailable("MISSING_COMPONENT_CATALOG", "没有具备新增属性授权的可用组件，无法继续字段澄清。")
         raise FormInformationRequired(slots, "component_name", "需要确认字段的组件类型")
-    if component not in FIELD_COMPONENTS:
+    if component not in CREATION_COMPONENTS:
         raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"尚未登记组件新增规则: {component}。")
     require_component(component, context.get("capabilities"))
     if not label:
         raise FormInformationRequired(slots, "label", "字段 label 不能为空")
-    try:
-        _validate_field_name(name, context, seen_names)
-    except ValueError as error:
-        raise field_value_error(slots, "name", str(error)) from error
+    if requires_name(component) or name:
+        try:
+            _validate_field_name(name, context, seen_names)
+        except ValueError as error:
+            raise field_value_error(slots, "name", str(error)) from error
 
     if "required" in slots and type(slots["required"]) is not bool:
         raise field_value_error(slots, "required", "必须为布尔值。")
-    props: dict[str, Any] = {"label": label, "name": name}
+    extra = slots.get("props", {})
+    if "props" in slots and component in RESTRICTED_COMPONENTS:
+        reject_properties(component, {"props"}, "此组件仍使用既有基础字段槽位")
+    if not isinstance(extra, Mapping):
+        raise ValueError("字段 props 必须为有界对象")
+    duplicate = set(extra) & {key for key in ("label", "name", "required", "placeholder", "options") if key in slots}
+    if duplicate:
+        reject_properties(component, duplicate, "不得在槽位和props重复声明")
+    props: dict[str, Any] = {"label": label, **({"name": name} if name else {}), **deepcopy(dict(extra))}
     writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
     if ("required" in slots if preserve_unspecified_properties or slots.get("properties") else
-            "required" in writable or slots.get("required") is True or ("required" in slots and component != "Switch")):
+            "required" in writable or slots.get("required") is True or ("required" in slots and component != "Switch")) and "required" not in props:
         props["required"] = slots.get("required") is True
     placeholder = _text(slots.get("placeholder"))
     if placeholder:
@@ -663,7 +710,7 @@ def _compile_field(
     raw_options = slots.get("options")
     if component in OPTION_COMPONENTS:
         validate_writable_props(component, {"options": raw_options}, context.get("capabilities"), creation=True, context=context)
-        props["options"] = normalize_field_options(slots, context)
+        props["options"] = normalize_field_options(extra if "options" in extra else slots, context)
     elif isinstance(raw_options, list) and raw_options:
         raise ValueError(f"{component} 不支持 options")
     for prop, value in props.items():
@@ -671,11 +718,15 @@ def _compile_field(
             validate_writable_props(component, {prop: value}, context.get("capabilities"), creation=True, context=context)
         except CapabilityUnavailable as error:
             raise FieldConfigurationError(error.code, slots, prop, str(error)) from error
+    validate_creation(component, props, context)
     if "properties" in slots:
+        if isinstance(slots["properties"], Mapping) and set(props) & set(slots["properties"]):
+            prop = sorted(set(props) & set(slots["properties"]))[0]
+            raise FieldConfigurationError("PROPERTY_CONFLICT", slots, prop, "基础配置与扩展属性重复声明。")
         props.update(validate_creation_properties(component, props, slots["properties"], context, field=slots))
-
     seen_refs.add(client_ref)
-    seen_names.add(name)
+    if name:
+        seen_names.add(name)
     return {
         "clientRef": client_ref,
         "componentName": component,
@@ -714,6 +765,7 @@ def _compile_form_actions(
         action = _text(item.get("capability"))
         if action not in supported_actions:
             raise CapabilityUnavailable("ACTION_UNSUPPORTED", f"宿主未声明支持动作: {action}。")
+        _require_profile_action_version(context, action, version)
         action_slots = item.get("slots") if isinstance(item.get("slots"), Mapping) else {}
         payload = deepcopy(action_slots.get("payload")) if isinstance(action_slots.get("payload"), Mapping) else {}
         action_id = _text(action_slots.get("action_id"), f"action-{index:03d}")
@@ -738,10 +790,12 @@ def _compile_form_actions(
         references = _action_references(payload)
         dependencies = [previous["actionId"] for previous in actions
                         if previous["action"] == "form.add_component" and previous["payload"]["clientRef"] in references]
-        actions.append({"actionId": action_id, "action": action, "payload": payload, "dependsOn": dependencies})
+        node = existing_nodes.get(payload.get("nodeId") or payload.get("fieldId"), {})
+        actions.append({"actionId": action_id, "action": action, "payload": payload, "dependsOn": dependencies,
+                        "display": component_action_display(action, payload, node)})
         if action == "form.convert_component":
             from .conversion import CONVERSION_EFFECT
-            actions[-1]["display"] = {"selectedByDefault": True, "effects": [CONVERSION_EFFECT]}
+            actions[-1]["display"]["effects"] = [CONVERSION_EFFECT]
             base["catalogVersion"] = context.get("capabilities", {}).get("catalogVersion")
         client_ref = _text(payload.get("clientRef"))
         if action == "form.add_component" and client_ref:
@@ -909,6 +963,9 @@ def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[st
             target = payload.get("target", {})
             index = len(fields) if target.get("kind") == "root" and "index" not in target else _field_insertion_index(target, fields, context)
             field = {key: deepcopy(payload[key]) for key in ("clientRef", "componentName", "props") if key in payload}
+            if payload.get("componentName") not in RESTRICTED_COMPONENTS and requires_name(payload.get("componentName")):
+                _validate_field_name(payload.get("props", {}).get("name", ""), context,
+                    {node.get("props", {}).get("name") for node in fields if node.get("props", {}).get("name")})
             fields.insert(index, field)
             continue
         if kind not in {"form.update_component", "form.update_component_options", "form.convert_component", "form.remove_component", "form.move_component"}:
@@ -957,6 +1014,8 @@ def _normalize_options(value: Any, context: Mapping[str, Any]) -> list[dict[str,
     for item in value:
         if not isinstance(item, Mapping):
             raise ValueError("option 必须是对象")
+        if set(item) - {"label", "value"}:
+            reject_properties("options", set(item) - {"label", "value"}, "新增选项不能夹带身份或内部配置")
         if not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
             raise ValueError("option.label 和 option.value 必须为非空文本")
         label = _text(item.get("label"))
@@ -988,7 +1047,17 @@ def _validate_existing_schema(schema: Mapping[str, Any]) -> None:
             raise ValueError("完整 FormSchema 的节点必须包含 componentName")
 
 
+def _require_profile_action_version(context: Mapping[str, Any], action: str, version: str) -> None:
+    if "propertyEditing" in context.get("capabilities", {}) and not declared(context.get("supportedActionVersions", {}).get(action), version):
+        raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"本轮宿主未开放 {action} 的 {version}。")
+
+
 def _supported_actions(context: Mapping[str, Any]) -> set[str]:
+    caps = context.get("capabilities", {})
+    if "propertyEditing" in caps:
+        versions = context.get("supportedActionVersions", {})
+        return {action for action in caps.get("actions", [])
+                if isinstance(versions, Mapping) and isinstance(versions.get(action), list) and versions[action]}
     result: set[str] = set()
     _collect_action_names(context.get("capabilities"), result)
     _collect_action_names(context.get("supportedActionVersions"), result)

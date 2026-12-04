@@ -25,6 +25,9 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 2026-12-03 用户要求组件替换补确定性硬校验：有效 sourceFieldId、任一入库／保存锁优先于未保存标记，状态未知不转换；已入库禁止转换和同批删除加新增／转换绕过，普通删除独立受权限及引用校验。PC Flow 单层替换复用单条 form.convert_component，以 component_replacement.v1、atomic=true 和节点 canConvert 显式协商；受控 props 通过目标创建及语义规则整批校验，兼容迁移标题、占位、描述和已存储必填，不复制身份、绑定、专有配置或默认值。有引用拒绝，无真实选项先澄清；ai-chat 整体确认后由宿主副本校验、原位置重建、一次提交与一步撤销，保存独立。接口暂缓不解除，源码接入不代表安装部署；细节见包内动作规范。
 - 2026-12-01 用户明确多行文本 `Input.TextArea` 仅保留24项面板配置：字段标题、自定义标题、自定义标题文字、数据库字段名称、描述信息、描述显示方式、占位符、默认值、行数、禁止高度自撑、显示空行、显示计数器、快捷复制、解析超链接、必填、提示内容、编辑、显示、禁止手工编辑、隐藏标题、只读显示、文字对齐方式、字段标题位置、组件尺寸。数据库字段名称仍仅新增命名，已有字段身份禁改；其余对应23条语义。计数器仅使用复合 `textLengthLimit`，不单独开放 `showLimitHint/textMaxLength`；排除 `relatedField` 及其他内部／派生样式入口，宿主扩大授权也不能扩大本地规则。默认值公式继续暂缓。
 - 2026-12-01 用户明确数字 `NumberPicker` 仅保留25项面板配置及其子配置：字段标题、自定义标题、数据库字段名称、描述信息、描述显示方式、占位提示、默认值、小数位数、类型、金额大写、千位分隔符、步长、单位、选择关联表单字段、必填、最小值、最大值、编辑、显示、禁止手工编辑、隐藏标题、只读显示、文字对齐方式、字段标题位置、组件尺寸。自定义标题文字、金额大写显示及必填／范围提示属于相应子配置；已有数据库字段名称仍禁改，关联字段及公式配置继续暂缓。范围正常写入走 numericRange，不因本地叶子知识或宿主扩权改为独立叶子；原始新增／修改仅保留既有基础字段槽位，不绕过语义处理器。
+- 2026-12-02 用户明确要求批量打通33类已有组件的新增与属性配置；创建与已有属性授权独立，以受控本地规则和真实宿主目录取交集，不合成授权。新增可使用显式有界静态 props，不能夹带节点／选项身份、远程来源或公式；旧槽位与 props 的重复语义须明确拒绝，不隐式覆盖。辅助组件按真实类别处理，不强造普通字段 name／required／options；普通字段核心信息和真实选项的完整性澄清保持。新增扩展不扩大原始修改／转换、Grid／移动属性操作，也不解除接口配置暂缓；原 Input、Input.TextArea、NumberPicker 的已确认收口保留。逐类现状以包内组件目录及本轮验证为准，不把33类名称视为全部属性无条件可写。
+- 2026-12-02 用户明确选择富文本默认值开放安全静态HTML：常见格式按显式标签／属性／CSS／链接协议白名单校验，危险或未知内容整批拒绝、不strip改写原值；Agent与宿主使用同一 `_shared/safe_html.py` 合同，set/copy/reset及clear不得绕行宽松路径。公式暂缓独立保留，新增仍不开放模型直接传复杂默认；不顺带重构Renderer。
+- 2026-12-04 用户进一步确认：每轮不再传全量组件、属性操作、处理器及静态协议授权。唯一 `form_context.v2` 用 `profileRef` 引用包内从真实设计器导出的四模式能力基线，可附仅收窄的稀疏 restrictions；缺项继承已核验基线，未知引用／动态扩权拒绝，不兼容v1或完整目录。每轮 `snapshotScope=full` 与完整最新 `currentSchema` 必须保留所有画布节点、属性、选项、顺序及未保存改动，另保留动态节点策略、resolvedProperties、target/revision等；不得用历史会话或已保存快照替代。Agent先分析需求，再加载相关本地规则，编译始终使用独立完整快照。构建期通过根目录 `sync_component_contracts.py` 校验并同步执行定义与真实能力profile，详见包README及属性规范；不扩写能力，不更改最终提案／确认／Apply协议。
 - 跨项目修改前，先读取目标项目自己的 `AGENTS.md` 与相关规约；本文件不替代其他项目的约束。
 
 ## 2. 根目录文件导航
@@ -39,6 +42,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 | `external-publish-api-reference.md` | 平台对外调用参考：认证、invoke、SSE、Run、会话、附件等接口和事件 | 接入平台时按需查阅；本项目业务结构调整不能被写成平台已支持的新接口、事件或 SDK 能力 |
 | `package_agent.sh` | 一键生成上传 ZIP 的 Shell 命令入口 | 执行 `./package_agent.sh`，内部调用同目录的 `package_agent.py`；支持从其他工作目录调用 |
 | `package_agent.py` | 运行 Agent 测试、校验源码和导入完整性，生成上传 ZIP | 打包工具，不是业务协议规范；需要交付插件时使用 |
+| `sync_component_contracts.py` | 校验真实宿主导出的逐条及集合指纹，生成去重包内执行定义 | 构建期运行；`--check` 无写入检查重放一致，不信任未知格式或篡改定义 |
 | `canvas.json` | 本地表单画布数据样例 | 示例数据，不是规范或能力注册表；不能从示例中的具体业务标识推导通用规则 |
 | `aa.json` | 本地生成结果样例，供排查提案结构和重复数据 | 用户样例，不作为正式契约，不擅自覆盖或把其中结构推广为标准 |
 | `specialized-agent-package-*.zip` | 按插件版本生成的上传产物 | 从源码打包生成，不直接编辑 ZIP，也不以旧 ZIP 代替当前源码或规范 |
@@ -70,7 +74,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 1. 第三方开发指南约束平台 SDK 的真实用法；平台对外接口参考约束请求和事件。项目代码不能自行扩展这些平台能力。
 2. **本项目的动作类型、输出结构和用户确认流程，由本项目自己的业务契约文档维护**，不修改第三方开发指南，不要求协作者从某个 Agent 脚本中自行猜协议。
 3. 动作规范需要列明名称、payload、目标身份、位置、顺序、依赖、前置条件和错误语义；代码、示例和测试必须与规范一致。只在提示词里写约束，不代表协议已经被校验。
-4. 现有文档与源码可能记录先前实现。用户确认的新设计是本次实施目标；发现冲突时明确指出并同步相关文档、代码和测试，不能宣称尚未完成的设计已经生效。
+4. 现有文档与源码可能记录先前实现。用户确认的新设计是本次实施目标；发现冲突时明确指出并同步相关文档、代码和测试，不能宣称尚未完成的设计已经生效。2026-12-02批量接入后，指定本地宿主33类已有609条语义及1312条操作验证；单选框 `Radio.Group` 为20条非暂缓语义／47条操作，复选框为21条／49条。生成已有组件属性测试提示词时，应读取组件规范的当前接入记录，不得用更早“整组件未接入”的历史文字一律排除；实际运行仍须每轮 capabilities、节点和操作授权，不能把本地验证当线上部署。
 5. 未经确认，不另创动作同义名或第二套输出结构。页面动作与表单动作分属不同业务，不因操作含义相近就混用 payload 或执行器。
 6. 组件种类、属性、类型、默认值及支持范围必须有宿主真实源码、已核验资料或实际 capabilities 作为依据，不根据组件名称或常见控件经验自行猜测。现有 Agent 注册仅代表本地实现范围，不证明宿主支持；缺少依据时标为待核验，不擅自新增或推广。
 7. 能力缺失必须明确拒绝并说明原因，不能静默省略用户要求后返回可执行提案。例如姓名字段可使用 Input，但未声明禁用属性及写入规则时，应说明“暂时还不支持禁用”；不得猜 disabled/readOnly、擅自改成 edit=false/access 或用禁止手工编辑替代禁用。
@@ -81,7 +85,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 以下为统一实施的业务契约。Agent 与 ai-chat 按共同契约调整；2026-11-23 经用户确认，指定本地设计器已接入 PC Flow 属性草稿的解析、复验、原子应用与回执，不兼容旧结构。**本地接入不代表已经部署，未支持的组件、布局和规则等能力仍须明确拒绝**。
 
 - 最终 output 固定为 `{form_proposal: proposal}`；保留既有 `protocol/contractVersion`，`schemaVersion` 只作可选画布元数据。修改提案的 `mode/actionVersion/actions` 均位于 proposal 顶层，不再输出 `result`、`validation` 或重复字段/变更清单。
-- 每条动作为 `{actionId, action, payload, dependsOn, display}`；`dependsOn` 是 actionId 数组，`display.selectedByDefault` 为布尔值。属性变更另有 `preconditions.before={exists,value?}`；原状态只保留在此处，新值只保留在 payload。可选 `display.effects` 仅解释派生影响，不复制目标新值或执行指令。
+- 每条动作为 `{actionId, action, payload, dependsOn, display}`；`dependsOn` 是 actionId 数组，`display.selectedByDefault` 为布尔值。属性变更另有 `preconditions.before={exists,value?}`；原状态只保留在此处，新值只保留在 payload。可选 `display.effects` 仅解释派生影响，不复制目标新值或执行指令。属性动作的 `display.property={version:"1.0",label,options?,valueFormat?}` 由 Agent 规则确定性生成，仅提供中文展示元数据；ai-chat 通用投影，不再按组件重复维护属性翻译。普通字段修改的 `display.properties` 按原始属性键复用同结构规则，不维护另一份中文字典。实际新值仍只在 payload，宿主忽略展示元数据执行，独立打包的三端须分别更新。
 - 普通修改确认的 presentation 仅含 `kind/title`：新建使用 `shared.form-create-confirm`；已有表单的字段、属性和混合变更使用 `shared.form-change-confirm`。只读 `component_property_query` 保留 `readOnly/items` 且不含动作；`component_property_undo` 保留专用撤销展示，动作仍在顶层，不转普通确认卡。
 - 保留现有表单动作名称和语义，包括组件生命周期动作及 `form.apply_property_change`、`form.undo_property_transaction`；不另造同义名，不混用页面动作。模型输入 IR 不因输出调整而变化。
 - `set/copy` 的新值位于 payload.value；`clear/unset/reset` 不带 value，具体语义由已支持的组件规则与宿主处理器决定。不能附加 after 或第二份目标新值。
@@ -94,7 +98,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 
 ### 2026-11-25 PC 双确认补充契约
 
-本节规定当前唯一可写契约。已协商的新建使用 `form_agent_proposal.v1` / `1.0`、`replace_empty_form`、`shared.form-create-confirm`，仅纯新增。已有表单变更使用 `form_change_proposal.v1` / `form_change_actions.v1`、`append`、`shared.form-change-confirm`，actions 仍是唯一草稿，不改变动作 payload、before、dependsOn 或 display。
+本节规定当前唯一可写契约。已协商的新建使用 `form_agent_proposal.v1` / `1.0`、`replace_empty_form`、`shared.form-create-confirm`，仅纯新增。已有表单变更使用 `form_change_proposal.v1` / `form_change_actions.v1`、`append`、`shared.form-change-confirm`，actions 仍是唯一草稿，不改变动作 payload、before 或 dependsOn；display.property 按前述纯展示扩展提供同源中文元数据，不承载执行值。
 
 统一变更需同时声明 `capabilities.supportedProposalContracts` 包含新契约、`capabilities.supportedPresentationKinds` 包含新 kind、`capabilities.supportedActionVersions` 包含新动作版本（该键缺省才回退 context 顶层同名声明，显式空值不回退）；新建 kind 单独通过 supportedPresentationKinds 协商，新增动作仍需 1.0 授权。缺少任何必需能力时返回 unsupported，不回退旧契约、旧卡片或旧动作版本。查询与撤销保持独立专用路径；属性 rule/linkage 尚无已约定的新可写协议，明确拒绝。
 

@@ -7,7 +7,7 @@ the current real host exposes set/reset for defaults and set for option patches.
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_properties import change, run, host
 
 CHOICE = load_compiler_module("components.definitions._shared.choice")

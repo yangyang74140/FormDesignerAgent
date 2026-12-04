@@ -1,6 +1,8 @@
 # 尚不能通过 Agent 配置的组件属性
 
-更新时间：2026-12-03。
+更新时间：2026-12-04。
+
+2026-12-02 用户已授权批量打通33类组件的创建及已有属性配置；此前“十种基础字段／七槽位／仅属性登记”的条目是历史缺口，最新创建范围以[动作规范](./specialized-agent-package/specs/actions.md)与[组件目录](./specialized-agent-package/specs/components/README.md)为准。各项“宿主未接入”只在取得对应目录、处理器与真实联调证据后关闭，不能因批量授权自动改为全部完成。接口来源、远程资料、公式及监控等暂缓条目不随本轮解除；辅助类别、身份保护、保存锁及端／布局限制仍独立生效。
 
 本文记录组件属性的暂缓项、未实现路径和明确限制，供后续按条目补齐。通用转换流程见 [component-conversion.md](./component-conversion.md)，具体语义以[属性规范](./specialized-agent-package/specs/properties.md)及[组件目录](./specialized-agent-package/specs/components/README.md)为准。本文是维护记录，不是运行时白名单；增加、修改条目不会自动改变 Agent、宿主或 ai-chat。
 
@@ -18,6 +20,14 @@
 - 本文中的“监控字段”“函数公式”为用户原称呼；未在当前资料中唯一核验的面板标准名、组件、键名和接口明确保留待核验，不伪造别名或协议。
 
 后续可直接按条目 ID 提出任务，例如：“按 `related-input` 接入单行文本的选择关联表单字段，设计器路径为……”。一条实现任务仍需遵守目标项目规范和当前能力契约；没有外部项目修改授权时，先交付 Agent 已完成层和外部缺口。
+
+## 2026-12-02 批量接入更新
+
+用户清单33类已登记受控创建，新增及已有属性分别授权；逐类静态键见[创建矩阵](./specialized-agent-package/specs/components/README.md#2026-12-02-受控创建矩阵)。真实宿主当前33类共609条可配置语义，本地知识673条；不再将下面历史“整个组件目录未接入／十种／七槽位”的描述作为永久限制。Agent全套643项、真实context创建33类、HTML共享73例一致性已通过；宿主操作级完整报告1312条按property/operation/stored前后记录，与609目录全部advertised操作逐项闭合、缺失0；最终公共链路及跨端总验收由协调会话汇总。源码接入不表示已安装或部署。
+
+当前差集保持为：接口来源／函数公式／监控／目录及人员部门选择等暂缓项；PC不消费的移动align／multipleContentDisplay；PowerPoint未消费的displayMode／singleImageUpload；SelectMulti独立数量叶子以selectionLimit复合语义替代。关联数据会议时间仅支持已预配置日期的受控本表引用，需跨节点改必填／格式的切换清空仍拒绝，不伪装为接口暂缓或已经实现跨节点协议。新图／文件选择仍暂缓，已有图集处理不删除远程文件。
+
+只读规则说明持续可用，不要求query授权。真实目录本轮未新增readable/query，609条当前值查询实测均明确QUERY_UNSUPPORTED；上下文resolvedProperties不是查询卡授权，copy来源及专用查询／撤销展示不因本轮扩权自动开放。历史未接入条目按本节与[接入记录](./doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)更新，保留原证据和仍有效的暂缓／限制，不直接删除历史。
 
 ## 2. 状态口径
 
@@ -52,7 +62,7 @@
 | related-time | 时间 `TimePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 复核真实面板，配置需来源表单／字段接口；真实目录未开放；不混同本地时间边界的字段引用 | 同上，独立验证时间格式与类型约束 |
 | related-single | 下拉单选 `SelectSingle` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量复核面板与接口用途，真实属性目录未开放 | 同上，保留真实选项身份及关联引用 |
 | related-multi | 下拉复选 `SelectMulti` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量复核真实面板，真实属性目录未开放 | 同上，独立验证多值类型及关联引用 |
-| related-radio | 单选框 `Radio.Group` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识已登记，新属性路径不接受伪造来源对象；真实宿主未接入整个组件属性目录 | 用户明确恢复后接入来源资料、节点绑定及表单关联同步 |
+| related-radio | 单选框 `Radio.Group` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识已登记，新属性路径不接受伪造来源对象；2026-12-02 宿主其他20条属性已本地接入，本项仍未授权 | 用户明确恢复后接入来源资料、节点绑定及表单关联同步 |
 | related-checkbox | 复选框 `CheckboxGroup` | 选择关联表单字段／`relatedField` | 同上；多值字段类型兼容另核验 | 同上 |
 | option-association | 单选框／下拉单选 | 选项内关联知识库目录／`associateDirectory` | 按约定暂缓；配置需目录接口，普通选项文字／颜色补丁保留既有目录，不允许手填 ID 或改写关联配置 | 核验目录接口、权限、身份与处理器；本表单静态关联父字段另见 choice-parent-relation，不能混同 |
 
@@ -138,12 +148,12 @@
 | upload-property-path | 附件 `Upload` | 格式／大小／数量／显示设置／默认附件启停等 | 本地已完成；12-02基础新增label/name/required与基础语义单独接入；29条本地规则不要求上传服务作为静态配置前提，显示设置和关闭默认附件清列表仍需原子handler | 继续接真实schema／专用handler和最终草稿应用；原始附件值与文件服务资料不开放，创建空控件不代表上传服务已生效 |
 | cascader-mobile-display | 级联选择 `CascaderSelect` | 隐藏 `multipleContentDisplay` | 本地知识已登记，PC Flow写入明确拒绝；移动Renderer消费space/wrap，当前Agent语义属性不支持mobile | 如需移动属性操作，先核验并扩展专用处理器与模式契约，不能仅补devices授权 |
 | upload-legacy-default | 附件 `Upload` | 历史 `defaultAttachment` 遮蔽启停 | 相关默认附件请求明确澄清；本地不擅自删除兼容键，非默认请求不受影响 | 宿主按明确迁移需求解决冲突，勿用关闭新开关宣称旧默认已停用 |
-| checkbox-property-path | 复选框 `CheckboxGroup` | 已有节点的语义属性配置 | 本地已完成、外部待接入；2026-11-30 全量核验后登记公共属性、排列方式、反选、选项／默认值及颜色规则；历史仅基础生成状态保留于本条 | 真实宿主增加组件属性目录、专用 handler、模型输入与确认卡／应用证据；不能用本地 fixture 代替接入 |
-| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 本地已完成、外部属性待接入；新增生成／选项／属性／知识注册，排列方式与单选默认规则有独立来源测试；真实 create 与 properties 分别授权 | 真实宿主 create 白名单、属性目录及应用处理器接入；基础新增与扩展语义新增分别遵守 create.writableProps 和 create.properties 授权，不借已有属性目录扩权 |
-| choice-color-handler | 四种选项组件 | 选项内颜色／`enableColor` 与 `options.isColor` | 本地有专用原子模拟、默认、缺色澄清和保存锁；真实目录未有颜色开关处理器，仅下拉支持单项 color 补丁；历史数组迁移未开放 | 接入有界 schema 和成组处理器、原子清色／启色、确认卡及最终草稿复验；开启缺色不能伪造随机色 |
-| choice-shared-host | 四种选项组件 | 自定义标题、文字、只读显示、公共名称等 | 本地已复核；下拉真实目录未登记自定义标题／文字／只读显示，单／复选框整个属性目录未接入；确认卡使用真实目录，模型补名不等于展示同步 | 接入真实目录和处理器，名称逐项对齐面板，并验证消费端安装产物 |
-| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；本地有界关系处理与最终候选校验，真实宿主未有专用属性目录／handler；不作为接口暂缓 | 接入真实 schema／operations／处理器、父子选项引用与循环复验，原子清空关系；12-03新增语义目录尚未开放此配置，不能因properties可承载就推导授权 |
-| choice-option-patches | 四种选项组件 | `options` 文字、启停、颜色与默认项 | 本地已完成数组补丁与原快照形态保留；真实下拉目录可用 option-patches.v1/select-default.v1，单／复选框待接入；query/copy 等按真实 operations，不继承测试授权 | 后续扩展完整选项编辑前核验身份／引用；默认项与显式停用冲突整批拒绝；原始选项动作尚非等价安全路径 |
+| checkbox-property-path | 复选框 `CheckboxGroup` | 已有节点的语义属性配置 | 2026-11-30历史缺口已于2026-12-02批量接入补齐：真实目录21条非暂缓语义、49条实际存储操作验证通过，公共属性、排列、反选、选项／默认值、颜色及静态父关系均有处理器 | 每轮验证真实目录和节点授权；保存锁、身份、引用、接口暂缓及PC Flow保持，未代表部署 |
+| radio-property-path | 单选框 `Radio.Group` | 基础生成及已有语义属性 | 历史外部待接入缺口于2026-12-02本地补齐：指定宿主 Flow create 白名单及20条非暂缓 PC Flow 属性、颜色和静态父关系处理器；真实 context→Python→Store 验证，不代表部署 | 使用更新宿主携最新 context 重发；保留保存锁、身份保护、模式与暂缓项，新增按受控创建矩阵独立校验；当前宿主类型检查／构建受既有聊天包 loading 子入口缺失阻断 |
+| choice-color-handler | 四种选项组件 | 选项内颜色／`enableColor` 与 `options.isColor` | 2026-12-02已补齐四组件真实目录、有界schema及颜色处理器，set/reset实际存储已验证；历史缺处理器状态关闭，历史数组迁移仍未开放 | 开启缺色须澄清、不随机配色；保留保存锁和最终候选复验 |
+| choice-shared-host | 四种选项组件 | 自定义标题、文字、只读显示、公共名称等 | 2026-12-02四组件适用公共子集均已接入；自定义标题／文字／只读显示及名称按真实目录，实际存储证据已覆盖，不再是整个目录缺失 | 同批依赖、节点授权及消费端安装独立验证；模型补名本身不授予能力 |
+| choice-parent-relation | 四种选项组件 | 自定义选项内关联父字段／`options.relatedParentField` | 本表单静态配置，无远程接口依赖；2026-12-02四组件专用目录／handler与set/clear/reset存储验证已完成，不作为接口暂缓 | 保留父子身份、业务值、循环与候选复验；不能表达安全跨节点依赖的改绑先解除再建立，12-03新增语义目录仍未开放父关系，不能从已有属性授权推导创建授权 |
+| choice-option-patches | 四种选项组件 | `options` 文字、启停、颜色与默认项 | 2026-12-02四组件真实选项补丁、默认值与颜色路径均已接入，209条属性操作（47＋49＋54＋59）整体存储证据全部通过；query/copy未因此开放 | 不增删选项、不改身份或顺序；默认项与显式停用冲突整批拒绝；原始选项动作不是等价安全路径 |
 | button-property-host | 按钮 `CustomButton` | 字段标题、自定义标题、显示、按钮文字／类型／尺寸／状态／颜色与事件 | 本地11条语义已登记，静态HTTP(S)外链及四种打开方式、参数、尺寸、名称、启停、排序已完成有界规则；真实宿主整个组件目录未接入。显示以access.visible为权威，旧props.display遮蔽保留澄清 | 接真实目录及按钮事件递归有界schema／专用原子处理器、旧显示兼容来源和最终草稿复验；不扩新增范围，不把配置视作执行事件 |
 | helper-property-host | 文本CustomText／分割线Divider／描述文本CustomParagraph | 全部本地辅助规则、主题与兼容颜色、内容对齐 | 本地24条规则已登记；真实宿主缺目录，需按真实公共子集和专用原子副作用接入；不能把textAlign内容居中当成标题对齐 | 真实目录／schema／handlers及resolvedProperties来源、勾选依赖与候选状态完整复验；保留富文本受控范围 |
 | media-property-host | 图片上传ImageUpload／轮播图CustomSlider | 上传类型／数量／默认开关、图集、速度及效果 | 本地23／8条语义已登记；真实宿主整个目录未接入，图片选择来源与静态配置分开 | 真实有界目录／handler、图片身份及清理语义、最终草稿复验；不将静态规则作为上传或文件权限授权 |

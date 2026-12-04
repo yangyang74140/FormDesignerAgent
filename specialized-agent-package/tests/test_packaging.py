@@ -104,6 +104,10 @@ class PackagingTests(unittest.TestCase):
                 from test_form_field_list import blank_context
 
                 async def generate(**kwargs):
+                    if kwargs["allowed_capabilities"][0]["capability"] == "form.requirements.analyze":
+                        return SimpleNamespace(**kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
+                            "components": ["Input"], "properties": [], "node_ids": [],
+                        }}, None))
                     return SimpleNamespace(**kwargs["compiler"]({"plan_items": [
                         {"capability": "proposal.begin", "slots": {
                             "request_intent": "form_creation", "summary": "生成学号字段。", "result_kind": "form_fields", "mode": "replace_empty_form",
@@ -113,7 +117,11 @@ class PackagingTests(unittest.TestCase):
                         }},
                     ]}, None))
 
-                step = SimpleNamespace(inputs="生成学生表", context=blank_context(),
+                profile = importlib.import_module(f"{name}.form_generation.components.definitions._shared.capability_profiles")
+                creation_context = {"snapshotScope": "full", "currentSchema": {"fields": []},
+                    "target": {"schemaId": "form-1", "revision": "rev-1"}, "canvas": {"isBlank": True},
+                    "capabilities": {"contextVersion": "form_context.v2", "profileRef": profile.PROFILE_REF}}
+                step = SimpleNamespace(inputs="生成学生表", context=creation_context,
                                        native_capability=SimpleNamespace(generate=generate))
                 result = asyncio.run(definition.generate_form_proposal(step))
                 self.assertEqual(result["status"], "completed", result)
@@ -127,17 +135,9 @@ class PackagingTests(unittest.TestCase):
                 property_context = {
                     "target": {"schemaId": "form-1", "revision": "rev-1"},
                     "currentSchema": {"fields": [{"id": "reason", "componentName": "Input", "props": {"label": "事由"}}]},
-                    "capabilities": {
-                        "supportedProposalContracts": ["form_change_proposal.v1"],
-                        "supportedPresentationKinds": ["shared.form-change-confirm"],
-                        "supportedActionVersions": ["form_change_actions.v1"],
-                        "catalogVersion": "test-catalog",
-                        "components": {"Input": {"properties": {"required": {
-                            "operations": ["set"], "valueSchema": {"type": "boolean"},
-                        }}}},
-                        "nodePolicies": {"reason": {"canModify": True, "allowedProperties": ["required"]}},
-                    },
-                    "supportedActionVersions": {"form.apply_property_change": ["form_property_actions.v1"]},
+                    "snapshotScope": "full",
+                    "capabilities": {"contextVersion": "form_context.v2", "profileRef": profile.PROFILE_REF},
+                    "nodePolicies": {"reason": {"canModify": True, "allowedProperties": ["required"]}},
                 }
                 property_result = compiler.compile_form_proposal({"plan_items": [
                     {"capability": "proposal.begin", "slots": {"summary": "设置必填", "result_kind": "property_changes"}},
@@ -208,6 +208,9 @@ class PackagingTests(unittest.TestCase):
             names = set(archive.namelist())
         self.assertIn("form_generation/action_rules/component.py", names)
         self.assertIn("form_generation/components/__init__.py", names)
+        self.assertIn("form_generation/capability_profile.py", names)
+        self.assertIn("form_generation/components/definitions/_shared/capability_profiles.py", names)
+        self.assertIn("form_generation/components/definitions/_shared/execution_contracts.py", names)
         for module in ("Input", "InputTextArea", "NumberPicker", "DatePicker", "TimePicker", "SelectSingle", "SelectMulti", "RangePicker", "CascaderSelect", "Upload", "CustomText", "CustomButton", "Divider", "ImageUpload", "Switch", "CustomParagraph", "CustomSlider", "Rating"):
             self.assertIn(f"form_generation/components/definitions/{module}.py", names)
         for module in ("text", "temporal", "choice", "helper"):

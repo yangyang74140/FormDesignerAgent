@@ -1,6 +1,8 @@
 # 文本、分割线与描述文本
 
-2026-11-30 从用户指定设计器 `frontend/ts-ui-ai-form-frontend` 的当前磁盘源码核验 `CustomText`（文本）、`Divider`（分割线）、`CustomParagraph`（描述文本）。提交为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，外部已有改动仅 `packages/form-designer/package.json`；本次保持外部只读、未调用接口。稳定业务规则由三个同名组件模块维护，共享的 helper 子集由 `definitions/_shared/helper.py` 复用。2026-12-02 三类已登记基础新增 label/name，并保留真实 helper 类别；七槽位与 PC Flow 属性操作范围不变。下文只属性／未接入的记录为原核验时点，复杂配置仍按实际宿主处理器授权；当前新增见[组件目录](./README.md#基础新增范围2026-12-02)。
+2026-12-02 更新：三类辅助组件已纳入受控创建，不强造name/required/options；静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)，实际接入验证见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文未新增／目录缺失为此前转换时点；不以helper的isLinkageContainer标记冒充结构容器或更改身份；模板空态及七槽位之外的静态键仍逐项取创建授权交集。
+
+2026-11-30 从用户指定设计器 `frontend/ts-ui-ai-form-frontend` 的当前磁盘源码核验 `CustomText`（文本）、`Divider`（分割线）、`CustomParagraph`（描述文本）。提交为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，外部已有改动仅 `packages/form-designer/package.json`；本次保持外部只读、未调用接口。稳定业务规则由三个同名组件模块维护，共享的 helper 子集由 `definitions/_shared/helper.py` 复用。当时只有属性及知识路径，未扩展十种基础字段、七槽位 IR 或全局 PC Flow 属性操作范围；当前创建和属性接入按上段及创建矩阵判断。
 
 ## 来源与身份
 

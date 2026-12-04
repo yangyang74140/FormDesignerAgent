@@ -1,97 +1,141 @@
-"""Expose mode-compatible candidates without changing compiler authorization."""
+"""Build small model views; compiler authorization always uses the host snapshot."""
+from __future__ import annotations
 
 from copy import deepcopy
 from typing import Any, Mapping
 
-from .components import PROPERTY_COMPONENTS, get_component_rules
+from .components import COMPONENT_LABELS, PROPERTY_COMPONENTS, get_component_rules
 from .components.validation import Rejected, validate_schema
-from .host import component_catalog
+from .context_contract import execution_definition
+from .host import component_catalog, node_index, writable_props
 from .modes import CapabilityUnavailable, canonical_canvas, require_flow, validate_scope
 
 
-def model_host_context(context: Mapping[str, Any]) -> dict[str, Any]:
-    result = deepcopy(dict(context))
+def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
+    from .proposal import normalize_host_context
+    context = normalize_host_context(context)
+    catalog = component_catalog(context.get("capabilities"))
+    nodes = []
+    for node_id, node in node_index(context.get("currentSchema", {})).items():
+        props = node.get("props", {})
+        nodes.append({"nodeId": node_id, "componentName": node.get("componentName"),
+                      **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
+    return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
+            "nodes": nodes, "components": [{"componentName": name, "label": label,
+                "hostDeclared": name in catalog and catalog[name].get("supported") is not False}
+                for name, label in COMPONENT_LABELS.items()]}
+
+
+def _property_view(component: str, prop: str, metadata: Mapping[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
+    rules = get_component_rules(component)
+    prop = rules.canonical_property(prop)
+    if prop not in rules.properties:
+        raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component}.{prop} 未登记。")
+    grant = metadata.get("properties", {}).get(prop)
+    if not isinstance(grant, Mapping) or grant.get("supported") is False:
+        raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component}.{prop} 未获宿主授权。")
+    require_flow(context, properties=True)
+    definition = execution_definition(component, prop, grant, context.get("capabilities", {}).get("propertyRules", {}))
+    validate_scope(definition, context, f"{component}.{prop}")
+    rule = rules.properties[prop]
+    display = rules.property_metadata(prop)
+    if "options" in display:
+        options = []
+        for option in display["options"]:
+            try:
+                validate_schema(option["value"], definition["valueSchema"])
+                options.append(option)
+            except Rejected:
+                pass
+        display["options"] = options
+    return {**{key: deepcopy(definition[key]) for key in ("operations", "valueSchema", "default", "clearValue", "reset", "writable", "readable") if key in definition},
+            **display, "description": rule.description,
+            "dependencies": list(rules.dependencies(prop))}
+
+
+def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    from .proposal import normalize_host_context
+    context = normalize_host_context(context)
+    if scope is None:
+        catalog = component_catalog(context.get("capabilities"))
+        scope = {"components": list(catalog), "properties": [
+            {"component_name": name, "property": prop}
+            for name, metadata in catalog.items() if name in PROPERTY_COMPONENTS
+            for prop in metadata.get("properties", {})],
+            "node_ids": list(node_index(context.get("currentSchema", {}))),
+        }
+    result = {key: deepcopy(context[key]) for key in (
+        "requestId", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
+        "supportedActionVersions", "executionResult", "history", "rules", "linkages") if key in context}
     result["canvas"] = canonical_canvas(context.get("canvas"))
-    caps = result.get("capabilities")
-    if not isinstance(caps, dict):
-        return result
+    nodes = set(scope.get("node_ids", []))
+    requested = {}
+    for item in scope.get("properties", []) if not scope.get("knowledge_only") else []:
+        requested.setdefault(item["component_name"], set()).add(item["property"])
+    names = set(scope.get("components", [])) | set(requested)
+    schema = context.get("currentSchema", {})
+    result["currentSchema"] = {key: deepcopy(value) for key, value in schema.items() if key != "fields"}
+    result["currentSchema"]["fields"] = [deepcopy(node) if node.get("id") in nodes else {
+        key: deepcopy(value) for key, value in node.items() if key in ("id", "componentName", "componentCategory")
+    } | {"props": {key: deepcopy(value) for key, value in node.get("props", {}).items() if key in ("label", "name", "enableCustomTitle", "customTitle")}}
+        for node in schema.get("fields", [])]
+    caps = context.get("capabilities", {})
+    result["capabilities"] = {key: deepcopy(caps[key]) for key in (
+        "contextVersion", "catalogVersion", "supportedProposalContracts", "supportedActionVersions", "supportedPresentationKinds", "actions", "propertyEditing", "componentCreation", "unsupportedIntents",
+        "validators", "validationCatalog", "remoteValidators", "functions", "formulaFunctions", "functionCatalog", "dataSources", "dataSourceCatalog", "queries") if key in caps}
+    result["resolvedProperties"] = {key: deepcopy(value) for key, value in context.get("resolvedProperties", {}).items() if key in nodes}
+    result["nodePolicies"] = {key: deepcopy(value) for key, value in context.get("nodePolicies", {}).items() if key in nodes}
     catalog = component_catalog(caps)
     filtered = {}
+    unavailable = [{"componentName": name, "reason": "本轮宿主未声明该组件。"} for name in sorted(names - catalog.keys())]
     for name, metadata in catalog.items():
+        if name not in names:
+            continue
         try:
-            device, _ = require_flow(context)
+            require_flow(context)
             validate_scope(metadata, context, name)
             if metadata.get("supported") is False:
-                continue
-        except CapabilityUnavailable:
+                raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "本轮宿主明确关闭该组件。")
+        except CapabilityUnavailable as error:
+            unavailable.append({"componentName": name, "reason": str(error)})
             continue
-        metadata = deepcopy(metadata)
-        sources = [metadata]
-        if "create" in metadata:
-            create = metadata["create"]
+        visible = {key: deepcopy(metadata[key]) for key in ("componentLabel", "devices", "layouts", "supported") if key in metadata}
+        if "writableProps" in metadata:
             try:
-                if not isinstance(create, Mapping) or create.get("supported") is False:
-                    raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "新增未开放")
-                validate_scope(create, context, name)
-                sources.append(create)
+                allowed = writable_props(name, caps, context=context)
+                visible["writableProps"] = [prop for prop in metadata["writableProps"] if prop in allowed]
             except CapabilityUnavailable:
-                metadata["create"] = {"supported": False, "writableProps": []}
-        for source in sources:
-            if name in PROPERTY_COMPONENTS:
-                local = get_component_rules(name).raw_property_names(creation=source is not metadata or "create" not in metadata)
-                if local is not None:
-                    for key in ("writableProps", "editableProps"):
-                        if isinstance(source.get(key), list):
-                            source[key] = [prop for prop in source[key] if prop in local]
-            definitions = source.get("properties")
-            if not isinstance(definitions, dict):
-                continue
-            allowed = {}
-            unregistered = set()
-            for prop, definition in definitions.items():
-                try:
-                    if not isinstance(definition, Mapping) or definition.get("supported") is False:
+                visible["writableProps"] = []
+        try:
+            allowed = writable_props(name, caps, creation=True, context=context)
+            visible["create"] = {"writableProps": [prop for prop in metadata["create"]["writableProps"] if prop in allowed]}
+        except CapabilityUnavailable:
+            visible["create"] = {"supported": False, "writableProps": []}
+        if name in PROPERTY_COMPONENTS and isinstance(metadata.get("create"), Mapping):
+            from .creation import creation_enabled, locally_creatable, validate_creation_definition
+            definitions = metadata["create"].get("properties")
+            if creation_enabled(context) and isinstance(definitions, Mapping):
+                creation_props = {}
+                for prop, definition in definitions.items():
+                    if not locally_creatable(name, prop):
                         continue
-                    validate_scope(definition, context, f"{name}.{prop}")
-                    if name in PROPERTY_COMPONENTS:
-                        rules = get_component_rules(name)
-                        if source is not metadata:
-                            from .creation import creation_enabled, locally_creatable, validate_creation_definition
-                            if not creation_enabled(context) or not locally_creatable(name, prop):
-                                continue
-                            validate_creation_definition(name, prop, definition, context)
-                        elif rules.canonical_property(prop) not in rules.properties:
-                            unregistered.add(prop)
-                            continue
-                        display = rules.property_metadata(prop)
-                        if display:
-                            aliases = definition.get("aliases", [])
-                            display["aliases"] = list(dict.fromkeys([
-                                *display["aliases"],
-                                *([alias for alias in aliases if isinstance(alias, str)] if isinstance(aliases, list) else []),
-                            ]))
-                            schema = definition.get("valueSchema", definition.get("schema"))
-                            if schema and "options" in display:
-                                options = []
-                                for option in display["options"]:
-                                    try:
-                                        validate_schema(option["value"], schema)
-                                        options.append(option)
-                                    except Rejected:
-                                        continue
-                                display["options"] = options
-                            definition = {**definition, **display}
-                    allowed[prop] = definition
-                except (CapabilityUnavailable, Rejected):
-                    continue
-            source["properties"] = allowed
-            for key in ("writableProps", "editableProps"):
-                if isinstance(source.get(key), list):
-                    source[key] = [p for p in source[key] if p not in definitions or p in allowed or p in unregistered]
-        if device != "pc":
-            metadata.pop("properties", None)
-        filtered[name] = metadata
-    for key in ("componentCatalog", "componentCapabilities"):
-        caps.pop(key, None)
-    caps["components"] = filtered
+                    try:
+                        schema = validate_creation_definition(name, prop, definition, context)
+                    except (CapabilityUnavailable, Rejected):
+                        continue
+                    display = get_component_rules(name).property_metadata(prop)
+                    creation_props[prop] = {"valueSchema": deepcopy(schema), **display}
+                if creation_props and visible["create"].get("supported") is not False:
+                    visible["create"]["properties"] = creation_props
+        if name in PROPERTY_COMPONENTS:
+            visible["properties"] = {}
+            for prop in sorted(requested.get(name, [])):
+                try:
+                    canonical = get_component_rules(name).canonical_property(prop)
+                    visible["properties"][canonical] = _property_view(name, prop, metadata, context)
+                except (CapabilityUnavailable, Rejected) as error:
+                    unavailable.append({"componentName": name, "property": prop, "reason": str(error)})
+        filtered[name] = visible
+    result["capabilities"]["components"] = filtered
+    result["unavailableRequirements"] = unavailable
     return result

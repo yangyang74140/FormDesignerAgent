@@ -6,6 +6,7 @@ from typing import Any, Mapping
 from ..common import PropertyRule, boolean
 from ..validation import validate_schema
 from ._shared import choice
+from ._shared.display_formats import choice_default
 from ._shared.choice import (
     dependencies, effects, matches, read_options, simulate,
     validate_candidate, validate_compound,
@@ -15,7 +16,7 @@ PROPERTIES = {
     **choice.PROPERTIES,
     "defaultValue": PropertyRule(
         {"type": "string", "maxLength": 100}, default="", has_default=True,
-        unvalidated_operations=("clear", "reset"), label="默认值", aliases=("默认选项",),
+        unvalidated_operations=("clear", "reset"), label="默认值", aliases=("默认选项",), value_format=choice_default(multiple=False),
         description="单个真实选项业务 value 字符串，空串表示无默认项；clear/reset 写空串并清空所有 activeKey；设置默认项同步 activeKey 并启用所选项，已有 defaultValueConfig 同步为 custom/undefined；不生成公式或猜测选项身份",
     ),
     "allowClear": boolean(

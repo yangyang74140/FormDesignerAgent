@@ -8,7 +8,7 @@ rule-test authorization; it does not describe a deployed designer capability.
 from copy import deepcopy
 import unittest
 
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_component_reference import describe
 from test_form_field_list import assert_action_draft, assert_non_executable, blank_context, compile_fields
 from test_properties import change
@@ -132,8 +132,8 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             before = deepcopy(context)
             definitions = context["capabilities"]["components"][component]["properties"]
             model = MODEL.model_host_context(context)["capabilities"]["components"][component]["properties"]
-            self.assertEqual(set(model), set(definitions))
-            for prop in EXPECTED[component]:
+            self.assertEqual(set(model), set(definitions) - {"relatedField", "relatedParentField"})
+            for prop in set(model):
                 self.assertEqual(model[prop]["label"], LABELS[prop])
             self.assertEqual(model["direction"]["options"], [{"value": "horizontal", "label": "横向排列"}, {"value": "vertical", "label": "纵向排列"}])
             self.assertEqual(context, before)

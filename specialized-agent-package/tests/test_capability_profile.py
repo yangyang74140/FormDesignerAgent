@@ -1,0 +1,625 @@
+"""Production form_context.v2 regressions, without the legacy fixture adapter."""
+from copy import deepcopy
+import hashlib
+import json
+import unittest
+
+from compiler_package import load_compiler_module
+
+PROFILE = load_compiler_module("capability_profile")
+BASELINE = load_compiler_module("components.definitions._shared.capability_profiles")
+CONTRACT = load_compiler_module("context_contract")
+PROPOSAL = load_compiler_module("proposal")
+PROPERTIES = load_compiler_module("properties")
+MODEL = load_compiler_module("model_context")
+ACTIONS = load_compiler_module("action_rules")
+MODES = load_compiler_module("modes")
+
+
+def host(device="pc", layout="flow"):
+    return {
+        "requestId": "profile-round-1",
+        "snapshotScope": "full",
+        "target": {"schemaId": "profile-form", "formId": "saved-form", "revision": "r1"},
+        "canvas": {"deviceMode": device, "layoutMode": layout, "isBlank": False},
+        "currentSchema": {"fields": [{
+            "id": "existing", "componentName": "Input", "saved": False,
+            "props": {"label": "原姓名", "name": "existing_name", "placeholder": "未保存提示"},
+        }]},
+        "selection": {"nodeId": "existing"},
+        "nodePolicies": {"existing": policy("Input")},
+        "capabilities": {"contextVersion": "form_context.v2", "profileRef": BASELINE.PROFILE_REF},
+    }
+
+
+def policy(component):
+    return {"canRead": True, "canModify": True, "saved": False, "disabledName": False,
+            "allowedProperties": list(CONTRACT.COMPONENT_DEFINITIONS[component])}
+
+
+def begin(kind, **slots):
+    return {"capability": "proposal.begin", "slots": {"summary": "本轮变更", "result_kind": kind, **slots}}
+
+
+def change(prop="label", value="新姓名", node="existing", operation="set"):
+    slots = {"node_id": node, "property": prop, "operation": operation}
+    if operation == "set":
+        slots["value"] = value
+    return {"capability": "form.property.change", "slots": slots}
+
+
+def property_ir(*items):
+    return {"plan_items": [begin("property_changes"), *(items or (change(),))]}
+
+
+def field_ir(placeholder=None, mode="append"):
+    slots = {"client_ref": "added", "component_name": "Input", "label": "新增姓名",
+             "name": "added_name", "required": False}
+    if placeholder is not None:
+        slots["placeholder"] = placeholder
+    return {"plan_items": [begin("form_fields", mode=mode),
+                           {"capability": "form.field.define", "slots": slots}]}
+
+
+def raw_ir(action="form.update_component", payload=None):
+    if payload is None:
+        payload = {"nodeId": "existing", "changes": {"label": "原始修改姓名"}}
+    return {"plan_items": [begin("form_actions", mode="append"),
+                           {"capability": action, "slots": {"payload": payload}}]}
+
+
+def restrict(context, capabilities=None, **profile_restrictions):
+    if capabilities is not None:
+        profile_restrictions["capabilities"] = capabilities
+    context["capabilities"]["restrictions"] = profile_restrictions
+    return context
+
+
+def compile_proposal(context, ir=None, **kwargs):
+    return PROPOSAL.compile_form_proposal(ir or property_ir(), context, **kwargs)["output"]["form_proposal"]
+
+
+def compile_property(context, ir=None):
+    return PROPERTIES.compile_property_request((ir or property_ir())["plan_items"], context,
+        {"protocol": "form-agent.v1", "schemaVersion": "1.1.0", "proposalId": "profile-property"})
+
+
+class CapabilityProfileTests(unittest.TestCase):
+    def ready(self, result):
+        self.assertEqual(result["status"], "ready", result)
+        self.assertTrue(result.get("actions"), result)
+        return result["actions"]
+
+    def refused(self, result, code=None):
+        self.assertEqual(result["status"], "unsupported", result)
+        self.assertNotIn("actions", result)
+        if code is not None:
+            self.assertEqual(result["diagnostics"][0]["code"], code, result)
+
+    def test_verified_digest_binds_all_four_modes_and_rule_reference(self):
+        self.assertEqual(set(BASELINE.CAPABILITY_PROFILES), {"pc/flow", "pc/grid", "mobile/flow", "mobile/grid"})
+        binding = {"profileVersion": "designer-capabilities.v1", "propertyRulesRef": BASELINE.PROPERTY_RULES_REF,
+                   "modes": BASELINE.CAPABILITY_PROFILES}
+        canonical = json.dumps(binding, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        self.assertEqual(BASELINE.PROFILE_REF, "sha256:" + hashlib.sha256(canonical).hexdigest())
+        self.assertEqual(BASELINE.PROPERTY_RULES_REF, CONTRACT.RULESET_REF)
+        changed = deepcopy(binding)
+        changed["modes"]["mobile/grid"]["capabilities"]["propertyEditing"]["enabled"] = True
+        tampered = json.dumps(changed, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        self.assertNotEqual(BASELINE.PROFILE_REF, "sha256:" + hashlib.sha256(tampered).hexdigest())
+
+    def test_normalization_selects_the_entire_real_mode_baseline(self):
+        for mode, baseline in BASELINE.CAPABILITY_PROFILES.items():
+            with self.subTest(mode=mode):
+                normalized = PROPOSAL.normalize_host_context(host(*mode.split("/")))
+                self.assertEqual(normalized["capabilities"], baseline["capabilities"])
+                self.assertEqual(normalized["supportedActionVersions"], baseline["supportedActionVersions"])
+                self.assertEqual(normalized["supportedProposalVersions"], baseline["supportedProposalVersions"])
+                self.assertEqual(len(normalized["capabilities"]["components"]), 37)
+                self.assertNotIn("nodePolicies", normalized["capabilities"])
+
+    def test_reference_only_wire_supports_create_raw_and_semantic_requests(self):
+        context = host()
+        self.assertEqual(set(context["capabilities"]), {"contextVersion", "profileRef"})
+        for ir in (field_ir(), raw_ir(), property_ir()):
+            with self.subTest(capability=ir["plan_items"][1]["capability"]):
+                self.ready(compile_proposal(context, ir))
+        direct = self.ready(compile_property(context))[0]
+        self.assertEqual(direct["preconditions"]["before"], {"exists": True, "value": "原姓名"})
+
+    def test_missing_mismatched_or_malformed_reference_never_grants_actions(self):
+        for reference in (None, "", "sha256:unknown", BASELINE.PROFILE_REF.upper(),
+                          BASELINE.PROFILE_REF[:-1] + ("0" if BASELINE.PROFILE_REF[-1] != "0" else "1"),
+                          {"profileRef": BASELINE.PROFILE_REF}):
+            with self.subTest(reference=reference):
+                context = host()
+                if reference is None:
+                    context["capabilities"].pop("profileRef")
+                else:
+                    context["capabilities"]["profileRef"] = reference
+                self.refused(compile_proposal(context), "CAPABILITY_PROFILE_MISMATCH")
+                self.refused(compile_property(context), "CAPABILITY_PROFILE_MISMATCH")
+
+    def test_old_versions_full_catalogs_and_unknown_wire_keys_are_rejected(self):
+        mutations = [{"contextVersion": "form_context.v1"}, {"contextVersion": None},
+                     {"components": {}}, {"propertyRules": {}}, {"handlers": []},
+                     {"propertyCatalog": {}}, {"supportedActionVersions": []},
+                     {"profileVersion": "designer-capabilities.v1"}]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                context = host()
+                context["capabilities"].update(mutation)
+                self.refused(compile_proposal(context), "CONTEXT_CONTRACT_UNSUPPORTED")
+        context = host()
+        context["capabilities"] = deepcopy(BASELINE.CAPABILITY_PROFILES["pc/flow"]["capabilities"])
+        self.refused(compile_proposal(context), "CONTEXT_CONTRACT_UNSUPPORTED")
+
+    def test_no_profile_or_empty_capabilities_cannot_fall_back_to_local_authority(self):
+        for value in (None, {}, [], "form_context.v2"):
+            with self.subTest(capabilities=value):
+                context = host()
+                context["capabilities"] = value
+                self.refused(compile_proposal(context, field_ir()))
+                self.refused(compile_property(context))
+
+    def test_top_level_static_overrides_are_rejected_not_silently_ignored(self):
+        overrides = {"supportedActionVersions": {}, "supportedProposalVersions": [],
+                     "fieldNameRules": {}, "optionRules": {}, "components": {},
+                     "propertyRules": {}, "handlers": [], "propertyCatalog": {}}
+        for key, value in overrides.items():
+            with self.subTest(key=key):
+                context = host()
+                context[key] = value
+                self.refused(compile_proposal(context), "CONTEXT_CONTRACT_UNSUPPORTED")
+
+    def test_full_snapshot_marker_is_mandatory_for_every_compiler_path(self):
+        for scope in (None, "", "selected", "partial", "FULL", False):
+            with self.subTest(scope=scope):
+                context = host()
+                if scope is None:
+                    context.pop("snapshotScope")
+                else:
+                    context["snapshotScope"] = scope
+                for ir in (property_ir(), field_ir(), raw_ir()):
+                    self.refused(compile_proposal(context, ir), "FULL_SNAPSHOT_REQUIRED")
+                self.refused(compile_property(context), "FULL_SNAPSHOT_REQUIRED")
+
+    def test_full_snapshot_requires_explicit_current_fields_even_for_empty_canvas(self):
+        for schema in (None, {}, {"fields": None}, {"fields": {}}, {"fields": "[]"}):
+            with self.subTest(schema=schema):
+                context = host()
+                context["canvas"]["isBlank"] = True
+                context["currentSchema"] = schema
+                self.refused(compile_proposal(context), "FULL_SNAPSHOT_REQUIRED")
+        context = host()
+        context["currentSchema"] = {"fields": []}
+        context["canvas"]["isBlank"] = True
+        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form"), form_creation_confirmed=True))
+
+    def test_sparse_omissions_and_empty_restrictions_inherit_without_erasing_grants(self):
+        baseline = PROPOSAL.normalize_host_context(host())
+        for restrictions in ({}, {"capabilities": {}}, {"capabilities": {"components": {"Input": {}}}},
+                             {"supportedActionVersions": {}}):
+            with self.subTest(restrictions=restrictions):
+                context = host()
+                context["capabilities"]["restrictions"] = restrictions
+                self.assertEqual(PROPOSAL.normalize_host_context(context), baseline)
+                self.ready(compile_proposal(context))
+
+    def test_resolving_and_compiling_leave_wire_and_packaged_baseline_detached(self):
+        context = host()
+        before, baseline = deepcopy(context), deepcopy(BASELINE.CAPABILITY_PROFILES)
+        normalized = PROPOSAL.normalize_host_context(context)
+        normalized["currentSchema"]["fields"][0]["props"]["label"] = "只改副本"
+        normalized["nodePolicies"]["existing"]["allowedProperties"].clear()
+        normalized["capabilities"]["components"]["Input"]["properties"].clear()
+        self.assertEqual(context, before)
+        self.assertEqual(BASELINE.CAPABILITY_PROFILES, baseline)
+        first = compile_proposal(context)
+        self.assertEqual(first, compile_proposal(context))
+        first["actions"][0]["preconditions"]["before"]["value"] = "只改提案"
+        self.assertEqual(context, before)
+        self.assertEqual(BASELINE.CAPABILITY_PROFILES, baseline)
+        self.assertEqual(compile_proposal(context)["actions"][0]["preconditions"]["before"]["value"], "原姓名")
+
+    def test_repeat_normalization_preserves_versions_and_compiler_results(self):
+        context = host()
+        once = PROPOSAL.normalize_host_context(context)
+        twice = PROPOSAL.normalize_host_context(once)
+        self.assertEqual(twice, once)
+        self.assertEqual(PROPOSAL.normalize_host_context(twice), once)
+        self.assertEqual(compile_proposal(once), compile_proposal(context))
+        self.assertEqual(compile_property(once), compile_property(context))
+
+    def test_json_roundtrip_of_expanded_internal_capabilities_cannot_forge_authority(self):
+        normalized = PROPOSAL.normalize_host_context(host())
+        forged = json.loads(json.dumps(normalized, ensure_ascii=False))
+        self.assertIs(type(forged["capabilities"]), dict)
+        self.refused(compile_proposal(forged), "CONTEXT_CONTRACT_UNSUPPORTED")
+        self.refused(compile_property(forged), "CONTEXT_CONTRACT_UNSUPPORTED")
+        forged["capabilities"].update(contextVersion="form_context.v2", profileRef=BASELINE.PROFILE_REF)
+        self.refused(compile_proposal(forged), "CONTEXT_CONTRACT_UNSUPPORTED")
+
+    def test_component_null_deletes_only_that_component_and_other_components_still_work(self):
+        context = restrict(host(), {"components": {"Input": None}})
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertNotIn("Input", normalized["capabilities"]["components"])
+        self.assertIn("Input.TextArea", normalized["capabilities"]["components"])
+        for ir in (field_ir(), raw_ir(), property_ir()):
+            self.refused(compile_proposal(context, ir))
+        other = field_ir()
+        other["plan_items"][1]["slots"]["component_name"] = "Input.TextArea"
+        self.ready(compile_proposal(context, other))
+        self.ready(compile_proposal(host(), raw_ir("form.remove_component", {"nodeId": "existing"})))
+        self.refused(compile_proposal(context, raw_ir("form.remove_component", {"nodeId": "existing"})), "UNSUPPORTED_COMPONENT")
+        for action, payload in (("form.remove_component", {"nodeId": "existing"}),
+                                ("form.move_component", {"nodeId": "existing", "target": {"kind": "root", "index": 0}})):
+            with self.subTest(action=action):
+                ACTIONS.validate_action(action, deepcopy(payload), PROPOSAL.normalize_host_context(host()), set())
+                with self.assertRaises(MODES.CapabilityUnavailable) as caught:
+                    ACTIONS.validate_action(action, deepcopy(payload), normalized, set())
+                self.assertEqual(caught.exception.code, "UNSUPPORTED_COMPONENT")
+        self.refused(compile_proposal(host(), raw_ir("form.move_component", {
+            "nodeId": "existing", "target": {"kind": "root", "index": 0}})), "ACTION_UNSUPPORTED")
+
+    def test_create_null_denies_creation_without_revoking_raw_or_semantic_rights(self):
+        context = restrict(host(), {"components": {"Input": {"create": None}}})
+        self.refused(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, raw_ir()))
+        self.ready(compile_property(context))
+
+    def test_raw_writable_props_null_never_falls_back_to_creation_or_editable_alias(self):
+        context = restrict(host(), {"components": {"Input": {"writableProps": None}}})
+        self.refused(compile_proposal(context, raw_ir()), "MISSING_WRITABLE_PROPS")
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_property(context))
+
+    def test_semantic_property_null_does_not_synthesize_permission_from_raw_grants(self):
+        context = restrict(host(), {"components": {"Input": {"properties": {"label": None}}}})
+        self.refused(compile_proposal(context), "UNSUPPORTED_PROPERTY")
+        self.refused(compile_property(context), "UNSUPPORTED_PROPERTY")
+        self.ready(compile_proposal(context, raw_ir()))
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, property_ir(change("placeholder", "其他属性仍可修改"))))
+
+    def test_creation_subset_does_not_narrow_raw_or_semantic_props(self):
+        context = restrict(host(), {"components": {"Input": {"create": {"writableProps": ["label", "name", "required"]}}}})
+        self.refused(compile_proposal(context, field_ir(placeholder="不再允许新增提示")))
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, raw_ir(payload={"nodeId": "existing", "changes": {"placeholder": "仍可原始修改"}})))
+        self.ready(compile_property(context, property_ir(change("placeholder", "仍可语义修改"))))
+
+    def test_raw_prop_subset_does_not_narrow_semantic_operations(self):
+        context = restrict(host(), {"components": {"Input": {"writableProps": ["label"]}}})
+        self.refused(compile_proposal(context, raw_ir(payload={"nodeId": "existing", "changes": {"placeholder": "被收窄"}})))
+        self.ready(compile_proposal(context, raw_ir()))
+        self.ready(compile_property(context, property_ir(change("placeholder", "语义修改独立"))))
+        self.ready(compile_proposal(context, field_ir(placeholder="新增独立")))
+
+    def test_semantic_operation_subset_denies_set_but_keeps_reset(self):
+        context = restrict(host(), {"components": {"Input": {"properties": {"placeholder": {"operations": ["reset"]}}}}})
+        self.refused(compile_property(context, property_ir(change("placeholder", "不允许set"))))
+        self.ready(compile_property(context, property_ir(change("placeholder", operation="reset"))))
+        self.ready(compile_proposal(context, raw_ir()))
+
+    def test_action_list_subset_is_enforced_independently_of_component_grants(self):
+        actions = BASELINE.CAPABILITY_PROFILES["pc/flow"]["capabilities"]["actions"]
+        context = restrict(host(), {"actions": [action for action in actions if action != "form.add_component"]})
+        self.refused(compile_proposal(context, field_ir()), "ACTION_UNSUPPORTED")
+        self.ready(compile_proposal(context, raw_ir()))
+        self.ready(compile_property(context))
+        context = restrict(host(), {"actions": [action for action in actions if action != "form.apply_property_change"]})
+        self.refused(compile_property(context), "ACTION_VERSION_UNSUPPORTED")
+        self.refused(compile_proposal(context), "ACTION_VERSION_UNSUPPORTED")
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, raw_ir()))
+
+    def test_action_version_null_deletion_is_enforced_for_raw_create_and_semantic_paths(self):
+        for action, ir in (("form.add_component", field_ir()), ("form.update_component", raw_ir()),
+                           ("form.apply_property_change", property_ir())):
+            with self.subTest(action=action):
+                context = restrict(host(), supportedActionVersions={action: None})
+                self.refused(compile_proposal(context, ir))
+                if action == "form.apply_property_change":
+                    self.refused(compile_property(context), "ACTION_VERSION_UNSUPPORTED")
+
+    def test_action_version_subset_preserves_create_version_but_denies_append_version(self):
+        context = restrict(host(), supportedActionVersions={"form.add_component": ["1.0"]})
+        self.refused(compile_proposal(context, field_ir()), "ACTION_VERSION_UNSUPPORTED")
+        context["currentSchema"]["fields"] = []
+        context["canvas"]["isBlank"] = True
+        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form"), form_creation_confirmed=True))
+
+    def test_property_editing_false_denies_semantics_but_not_creation_or_raw_changes(self):
+        context = restrict(host(), {"propertyEditing": {"enabled": False}})
+        self.refused(compile_property(context), "PROPERTY_EDITING_DISABLED")
+        self.refused(compile_proposal(context), "PROPERTY_EDITING_DISABLED")
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, raw_ir()))
+
+    def test_query_flag_cannot_grant_unexported_query_or_block_independent_writes(self):
+        ir = {"plan_items": [begin("property_query"), {"capability": "form.property.query",
+              "slots": {"node_id": "existing", "property": "label"}}]}
+        baseline = compile_property(host(), ir)
+        self.refused(baseline, "QUERY_UNSUPPORTED")
+        self.assertIn("宿主不允许读取此属性", baseline["summary"])
+        disabled = restrict(host(), {"propertyEditing": {"query": False}})
+        for result in (compile_property(disabled, ir), compile_proposal(disabled, ir)):
+            self.refused(result, "QUERY_UNSUPPORTED")
+            self.assertIn("本轮宿主未启用属性读取", result["summary"])
+        self.ready(compile_property(disabled))
+        self.ready(compile_proposal(disabled, field_ir()))
+        self.ready(compile_proposal(disabled, raw_ir()))
+        disabled = restrict(host(), {"propertyEditing": {"enabled": False}})
+        self.refused(compile_property(disabled, ir), "PROPERTY_EDITING_DISABLED")
+
+    def test_undo_flag_never_synthesizes_missing_real_undo_action_or_version(self):
+        context = host()
+        context["history"] = {"current": {"transactionId": "tx-current", "revision": "r1", "canUndo": True}}
+        ir = {"plan_items": [begin("property_undo"), {"capability": "form.property.undo",
+              "slots": {"transaction_id": "tx-current"}}]}
+        self.refused(compile_property(context, ir), "ACTION_VERSION_UNSUPPORTED")
+        disabled = deepcopy(context)
+        restrict(disabled, {"propertyEditing": {"transactionUndo": False}})
+        self.refused(compile_property(disabled, ir), "UNDO_UNAVAILABLE")
+        self.refused(compile_proposal(disabled, ir), "UNDO_UNAVAILABLE")
+        self.ready(compile_property(disabled))
+        restrict(disabled, {"propertyEditing": {"enabled": False}})
+        self.refused(compile_property(disabled, ir), "PROPERTY_EDITING_DISABLED")
+        restrict(disabled, {"actions": ["form.undo_property_transaction"]})
+        self.refused(compile_property(disabled, ir), "INVALID_CAPABILITY_RESTRICTION")
+
+    def test_property_editing_operation_subset_is_an_effective_permission_not_display_metadata(self):
+        context = restrict(host(), {"propertyEditing": {"operations": ["reset"]}})
+        self.refused(compile_property(context))
+        self.refused(compile_proposal(context))
+        self.ready(compile_property(context, property_ir(change("placeholder", operation="reset"))))
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, raw_ir()))
+
+    def test_confirmation_and_proposal_version_restrictions_are_not_ignored(self):
+        for restrictions in ({"capabilities": {"supportedProposalContracts": []}},
+                             {"capabilities": {"supportedPresentationKinds": []}},
+                             {"capabilities": {"supportedActionVersions": []}},
+                             {"supportedProposalVersions": []}):
+            with self.subTest(restrictions=restrictions):
+                context = host()
+                context["capabilities"]["restrictions"] = restrictions
+                for ir in (field_ir(), raw_ir(), property_ir()):
+                    with self.subTest(capability=ir["plan_items"][1]["capability"]):
+                        self.refused(compile_proposal(context, ir))
+                self.refused(compile_property(context))
+
+    def test_handler_subset_revokes_the_actual_semantic_handler_only(self):
+        handlers = BASELINE.CAPABILITY_PROFILES["pc/flow"]["capabilities"]["propertyRules"]["handlers"]
+        context = restrict(host(), {"propertyRules": {"handlers": [item for item in handlers if item != "scalar.v1"]}})
+        self.refused(compile_property(context), "MISSING_COMPOUND_HANDLER")
+        self.ready(compile_proposal(context, field_ir()))
+        self.ready(compile_proposal(context, raw_ir()))
+
+    def test_only_documented_null_deletions_are_accepted_not_constraint_removal(self):
+        restrictions = [
+            {"capabilities": None}, {"capabilities": {"components": None}},
+            {"capabilities": {"actions": None}}, {"capabilities": {"fieldNameRules": None}},
+            {"capabilities": {"fieldNameRules": {"pattern": None}}},
+            {"capabilities": {"optionRules": None}}, {"capabilities": {"propertyEditing": None}},
+            {"capabilities": {"propertyRules": None}}, {"capabilities": {"propertyRules": {"definitionRef": None}}},
+            {"capabilities": {"components": {"Input": {"devices": None}}}},
+            {"capabilities": {"components": {"Input": {"properties": None}}}},
+            {"capabilities": {"components": {"Input": {"properties": {"label": {"operations": None}}}}}},
+            {"capabilities": {"components": {"Input": {"create": {"writableProps": None}}}}},
+            {"supportedActionVersions": None}, {"supportedProposalVersions": None},
+        ]
+        for restriction in restrictions:
+            with self.subTest(restriction=restriction):
+                context = host()
+                context["capabilities"]["restrictions"] = restriction
+                self.refused(compile_proposal(context), "INVALID_CAPABILITY_RESTRICTION")
+
+    def test_unknown_restriction_keys_and_full_rule_replacements_fail_closed(self):
+        restrictions = [
+            {"unknown": {}}, {"capabilities": {"unknown": False}},
+            {"capabilities": {"components": {"UnverifiedComponent": None}}},
+            {"capabilities": {"components": {"Input": {"editableProps": ["label"]}}}},
+            {"capabilities": {"components": {"Input": {"properties": {"unverified": None}}}}},
+            {"capabilities": {"components": {"Input": {"properties": {"label": {"valueSchema": {"type": "string"}}}}}}},
+            {"capabilities": {"components": {"Input": {"properties": {"label": {"handlerId": "scalar.v1"}}}}}},
+            {"capabilities": {"propertyRules": {"definitionRef": "sha256:unverified"}}},
+            {"capabilities": {"nodePolicies": {"existing": policy("Input")}}},
+            {"capabilities": {"resolvedProperties": {}}},
+            {"capabilities": {"components": {"NumberPicker": {"properties": {"numericRange": {"valueSchema": None}}}}}},
+            {"capabilities": {"components": {"NumberPicker": {"properties": {"numericRange": {"minimum": None}}}}}},
+            {"capabilities": {"components": {"Input": {"properties": {"label": {"handlerId": None}}}}}},
+            {"supportedActionVersions": {"form.unverified_action": None}},
+        ]
+        for restriction in restrictions:
+            with self.subTest(restriction=restriction):
+                context = host()
+                context["capabilities"]["restrictions"] = restriction
+                self.refused(compile_proposal(context), "INVALID_CAPABILITY_RESTRICTION")
+
+    def test_arrays_cannot_widen_duplicate_or_change_element_types(self):
+        for change_value in (["set", "copy"], ["set", "set"], [True], "set", {"set": True}):
+            with self.subTest(operations=change_value):
+                context = restrict(host(), {"components": {"Input": {"properties": {"label": {"operations": change_value}}}}})
+                self.refused(compile_proposal(context), "INVALID_CAPABILITY_RESTRICTION")
+        for restriction in (
+            {"capabilities": {"actions": ["form.unverified_action"]}},
+            {"capabilities": {"propertyRules": {"handlers": ["unverified.v1"]}}},
+            {"supportedActionVersions": {"form.add_component": ["9.9"]}},
+            {"supportedProposalVersions": ["unverified_proposal.v1"]},
+        ):
+            with self.subTest(restriction=restriction):
+                context = host()
+                context["capabilities"]["restrictions"] = restriction
+                self.refused(compile_proposal(context), "INVALID_CAPABILITY_RESTRICTION")
+
+    def test_scalar_restrictions_must_be_type_exact_and_cannot_remove_name_constraints(self):
+        baseline = BASELINE.CAPABILITY_PROFILES["pc/flow"]["capabilities"]
+        context = restrict(host(), {"catalogVersion": baseline["catalogVersion"],
+                                   "fieldNameRules": deepcopy(baseline["fieldNameRules"])})
+        with self.subTest(restriction="complete exact constraints"):
+            self.ready(compile_proposal(context))
+        float_length = deepcopy(baseline["fieldNameRules"])
+        float_length["maxLength"] = float(float_length["maxLength"])
+        integer_boolean = deepcopy(baseline["fieldNameRules"])
+        integer_boolean["existingFieldRename"] = 0
+        for restriction in (
+            {"propertyEditing": {"enabled": 0}},
+            {"catalogVersion": "other.v1"},
+            {"fieldNameRules": float_length},
+            {"fieldNameRules": integer_boolean},
+            {"fieldNameRules": {"maxLength": baseline["fieldNameRules"]["maxLength"]}},
+            {"fieldNameRules": {"maxLength": baseline["fieldNameRules"]["maxLength"] + 1}},
+            {"fieldNameRules": {"maxLength": float(baseline["fieldNameRules"]["maxLength"])}},
+            {"fieldNameRules": {"reserved": []}},
+            {"fieldNameRules": {"existingFieldRename": True}},
+            {"unsupportedIntents": []},
+        ):
+            with self.subTest(restriction=restriction):
+                self.refused(compile_proposal(restrict(host(), restriction)), "INVALID_CAPABILITY_RESTRICTION")
+
+    def test_profile_mode_does_not_expand_existing_flow_or_pc_property_gates(self):
+        for device in ("pc", "mobile"):
+            for layout in ("flow", "grid"):
+                with self.subTest(device=device, layout=layout):
+                    context = host(device, layout)
+                    for ir in (field_ir(), raw_ir()):
+                        result = compile_proposal(context, ir)
+                        if layout == "flow":
+                            self.ready(result)
+                        else:
+                            self.refused(result)
+                    result = compile_property(context)
+                    if (device, layout) == ("pc", "flow"):
+                        self.ready(result)
+                    else:
+                        self.refused(result)
+
+    def test_default_modes_select_pc_flow_but_invalid_or_conflicting_modes_fail(self):
+        for canvas in ({"isBlank": False}, {"deviceMode": None, "layoutMode": "", "isBlank": False}):
+            context = host()
+            context["canvas"] = canvas
+            self.assertEqual(PROPOSAL.normalize_host_context(context)["capabilities"], BASELINE.CAPABILITY_PROFILES["pc/flow"]["capabilities"])
+            self.ready(compile_proposal(context))
+        for key, value, code in (("deviceMode", "PC", "INVALID_DEVICE_MODE"),
+                                 ("layoutMode", "table", "INVALID_LAYOUT_MODE")):
+            context = host()
+            context["canvas"][key] = value
+            self.refused(compile_proposal(context), code)
+        context = host()
+        context["currentSchema"]["layoutMode"] = "grid"
+        self.refused(compile_proposal(context), "LAYOUT_MODE_CONFLICT")
+
+    def test_false_mode_baseline_cannot_be_reenabled_by_a_runtime_boolean(self):
+        for mode in ("pc/grid", "mobile/flow", "mobile/grid"):
+            with self.subTest(mode=mode):
+                context = restrict(host(*mode.split("/")), {"propertyEditing": {"enabled": True}})
+                self.refused(compile_proposal(context), "INVALID_CAPABILITY_RESTRICTION")
+
+    def test_top_level_dynamic_node_policies_are_current_and_never_part_of_profile(self):
+        context = host()
+        self.ready(compile_property(context))
+        for policy_value, code in ((None, "MISSING_NODE_POLICY"),
+                                   ({**policy("Input"), "canModify": False}, "NODE_READ_ONLY"),
+                                   ({**policy("Input"), "allowedProperties": ["placeholder"]}, "PROPERTY_READ_ONLY")):
+            with self.subTest(policy=policy_value):
+                current = deepcopy(context)
+                current["nodePolicies"] = {} if policy_value is None else {"existing": policy_value}
+                self.refused(compile_property(current), code)
+        self.ready(compile_property(context))
+
+    def test_top_level_resolved_properties_supply_stored_before_not_inherited_display_value(self):
+        context = host()
+        context["resolvedProperties"] = {"existing": {"placeholder": {
+            "stored": {"exists": True, "value": "宿主未保存值"},
+            "source": "inherited", "resolvedValue": "继承显示值",
+        }}}
+        action = self.ready(compile_property(context, property_ir(change("placeholder", "用户新提示"))))[0]
+        self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": "宿主未保存值"})
+        current = deepcopy(context)
+        current["target"]["revision"] = "r2"
+        current["resolvedProperties"]["existing"]["placeholder"]["stored"] = {"exists": False}
+        action = self.ready(compile_property(current, property_ir(change("placeholder", "用户新提示"))))[0]
+        self.assertEqual(action["preconditions"]["before"], {"exists": False})
+
+    def test_second_round_uses_latest_unsaved_existing_values_and_revision(self):
+        first = host()
+        action = self.ready(compile_proposal(first))[0]
+        self.assertEqual(action["preconditions"]["before"]["value"], "原姓名")
+        second = deepcopy(first)
+        second["requestId"] = "profile-round-2"
+        second["target"]["revision"] = "r2"
+        second["currentSchema"]["fields"][0]["props"].update(label="用户在画布未保存改名", placeholder="第二轮未保存提示")
+        result = compile_proposal(second)
+        self.assertEqual(result["target"]["baseRevision"], "r2")
+        self.assertNotEqual(result["proposalId"], compile_proposal(first)["proposalId"])
+        self.assertEqual(self.ready(result)[0]["preconditions"]["before"], {"exists": True, "value": "用户在画布未保存改名"})
+        placeholder = self.ready(compile_property(second, property_ir(change("placeholder", "再次修改"))))[0]
+        self.assertEqual(placeholder["preconditions"]["before"]["value"], "第二轮未保存提示")
+        self.assertEqual(first["currentSchema"]["fields"][0]["props"]["label"], "原姓名")
+
+    def test_second_round_includes_new_unsaved_nodes_order_and_names(self):
+        first = host()
+        self.assertEqual(self.ready(compile_proposal(first, field_ir()))[0]["payload"]["target"]["index"], 1)
+        second = deepcopy(first)
+        second["target"]["revision"] = "r2"
+        unsaved = {"id": "new-on-canvas", "componentName": "Input", "saved": False,
+                   "props": {"name": "unsaved_name", "label": "新加未保存字段", "placeholder": "新字段提示"}}
+        second["currentSchema"]["fields"].insert(0, unsaved)
+        second["nodePolicies"]["new-on-canvas"] = policy("Input")
+        second["selection"]["nodeId"] = "new-on-canvas"
+        action = self.ready(compile_property(second, property_ir(change(node="new-on-canvas"))))[0]
+        self.assertEqual(action["payload"]["nodeId"], "new-on-canvas")
+        self.assertEqual(action["preconditions"]["before"]["value"], "新加未保存字段")
+        added = self.ready(compile_proposal(second, field_ir()))[0]
+        self.assertEqual(added["payload"]["target"], {"kind": "root", "index": 2})
+        duplicate = field_ir()
+        duplicate["plan_items"][1]["slots"]["name"] = "unsaved_name"
+        with self.assertRaisesRegex(ValueError, "字段 name 重复: unsaved_name"):
+            compile_proposal(second, duplicate)
+        normalized = PROPOSAL.normalize_host_context(second)
+        self.assertEqual([node["id"] for node in normalized["currentSchema"]["fields"]], ["new-on-canvas", "existing"])
+
+    def test_second_round_option_patch_before_tracks_current_order_identity_and_metadata(self):
+        first = host()
+        node = first["currentSchema"]["fields"][0]
+        node["componentName"] = "SelectSingle"
+        node["props"] = {"label": "选项", "name": "choice", "options": {"dataSource": [
+            {"primaryKey": "pk-a", "value": "a", "label": "甲", "disabled": False},
+            {"primaryKey": "pk-b", "value": "b", "label": "乙", "disabled": False},
+        ], "unknownMetadata": {"keep": True}}}
+        first["nodePolicies"]["existing"] = policy("SelectSingle")
+        ir = property_ir(change("options", [{"primaryKey": "pk-a", "label": "提案甲"}]))
+        first_action = self.ready(compile_property(first, ir))[0]
+        second = deepcopy(first)
+        second["target"]["revision"] = "r2"
+        options = second["currentSchema"]["fields"][0]["props"]["options"]
+        options["dataSource"].reverse()
+        options["dataSource"][1]["label"] = "用户未保存甲"
+        options["dataSource"].insert(1, {"primaryKey": "pk-new", "value": "new", "label": "用户未保存新增", "disabled": False})
+        options["unknownMetadata"]["round"] = 2
+        second_action = self.ready(compile_property(second, ir))[0]
+        self.assertEqual(second_action["preconditions"]["before"], {"exists": True, "value": options})
+        self.assertNotEqual(second_action["preconditions"]["before"], first_action["preconditions"]["before"])
+        new_option_ir = property_ir(change("options", [{"primaryKey": "pk-new", "label": "修改新增项"}]))
+        self.ready(compile_property(second, new_option_ir))
+        self.refused(compile_property(first, new_option_ir))
+
+    def test_internal_scoped_projection_cannot_replace_or_mutate_full_compiler_snapshot(self):
+        context = host()
+        context["currentSchema"]["fields"].append({"id": "unrelated", "componentName": "Input", "saved": False,
+            "props": {"label": "范围外字段", "name": "unrelated", "placeholder": "必须保留的值", "extra": "范围外描述"}})
+        context["nodePolicies"]["unrelated"] = policy("Input")
+        before = deepcopy(context)
+        scoped = MODEL.model_host_context(context, {"components": ["Input"], "node_ids": ["existing"],
+            "properties": [{"component_name": "Input", "property": "label"}]})
+        scoped["currentSchema"]["fields"].clear()
+        self.assertEqual(context, before)
+        action = self.ready(compile_proposal(context, property_ir(change("placeholder", "修改范围外字段", node="unrelated"))))[0]
+        self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": "必须保留的值"})
+        self.assertEqual(PROPOSAL.normalize_host_context(context)["currentSchema"], before["currentSchema"])
+
+
+if __name__ == "__main__":
+    unittest.main()

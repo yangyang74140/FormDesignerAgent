@@ -35,6 +35,44 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         cls.agent = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = cls.agent
         spec.loader.exec_module(cls.agent)
+        from compact_context_fixtures import (
+            explicit_fixture_scope, fixture_agent_entry, fixture_compiler_module,
+        )
+
+        async def fixture_analysis(step, host, user_input, *, retry_knowledge_scope=False):
+            scope = explicit_fixture_scope(host)
+            scope["components"] = [item["componentName"] for item in cls.agent.component_reference_index()]
+            for node in host.get("currentSchema", {}).get("fields", []):
+                if isinstance(node.get("componentName"), str):
+                    scope["properties"].append({"component_name": node["componentName"], "property": "options"})
+            return {"status": "completed", "output": {"requirement_scope": scope}}
+
+        cls.analysis = patch.object(cls.agent, "analyze_requirements", fixture_analysis)
+        cls.analysis.start()
+        cls.addClassCleanup(cls.analysis.stop)
+        for name in ("generate_form_proposal", "prepare_form_requirement", "collect_guidance", "generate_confirmed_proposal"):
+            original = getattr(cls.agent, name)
+            patched = patch.object(cls.agent, name, fixture_agent_entry(original, package_name + ".form_generation"))
+            patched.start()
+            cls.addClassCleanup(patched.stop)
+        # Direct platform-compiler tests use the same opt-in wire fixture seam.
+        original = cls.agent.compile_form_proposal
+        while hasattr(original, "__wrapped__"):
+            original = original.__wrapped__
+        facade = fixture_compiler_module(sys.modules[original.__module__])
+        compiler_patch = patch.object(cls.agent, "compile_form_proposal", facade.compile_form_proposal)
+        compiler_patch.start()
+        cls.addClassCleanup(compiler_patch.stop)
+        from compact_context_fixtures import compact_fixture_context
+        original_platform = cls.agent.compile_platform_proposal
+
+        def fixture_platform(ir, context, **kwargs):
+            with compact_fixture_context(context, package_name + ".form_generation") as host:
+                return original_platform(ir, host, **kwargs)
+
+        platform_patch = patch.object(cls.agent, "compile_platform_proposal", fixture_platform)
+        platform_patch.start()
+        cls.addClassCleanup(platform_patch.stop)
 
     def test_agent_registers_one_final_proposal_pipeline(self):
         builder = MagicMock()
@@ -165,7 +203,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Path, "read_text", side_effect=AssertionError("Runtime must not load Markdown")):
             await self.agent.generate_form_proposal(context)
         kwargs = context.native_capability.generate.await_args.kwargs
-        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "component_reference", "form_creation_confirmed"})
+        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "component_reference", "form_creation_confirmed", "requirement_scope"})
         self.assertEqual(len(kwargs["input_data"]["component_reference"]), 37)
         self.assertNotIn("properties", str(kwargs["input_data"]["component_reference"]))
         self.assertIs(kwargs["input_data"]["form_creation_confirmed"], False)

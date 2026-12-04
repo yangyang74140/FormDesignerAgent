@@ -1,6 +1,8 @@
 # 按钮 `CustomButton` 全量属性转换
 
-核验日期：2026-11-30。只读来源为用户指定 `ts-ui-ai-form-frontend`，HEAD `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；调查期间仅 `packages/form-designer/package.json` 已有改动，未修改外部项目。来源逐项机器审计为会话文件 `button-conversion-audit.json`。规则在 `form_generation/components/definitions/CustomButton.py`，公共 helper 行为复用 `_shared/helper.py`，2026-12-02 已登记 label/name 基础新增，PC Flow 由真实模板创建空按钮；无移动 Renderer 时不开放移动新增。按钮文字及事件不在新增七槽位中，原始 props 更新／转换、平面选项和 Grid 不因创建扩展而开放；下文“本次未开放创建”保留历史核验时点。
+2026-12-02 更新：已纳入受控辅助组件创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)，实际接入验证见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。下文未新增／目录缺失为此前转换时点。onClick仍为既有EVENT_SCHEMA静态HTTP(S)事件配置，不改成消息字符串，不执行按钮动作；远程事件来源和脚本仍拒绝。CustomButton 移动 Flow 未注册，不能借 PC 创建规则开放。
+
+核验日期：2026-11-30。只读来源为用户指定 `ts-ui-ai-form-frontend`，HEAD `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`；调查期间仅 `packages/form-designer/package.json` 已有改动，未修改外部项目。来源逐项机器审计为会话文件 `button-conversion-audit.json`。规则在 `form_generation/components/definitions/CustomButton.py`，公共 helper 行为复用 `_shared/helper.py`，当时只登记属性和知识路径，未扩展基础字段、七槽位 IR、选项组件或 Grid 操作；当前创建与属性接入按上段及创建矩阵判断。
 
 ## 来源、筛选和默认
 

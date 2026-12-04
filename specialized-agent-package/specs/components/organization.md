@@ -1,8 +1,8 @@
 # 人员、部门与收发文单位
 
-真实组件身份为 `PersonSelect`（人员选择）、`DepartmentSelect`（部门选择）、`CorrespondenceUnit`（收发文单位）。规则位于各同名定义与 `definitions/_shared/organization.py`。2026-12-02 三类已登记基础新增，仍沿用七槽位 IR 和唯一 actions；新增仅 label/name/required/placeholder 与真实 create 授权取交集。“人员类型／人员选择”识别为 PersonSelect，例如审批人字段可直接生成，不以先配置默认人员、目录或范围为前提。人员／部门／单位的多选默认由宿主真实模板补入，不在 Agent 动作中复制目录对象。
+2026-12-02 更新：三类已纳入受控创建，静态键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)。下文十种／七槽位／未接入为此前转换时点；本轮实际接入与验证见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。人员审计开关和单位本地树级数不归为目录接口暂缓；默认人员／部门／单位选择等暂缓项及PC Flow门禁保持。“人员类型／人员选择”识别为 PersonSelect，审批人字段不以默认人员或范围为创建前提。
 
-新增不扩大原始更新或转换范围；已有属性修改仍走 PC Flow 语义路径与真实目录。宿主基础字段标题、必填、占位提示可单独接入，其他专用 handler 缺口与暂缓配置仍独立校验；本地规则与测试授权不代表已安装或部署。
+真实组件身份为 `PersonSelect`（人员选择）、`DepartmentSelect`（部门选择）、`CorrespondenceUnit`（收发文单位）。规则位于各同名定义与 `definitions/_shared/organization.py`，此前转换时属性与说明路径限既有契约，基础字段仍十种、七槽位 IR 未扩展；当时真实 AI `property-engine-catalog.ts` 只有七类组件，三类目录与专用 handler 尚未接入。后续批量接入与本轮 profile 授权以开头的当前记录为准。
 
 ## 公共子集
 

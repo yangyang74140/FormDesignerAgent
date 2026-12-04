@@ -8,7 +8,10 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 
-from form_generation import FLOW_COMPONENTS, compile_form_proposal
+from form_generation import FLOW_COMPONENTS
+from compiler_package import load_fixture_compiler_module
+
+compile_form_proposal = load_fixture_compiler_module("proposal").compile_form_proposal
 
 
 COMPONENT_CATALOG = {
@@ -29,6 +32,7 @@ def blank_context():
         "selection": {},
         "canvas": {"layoutMode": "flow", "isBlank": True},
         "capabilities": {
+            "contextVersion": "form_context.v1",
             "supportedProposalContracts": ["form_change_proposal.v1"],
             "supportedPresentationKinds": ["shared.form-create-confirm", "shared.form-change-confirm"],
             "supportedActionVersions": ["1.0", "form_change_actions.v1"],
@@ -87,7 +91,20 @@ def assert_action_draft(test, proposal, kind=None, property_actions=False):
             test.assertEqual(set(action["preconditions"]), {"before"})
         test.assertEqual(set(action), expected)
         test.assertIsInstance(action["payload"], dict)
-        test.assertEqual(set(action["display"]), {"selectedByDefault", "effects"} if property_actions else {"selectedByDefault"})
+        if property_actions:
+            test.assertEqual(set(action["display"]), {"selectedByDefault", "effects", "property"})
+        else:
+            test.assertTrue({"selectedByDefault"} <= set(action["display"]) <= {"selectedByDefault", "properties"})
+            if "properties" in action["display"]:
+                test.assertIn(action["action"], {"form.update_component", "form.update_component_options"})
+                keys = action["payload"].get("changes", {}) if action["action"] == "form.update_component" else {"options"}
+                test.assertTrue(set(action["display"]["properties"]) <= set(keys))
+                for metadata in action["display"]["properties"].values():
+                    test.assertEqual(metadata["version"], "1.0")
+                    test.assertIsInstance(metadata["label"], str)
+        if property_actions:
+            test.assertEqual(action["display"]["property"]["version"], "1.0")
+            test.assertIsInstance(action["display"]["property"]["label"], str)
         test.assertIsInstance(action["display"]["selectedByDefault"], bool)
         if property_actions:
             test.assertIsInstance(action["display"]["effects"], list)
