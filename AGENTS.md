@@ -41,7 +41,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 | `component-property-backlog.md` | 尚不能通过 Agent 配置的组件属性、接口依赖暂缓项及后续接入记录 | 组件转换发现缺口时更新原条目，补齐后保留证据与历史；不是完整能力白名单，未知组件／属性不得猜测，暂缓配置需用户明确恢复 |
 | `specialized-agent-development-guide.md` | **第三方 Agent 开发文档**：插件三件套、Builder SDK、能力生成、Pipeline、打包发布等平台机制 | **只读参考，不修改**；不要把本项目的表单业务规范写入、追加或改写到这份文档 |
 | `external-publish-api-reference.md` | 平台对外调用参考：认证、invoke、SSE、Run、会话、附件等接口和事件 | 接入平台时按需查阅；本项目业务结构调整不能被写成平台已支持的新接口、事件或 SDK 能力 |
-| `package_agent.sh` | 一键生成上传 ZIP 的 Shell 命令入口 | 执行 `./package_agent.sh`，内部调用同目录的 `package_agent.py`；支持从其他工作目录调用 |
+| `package_agent.sh` | 一键生成上传 ZIP 的 Shell 命令入口 | 执行 `./package_agent.sh`；在仓库内优先使用脚本同目录的 Python 入口。单独下载的脚本可在仓库根目录用 `sh` 运行 |
 | `package_agent.py` | 按内容指纹运行或复用成功测试，每次校验最终 ZIP 的源码和导入完整性 | 打包工具，不是业务协议规范；需要交付插件时使用；`--retest` 强制全量重测 |
 | `sync_component_contracts.py` | 校验真实宿主导出的逐条及集合指纹，生成去重包内执行定义 | 构建期运行；`--check` 无写入检查重放一致，不信任未知格式或篡改定义 |
 | `canvas.json` | 本地表单画布数据样例 | 示例数据，不是规范或能力注册表；不能从示例中的具体业务标识推导通用规则 |

@@ -245,6 +245,17 @@ class PackagingCacheTests(unittest.TestCase):
         self.assertTrue((caller / "custom.zip").is_file())
         self.assertFalse(self.output.exists())
 
+    def test_detached_shell_launcher_uses_repository_in_callers_directory(self):
+        launcher = self.write("downloads with spaces/package_agent.sh", SCRIPT.with_suffix(".sh").read_text())
+        self.write("package_agent.py", "import sys\nprint(sys.argv[1])\n")
+        result = subprocess.run(["sh", str(launcher), "custom output.zip"], cwd=self.root,
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "custom output.zip")
+
+        result = subprocess.run(["sh", str(launcher)], cwd=launcher.parent, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("请进入 FormDesignerAgent 仓库根目录", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
