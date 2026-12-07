@@ -220,12 +220,22 @@ class CompactContextTests(unittest.TestCase):
         self.assertIn("description", full["capabilities"]["components"]["Input"]["create"]["properties"])
         self.assertEqual(host, before)
 
-    def test_requirement_index_has_no_property_rule_catalog(self):
-        visible = MODEL.requirement_context(compact_host())
+    def test_requirement_index_includes_canvas_property_names_without_execution_rules(self):
+        host = compact_host()
+        host["currentSchema"]["fields"].append({
+            "id": "attachment", "componentName": "Upload", "props": {"label": "合同文件"},
+        })
+        visible = MODEL.requirement_context(host)
         serialized = json.dumps(visible)
-        for name in ("valueSchema", "operations", "propertyRules", "descriptionDisplay", "handlerId"):
+        for name in ("valueSchema", "operations", "propertyRules", "handlerId", "dependencies", "storageKeys"):
             self.assertNotIn(name, serialized)
-        self.assertEqual(len(visible["components"]), 37)
+        components = {item["componentName"]: item for item in visible["components"]}
+        self.assertEqual(len(components), 37)
+        self.assertEqual(components["Input"]["propertyIndex"]["descriptionDisplay"], ["描述显示方式", "说明展示方式"])
+        self.assertIn("按钮文案", components["Upload"]["propertyIndex"]["buttonText"])
+        self.assertNotIn("buttonText", components["Input"]["propertyIndex"])
+        self.assertNotIn("propertyIndex", components["DatePicker"])
+        self.assertLess(size(visible), 12000)
 
     def test_compound_schema_is_loaded_from_local_contract(self):
         host = compact_host()
@@ -279,6 +289,78 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
             native_capability=SimpleNamespace(generate=generate)), publish=False)
         self.assertEqual(len(calls), 2)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+
+    async def test_attachment_aliases_load_value_guidance_and_compile_dependent_changes(self):
+        for deny_button in (False, True):
+            with self.subTest(deny_button=deny_button):
+                host = compact_host()
+                host["currentSchema"]["fields"].append({
+                    "id": "attachment", "componentName": "Upload", "props": {
+                        "label": "合同文件", "name": "contract_file", "uploadType": "click",
+                        "uploadSizeLimit": "10", "uploadFormat": "all", "buttonText": "上传附件",
+                    },
+                })
+                host["nodePolicies"]["attachment"] = {
+                    "canRead": True, "canModify": True, "saved": False, "disabledName": False,
+                    "allowedProperties": list(CONTRACT.COMPONENT_DEFINITIONS["Upload"]),
+                }
+                if deny_button:
+                    restrict(host, {"components": {"Upload": {"properties": {"buttonText": None}}}})
+                calls = []
+                values = {
+                    "uploadSizeLimit": "custom", "customUploadSizeLimit": 200,
+                    "uploadFormat": "custom", "customAllowedTypes": ".doc,.docx",
+                    "buttonText": "上传合同",
+                }
+
+                async def generate(**kwargs):
+                    calls.append(kwargs["output_type"])
+                    if kwargs["output_type"] == "internal":
+                        index = {item["componentName"]: item for item in kwargs["input_data"]["host_index"]["components"]}
+                        self.assertIn("附件大小限制", index["Upload"]["propertyIndex"]["uploadSizeLimit"])
+                        self.assertIn("文件类型限制", index["Upload"]["propertyIndex"]["uploadFormat"])
+                        self.assertIn("按钮文案", index["Upload"]["propertyIndex"]["buttonText"])
+                        return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
+                            "components": ["Upload"], "node_ids": ["attachment"], "properties": [
+                                {"component_name": "Upload", "property": alias}
+                                for alias in ("附件大小限制", "文件类型限制", "按钮文案")
+                            ],
+                        }}, None)
+                    context = kwargs["input_data"]["host_context"]
+                    props = context["capabilities"]["components"]["Upload"]["properties"]
+                    self.assertEqual(set(props), values.keys() - ({"buttonText"} if deny_button else set()))
+                    self.assertIn("200MB", props["uploadSizeLimit"]["description"])
+                    self.assertIn(".doc,.docx", props["uploadFormat"]["description"])
+                    if deny_button:
+                        self.assertEqual([item["property"] for item in context["unavailableRequirements"]], ["buttonText"])
+                    return kwargs["compiler"]({"plan_items": [
+                        {"capability": "proposal.begin", "slots": {
+                            "result_kind": "property_changes", "request_intent": "field_change", "summary": "调整合同文件",
+                        }},
+                        *[{"capability": "form.property.change", "slots": {
+                            "node_id": "attachment", "property": prop, "operation": "set", "value": value,
+                        }} for prop, value in values.items()],
+                    ]}, None)
+
+                result = await self.agent.generate_form_proposal(SimpleNamespace(
+                    inputs="合同文件的附件大小限制设为200MB，只允许Word文件，按钮文案改为上传合同",
+                    context=host, native_capability=SimpleNamespace(generate=generate)), publish=False)
+                self.assertEqual(calls, ["internal", "json"])
+                proposal = result["output"]["form_proposal"]
+                if deny_button:
+                    self.assertEqual(proposal["status"], "unsupported", proposal)
+                    self.assertEqual(proposal["diagnostics"][0]["code"], "UNSUPPORTED_PROPERTY")
+                    self.assertNotIn("actions", proposal)
+                    continue
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["presentation"]["kind"], "shared.form-change-confirm")
+                actions = {action["payload"]["property"]: action for action in proposal["actions"]}
+                self.assertEqual({prop: action["payload"]["value"] for prop, action in actions.items()}, values)
+                for action in actions.values():
+                    self.assertEqual(action["action"], "form.apply_property_change")
+                    self.assertEqual(action["payload"]["nodeId"], "attachment")
+                self.assertEqual(actions["uploadSizeLimit"]["dependsOn"], [actions["customUploadSizeLimit"]["actionId"]])
+                self.assertEqual(actions["uploadFormat"]["dependsOn"], [actions["customAllowedTypes"]["actionId"]])
 
     async def test_create_and_mixed_workflows_load_only_selected_components(self):
         for new_form in (True, False):

@@ -18,16 +18,16 @@ COMMON_PROPERTY_NAMES = (
 )
 
 PROPERTIES = {
-    "placeholder": string(reset="请输入数字", has_reset=True, label="占位提示", aliases=("占位符", "提示文字")),
-    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), label="默认值", value_format=modeled_default("number"), description='面板模式为无、自定义、公式编辑器；本地接受 {mode:"undefined"} 或 {mode:"custom",value:有限数字}，0 合法。value 是存储值，百分比显示乘100、千分比乘1000；不接受字符串或布尔；clear/reset 成对清理模式与内容，unset 不支持。公式编辑器配置依赖接口，当前暂不支持通过 Agent 配置'),
+    "placeholder": string(reset="请输入数字", has_reset=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符", "提示文字")),
+    "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), aliases=('初始值',), label="默认值", value_format=modeled_default("number"), description='面板模式为无、自定义、公式编辑器；本地接受 {mode:"undefined"} 或 {mode:"custom",value:有限数字}，0 合法。value 是存储值，百分比显示乘100、千分比乘1000；不接受字符串或布尔；clear/reset 成对清理模式与内容，unset 不支持。公式编辑器配置依赖接口，当前暂不支持通过 Agent 配置'),
     "numericRange": PropertyRule(handler_required=True, reset={}, has_reset=True, unvalidated_operations=("clear", "reset"), label="数值范围", aliases=("最小值和最大值",), value_format=numeric_range(), description="成组处理面板最小值、最大值及各自提示内容，每侧为 {value:有限数字,message?:最多200字}；比较包含端点的存储值，不按百分比显示值比较，也不夹紧输入。省略边界关闭并删除旧值和提示，clear/reset 为 {}；unset 不支持"),
     "precision": number(0, 10, default=0, has_default=True, saved_lock=True, label="小数位数", aliases=("精度",), description="面板 NumberSetter 为有限数值0–10，未声明整数精度；显示 helper 向下取整。真实语义目录额外收窄为整数0–10，仍取本轮目录交集；保存后锁定。仅显示精度，不擅自增加静态默认值小数位校验"),
     "numberType": enum(["numeric", "permille", "percent"], default="numeric", has_default=True, saved_lock=True, label="类型", aliases=("数字类型", "数值类型"), options=(("numeric", "数值"), ("permille", "千分比"), ("percent", "百分比")), description="存储值保持不变：numeric直接显示，percent乘100显示并回写除100，permille乘1000显示并回写除1000；类型后缀%/‰优先于单位；保存后锁定"),
-    "showAmountInUppercase": boolean(default=False, has_default=True, label="金额大写", description="默认false；仅类型numeric时展示金额大写，其他类型保留配置但不显示；不更改数字存储值"),
-    "amountInUppercase": enum(["inner", "outer"], default="outer", has_default=True, prerequisite="showAmountInUppercase", label="金额大写显示", options=(("inner", "大写显示在输入框内"), ("outer", "大写显示在输入框外")), description="依赖金额大写开启，默认outer；inner与单位并列，outer在输入框外；仅numeric生效"),
+    "showAmountInUppercase": boolean(default=False, has_default=True, aliases=('显示大写金额',), label="金额大写", description="默认false；仅类型numeric时展示金额大写，其他类型保留配置但不显示；不更改数字存储值"),
+    "amountInUppercase": enum(["inner", "outer"], default="outer", has_default=True, prerequisite="showAmountInUppercase", aliases=('大写金额位置',), label="金额大写显示", options=(("inner", "大写显示在输入框内"), ("outer", "大写显示在输入框外")), description="依赖金额大写开启，默认outer；inner与单位并列，outer在输入框外；仅numeric生效"),
     "thousandsSeparator": boolean(default=False, has_default=True, label="千位分隔符", aliases=("千分位分隔符",), description="仅格式化显示，输入解析去掉逗号，不把分隔符写入数值"),
-    "step": number(0, default=1, has_default=True, label="步长", description="有限数值且不小于0，默认1，0合法；PC步进器按显示值增减，percent/permille的存储增量分别为step/100和step/1000；移动端保留面板配置但无步进器、不消费step"),
-    "innerAfter": string(default="", has_default=True, reset="", has_reset=True, label="单位", description="默认空串，显示时去除首尾空白；仅numeric使用单位，percent/permille由%/‰覆盖；真实语义目录限制50字，本地不猜面板未声明的上限"),
+    "step": number(0, default=1, has_default=True, aliases=('每次增减量',), label="步长", description="有限数值且不小于0，默认1，0合法；PC步进器按显示值增减，percent/permille的存储增量分别为step/100和step/1000；移动端保留面板配置但无步进器、不消费step"),
+    "innerAfter": string(default="", has_default=True, reset="", has_reset=True, aliases=('数字单位',), label="单位", description="默认空串，显示时去除首尾空白；仅numeric使用单位，percent/permille由%/‰覆盖；真实语义目录限制50字，本地不猜面板未声明的上限"),
     "minEnable": boolean(default=False, has_default=True, label="最小值", aliases=("启用最小值",), description="面板开关；最终开启必须存在有限min。关闭保留已有数值和提示；清理整组请使用numericRange。真实宿主仅开放组合范围，未独立开放此叶子"),
     "min": number(prerequisite="minEnable", label="最小值数值", description="面板标签为空，位于最小值开关下；此展示名用于消歧。有限存储值，包含端点；依赖最终minEnable=true，真实宿主仅开放numericRange"),
     "minMessage": PropertyRule({"type": "string", "maxLength": 200}, prerequisite="minEnable", reset="", has_reset=True, label="提示内容（最小值）", aliases=("最小值提示内容", "最小值提示", "提示内容"), description="面板原名提示内容，父项最小值；最多200字来自真实范围目录。空白提示运行时回退数值不能小于边界；真实宿主仅开放numericRange"),

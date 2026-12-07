@@ -16,13 +16,19 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
     context = normalize_host_context(context)
     catalog = component_catalog(context.get("capabilities"))
     nodes = []
+    canvas_components = set()
     for node_id, node in node_index(context.get("currentSchema", {})).items():
         props = node.get("props", {})
-        nodes.append({"nodeId": node_id, "componentName": node.get("componentName"),
+        component = node.get("componentName")
+        if isinstance(component, str):
+            canvas_components.add(component)
+        nodes.append({"nodeId": node_id, "componentName": component,
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
-                "hostDeclared": name in catalog and catalog[name].get("supported") is not False}
+                "hostDeclared": name in catalog and catalog[name].get("supported") is not False,
+                **({"propertyIndex": get_component_rules(name).property_name_index()}
+                   if name in canvas_components and name in PROPERTY_COMPONENTS else {})}
                 for name, label in COMPONENT_LABELS.items()]}
 
 

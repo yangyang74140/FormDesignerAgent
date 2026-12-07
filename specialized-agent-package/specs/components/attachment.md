@@ -36,6 +36,10 @@ PC 编辑态的 `edit` 按钮与上传人／上传时间 DOM 当前在注释中�
 
 ## 依赖、快照和保护
 
+需求分析把「附件大小限制」识别为 `uploadSizeLimit`，「文件类型限制」或「仅允许某类文件」识别为 `uploadFormat`，「按钮文案」识别为 `buttonText`。生成提案时，非预置上限如 200 MB 使用 `uploadSizeLimit="custom"` 和 `customUploadSizeLimit=200`。仅允许 Word 文件使用 `uploadFormat="custom"` 和 `customAllowedTypes=".doc,.docx"`。用户明确指定扩展名时按该范围处理。
+
+「附件上传方式」识别为 `uploadType`，拖拽上传设为 `drag`。「隐藏上传按钮」设 `showUploadButton=false`。「单文件模式／多文件上传」分别设 `singleFileUpload=true/false`。「最多上传 3 个附件」设 `uploadFileLimit=3`。「关闭附件提示语」通过 `displaySettings` 提交完整对象，仅调整 `showAttachmentTip`。关闭默认附件通过 `enableDefaultValue=false` 同步清空默认列表，单独清空列表使用 `defaultValue` 的 `clear` 并保留开关。
+
 上传格式为 custom 时校验最终 `customAllowedTypes`；自定义上传大小同理。激活模式动作依赖本批自定义值动作，缺选依赖阻止应用，不形成互相依赖环。设置隐藏的自定义值可以保留到以后启用；仅改变格式／大小不改写已有附件值。
 
 默认附件关闭必须原子清空列表；默认列表清空不改变开关。保存格式中的 `enableDefaultValue=false` 会由 `form-schema/default-values.ts` 删除空默认值；Agent 不直接保存。运行时 `collectDefaultValues` 仍收集显式静态 `defaultValue`，Renderer 仅在 `value===undefined` 且开关为 true 时补默认；显式 `[]/null` 表示用户已清空，不再次回填。历史 `defaultAttachment=true` 会遮蔽关闭开关，相关请求明确澄清，不擅自清理兼容键。

@@ -17,11 +17,11 @@ CONTENT_OPTIONS = (("wrap", "换行显示"), ("space", "空格分隔显示"))
 DEFERRED = frozenset({"defaultValue", "defaultValueSetting", "enableDefaultValue", "personScope",
                       "departmentSelectRange", "relatedField", "functionFormula"})
 PROPERTIES = {
-    "multiple": boolean(default=True, has_default=True, saved_lock=True, label="开启单选",
+    "multiple": boolean(default=True, has_default=True, saved_lock=True, aliases=('单选模式', '多选模式'), label="开启单选",
         options=((False, "开启单选"), (True, "关闭单选（多选）")),
         description="面板反向开关：开启单选写multiple=false，关闭写true；模板默认true。保存后锁定；clear不支持，reset恢复多选。人员/部门历史缺键按单选，收发文单位缺键按多选。仅改配置，不改业务ID数组；切到单选若会裁掉已有多项值或多对象默认配置，先明确处理原值，不能静默截断或重选真实对象"),
     "multipleContentDisplay": enum([value for value, _ in CONTENT_OPTIONS], default="space", has_default=True,
-        label="多选内容显示", options=CONTENT_OPTIONS,
+        aliases=('多选结果排版',), label="多选内容显示", options=CONTENT_OPTIONS,
         description="换行显示=wrap、空格分隔显示=space；仅最终多选模式配置。PC编辑/只读/查看及移动独立标签展示消费；不改变ID数组或实际对象名称。模板默认space，reset恢复space，clear不支持；人员历史缺键PC编辑回退wrap，与新模板默认分开"),
     "allowClear": boolean(default=False, has_default=True, label="清除按钮", aliases=("允许清除",),
         description="默认false；控制PC人员/部门编辑选择框的清除入口，clear/reset关闭；不清空默认对象或当前业务值。移动选择页仍有自身清理交互，不消费PC入口开关"),

@@ -29,7 +29,7 @@ PROPERTIES = {
         label="默认值", aliases=("初始值",),
         description="无 undefined、自定义 custom、系统日期 systemDate；自定义 value 是严格匹配最终日期格式、开始不晚于结束的两个日期字符串数组。同一动作原子更新 defaultValueConfig 与 defaultValue；无/系统日期删除静态值。系统日期由运行时播种 [今天,今天]。公式编辑器依赖接口，当前暂不支持通过 Agent 配置；不接受 start/end 对象或独立起止叶子"),
     "disabledDays": PropertyRule(handler_required=True, default=None, has_default=True, reset=None, has_reset=True,
-        unvalidated_operations=("clear", "reset"), label="可选星期",
+        unvalidated_operations=("clear", "reset"), aliases=('允许选择的星期',), label="可选星期",
         description="限制可选范围：null 关闭，或 {enabled:布尔,days:唯一0至6字符串数组}；周一=1、周二=2、周三=3、周四=4、周五=5、周六=6、周日=0。days 表示允许选择，启用时不能为空；年/月精度不支持。历史数组可读取，不能作为新配置；需专用处理器"),
     "minTimeCondition": replace(temporal.PROPERTIES["minTimeCondition"], default=None, has_default=True,
         description="限制可选范围下的最早时间；null 关闭，固定值匹配最终 dateFormat，字段值仅引用当前 Schema 中其他唯一顶层 DatePicker 的真实 name（面板默认候选为日期，不是日期区间）；动态值支持填写时/填写前/填写后。分支互斥完整，需宿主有界 schema 和专用处理器，无需远程接口"),

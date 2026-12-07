@@ -66,6 +66,11 @@ class ComponentRules:
         if reason:
             reject("CONFIGURATION_DEFERRED", reason)
 
+    def property_name_index(self) -> dict[str, list[str]]:
+        """Return each named semantic key with its panel label and recognition aliases."""
+        return {prop: [rule.label, *rule.aliases]
+                for prop, rule in self._properties.items() if rule.label}
+
     def property_metadata(self, prop: str) -> dict[str, Any]:
         rule = self._properties.get(self.canonical_property(prop))
         if not rule or not rule.label:

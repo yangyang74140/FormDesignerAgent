@@ -11,8 +11,8 @@ CHARACTERS = (("star", "星星"), ("like", "喜欢"), ("thumbsUp", "点赞"), ("
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "required": replace(COMMON_PROPERTIES["required"], description="权限默认false；开启同时开启显示和编辑。真实共享校验把评分0或字符串0视为未打分，必填时不通过；不把0视为已填"),
-    "character": enum([value for value, _ in CHARACTERS], default="star", has_default=True, label="外观显示", options=CHARACTERS, description="默认星星；PC图标与移动独立图标映射不同，均使用真实枚举，不接受任意图标名或HTML"),
-    "allowHalf": boolean(default=False, has_default=True, label="支持半分", description="默认false；运行时将分值夹紧后按整数四舍五入，开启后按0.5步长四舍五入；保留存储的默认分数，不偷偷取整或截断配置"),
+    "character": enum([value for value, _ in CHARACTERS], default="star", has_default=True, aliases=('评分图标样式',), label="外观显示", options=CHARACTERS, description="默认星星；PC图标与移动独立图标映射不同，均使用真实枚举，不接受任意图标名或HTML"),
+    "allowHalf": boolean(default=False, has_default=True, aliases=('允许打半分',), label="支持半分", description="默认false；运行时将分值夹紧后按整数四舍五入，开启后按0.5步长四舍五入；保留存储的默认分数，不偷偷取整或截断配置"),
     "defaultValue": number(0, 10, default=0, has_default=True, reset=0, has_reset=True, label="默认分数", aliases=("默认值",), description="直接有限数值0–10，新建模板默认0；历史缺失不据模板推断当前有效值，查询／复制需宿主真实resolvedProperties；面板未声明整数精度；允许小数，不使用mode/value。运行时根据最大分数夹紧并按支持半分取整，不改写存储值；clear/reset写0，unset不支持。隐藏公式/函数配置依赖接口，当前暂缓；monitoredFields/monitoredType仅适用于计算组件，不给评分新增监控配置；不得传公式对象或脚本"),
     "count": number(1, 10, default=5, has_default=True, label="最大分数", aliases=("评分数量",), description="面板有限数值1–10，默认5，未声明整数精度；运行时向下取整，再限制1–10。可保存小数，不重写默认分数，不给当前业务值制造修改动作；默认分数超过此值由运行时夹紧显示"),
     "size": enum(["small", "medium", "large"], default="medium", has_default=True, label="图标大小", aliases=("组件尺寸",), options=(("small", "小"), ("medium", "中"), ("large", "大")), description="覆盖公共组件尺寸：小/中/大；PC图标分别16/20/24，移动Renderer不消费size，保留配置但不承诺移动图标缩放"),

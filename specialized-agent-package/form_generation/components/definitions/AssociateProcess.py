@@ -36,11 +36,11 @@ FILTER_SCHEMA = {"type": "object", "additionalProperties": False, "properties": 
 
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
-    "displayColumnConfig": PropertyRule(COLUMN_SCHEMA, handler_required=True, label="显示列设置", options=PROCESS_FIELDS,
+    "displayColumnConfig": PropertyRule(COLUMN_SCHEMA, handler_required=True, aliases=('流程展示列',), label="显示列设置", options=PROCESS_FIELDS,
         description="本地固定12个流程业务列，不读取远程表单字段；完整columns数组可排序、去重，项为fieldId及空tableName/tableType。clear删除局部配置，运行时回退全部固定列；显式空columns表示无列。需专用handler，不改变流程来源。"),
-    "sortConfig": PropertyRule(SORT_SCHEMA, default=[], has_default=True, handler_required=True, label="排序设置", options=(("ASC", "升序"), ("DESC", "降序")),
+    "sortConfig": PropertyRule(SORT_SCHEMA, default=[], has_default=True, handler_required=True, aliases=('流程排序',), label="排序设置", options=(("ASC", "升序"), ("DESC", "降序")),
         description="本地固定流程业务列排序，最多5项，fieldId唯一，sortOrder为从0连续的优先级，sortOrderBy为ASC/DESC；clear/reset空数组。运行态原样作为fieldSortList，不请求字段目录。"),
-    "dataFilterConfig": PropertyRule(FILTER_SCHEMA, handler_required=True, label="数据过滤",
+    "dataFilterConfig": PropertyRule(FILTER_SCHEMA, handler_required=True, aliases=('流程筛选条件',), label="数据过滤",
         description="本地固定流程列过滤，conditions为AND/OR，items为无面板id的条件；仅实现本地常量文本、日期、流程状态及为空/不为空。字段须在最终显示列中；人员/部门常量选择、系统参数自定义值依赖接口暂缓，变量禁用，SQL没有受控执行协议而拒绝。clear删除局部配置。保留designerFilter优先级，存在遮蔽时明确拒绝。"),
     **association.properties(),
     **{key: association.deferred_property(key, "流程来源选择器读取流程定义与表单元数据；改变来源还重置列、过滤及默认实例缓存。" if key == "associateProcess" else "") for key in (

@@ -45,14 +45,14 @@ def deferred_property(prop: str, detail: str = "") -> PropertyRule:
 def properties(*, add_property: str = "enableCreate", add_default: bool = True, single_property: str = "multiple", saved_lock: bool = True) -> dict[str, PropertyRule]:
     single = single_property == "single"
     return {
-        single_property: boolean(default=not single, has_default=True, saved_lock=saved_lock, label="开启单选",
+        single_property: boolean(default=not single, has_default=True, saved_lock=saved_lock, label="开启单选", aliases=("单选模式", "多选模式"),
             options=((True, "开启"), (False, "关闭")) if single else ((False, "开启"), (True, "关闭")),
             description=("single=true开启单选，false关闭，默认false；无保存锁。" if single else "面板反向开关：multiple=false开启单选，true关闭，默认true；保存后锁定。") + "只改变后续选择方式，不截断业务值或既有默认项；已有多项默认值时须先清空再切为单选。"),
         "multipleContentDisplay": enum([key for key, _ in CONTENT_OPTIONS], default="space", has_default=True,
-            label="多选内容显示", options=CONTENT_OPTIONS, description="换行显示wrap／空格分隔显示space，默认space；仅最终多选模式可配置，切换单选保留此配置，不改写实际选中值。"),
-        add_property: boolean(default=add_default, has_default=True, label="开启新增",
+            aliases=('多选结果排版',), label="多选内容显示", options=CONTENT_OPTIONS, description="换行显示wrap／空格分隔显示space，默认space；仅最终多选模式可配置，切换单选保留此配置，不改写实际选中值。"),
+        add_property: boolean(default=add_default, has_default=True, label="开启新增", aliases=("允许新增",),
             description="只配置新增入口显隐；不创建远程流程、表单、文档或数据。执行新增仍需运行时上下文、来源和服务权限；关闭不移除已有值。"),
-        "enableDataHyperlink": boolean(default=True, has_default=True, label="数据超链接",
+        "enableDataHyperlink": boolean(default=True, has_default=True, aliases=('关联数据链接',), label="数据超链接",
             description="只配置关联内容的超链接入口，不改变字段权限，不发起浏览或鉴权；真正跳转需宿主运行时支持。"),
         "enableDefaultValue": boolean(default=False, has_default=True, handler_required=True, label="默认值", aliases=("启用默认值",),
             description="默认false；true仅启用已存在的默认资料，不选择新来源；false/clear/reset原子清空默认值及该组件派生缓存。需要专用处理器；配置已有开关不要求远程服务。"),

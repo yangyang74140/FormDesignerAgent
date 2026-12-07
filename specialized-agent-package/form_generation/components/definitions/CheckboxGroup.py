@@ -15,8 +15,8 @@ PROPERTIES = {
     "options": replace(choice.PROPERTIES["options"], label="自定义选项", aliases=("选项", "选项文字", "选项启用状态")),
     "enableColor": choice.PROPERTIES["enableColor"],
     "relatedParentField": choice.PROPERTIES["relatedParentField"],
-    "direction": enum(["horizontal", "vertical"], default="horizontal", has_default=True, label="排列方向", options=(("horizontal", "横向排列"), ("vertical", "纵向排列")), description="仅排列内联复选项；PC/移动 Renderer 兼容 checkboxGroupItemDirection/itemDirection=ver，历史纵向标记遮蔽横向请求时需澄清"),
-    "supportReverseSelect": boolean(default=True, has_default=True, label="支持反选", description="默认 true，可勾选和取消；false 时用户交互只能追加已选项，不能取消；不表示全选功能，也不设置选择数量限制"),
+    "direction": enum(["horizontal", "vertical"], default="horizontal", has_default=True, aliases=('选项排列方式',), label="排列方向", options=(("horizontal", "横向排列"), ("vertical", "纵向排列")), description="仅排列内联复选项；PC/移动 Renderer 兼容 checkboxGroupItemDirection/itemDirection=ver，历史纵向标记遮蔽横向请求时需澄清"),
+    "supportReverseSelect": boolean(default=True, has_default=True, aliases=('反选开关',), label="支持反选", description="默认 true，可勾选和取消；false 时用户交互只能追加已选项，不能取消；不表示全选功能，也不设置选择数量限制"),
 }
 
 

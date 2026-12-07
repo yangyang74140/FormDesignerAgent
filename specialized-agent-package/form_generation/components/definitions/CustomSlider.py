@@ -24,7 +24,7 @@ PROPERTIES = {
     "enableCustomTitle": replace(COMMON_PROPERTIES["enableCustomTitle"], description="面板真实存在的自定义标题开关，关闭保留文字；当前PC和移动轮播内部标题仍直接读取label，不能宣称开启后内部标题已切换"),
     "customTitle": replace(COMMON_PROPERTIES["customTitle"], description="面板自定义标题文字，最多50字且依赖开关；当前轮播Renderer直接读取label，此配置保留但内部标题不消费，Grid标题单元格另由公共标题路径处理"),
     "speed": number(minimum=0.1, default=3, has_default=True, label="切换速度", aliases=("轮播速度",), description="默认3秒，面板min=0.1且无额外最大值或整数精度；有限数字>=0.1。PC同时用作自动播放间隔和切换动画时长，移动水平/垂直仅控制间隔，淡入淡出同时控制动画时长；只在多图时自动播放，无上传服务前提"),
-    "effect": enum(["horizontal", "vertical", "fade"], default="horizontal", has_default=True, label="轮播效果", options=(("horizontal", "水平滑动"), ("vertical", "垂直滚动"), ("fade", "淡入淡出")), description="默认水平滑动；PC有箭头和指示点，移动水平/垂直用Swiper手势、淡入淡出用透明度叠层，配置不上传图片"),
+    "effect": enum(["horizontal", "vertical", "fade"], default="horizontal", has_default=True, aliases=('轮播切换效果',), label="轮播效果", options=(("horizontal", "水平滑动"), ("vertical", "垂直滚动"), ("fade", "淡入淡出")), description="默认水平滑动；PC有箭头和指示点，移动水平/垂直用Swiper手势、淡入淡出用透明度叠层，配置不上传图片"),
     "images": PropertyRule(IMAGE_SELECTION_SCHEMA, default=[], has_default=True, handler_required=True, label="图片添加(最多上传20张)", aliases=("轮播图片", "图片列表", "图片添加"), description="默认[]；图集来自props.images，null/undefined才回退运行时value，最多20张。set为完整保留/排序列表[{url,name?}]，url必须引用本节点真实已有图片，name可改名（空串按setter回退文件名）；原setter支持改名、拖序和删除，无静态链接输入，新增选择需uploadFile接口，按约定暂缓。清空/reset写[]；保留已有URL、未知元数据，不写运行时value、不删除远程文件、不允许新URL/ID或跨节点复制"),
 }
 snapshot = helper.snapshot

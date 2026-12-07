@@ -9,9 +9,9 @@ from ...validation import reject, validate_schema
 
 PROPERTIES = {
     "defaultValue": PropertyRule(unvalidated_operations=("clear", "reset"), description="模式和值成组：undefined、custom，日期可用 systemDate、时间可用 systemTime；custom 为匹配最终 format 的真实日期或时间字符串；不支持 formula"),
-    "allowClear": boolean(default=True, has_default=True, reset=True, has_reset=True, label="清除按钮", description="默认开启；控制控件清除按钮，不清空字段默认值，也不改变编辑权限"),
-    "minTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), label="最早时间", description="限制可选范围；null 关闭，启用须 enabled=true，source 为固定值 fixed、字段值 field、动态值 dynamic；固定值匹配最终格式，字段值引用当前表单其他唯一同类字段，无需远程目录；最早不得晚于最晚；仍需宿主有界 schema 和专用处理器"),
-    "maxTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), label="最晚时间", description="限制可选范围；null 关闭，固定值、当前表单同类字段值或动态值分支必须互斥且完整；时间仅支持填写时 current（today），日期 before/after 使用非负偏移及 day/week/month/quarter/year 单位；仍需宿主有界 schema 和专用处理器"),
+    "allowClear": boolean(default=True, has_default=True, reset=True, has_reset=True, aliases=('清空按钮',), label="清除按钮", description="默认开启；控制控件清除按钮，不清空字段默认值，也不改变编辑权限"),
+    "minTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), aliases=('可选时间下限',), label="最早时间", description="限制可选范围；null 关闭，启用须 enabled=true，source 为固定值 fixed、字段值 field、动态值 dynamic；固定值匹配最终格式，字段值引用当前表单其他唯一同类字段，无需远程目录；最早不得晚于最晚；仍需宿主有界 schema 和专用处理器"),
+    "maxTimeCondition": PropertyRule(handler_required=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), aliases=('可选时间上限',), label="最晚时间", description="限制可选范围；null 关闭，固定值、当前表单同类字段值或动态值分支必须互斥且完整；时间仅支持填写时 current（today），日期 before/after 使用非负偏移及 day/week/month/quarter/year 单位；仍需宿主有界 schema 和专用处理器"),
 }
 
 

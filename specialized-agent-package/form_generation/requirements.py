@@ -80,6 +80,8 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
         prompt_rules=[
             "默认表单业务域，生成学生表指表单，不分析SQL、Excel或输出格式。",
             "只输出{capability,slots}；components使用索引中的组件键，properties使用组件键和用户所指的属性中文名或已知语义键；node_ids只用真实索引身份。",
+            "已有字段先从真实节点确定组件类型，再用该组件的 propertyIndex 匹配需求。propertyIndex 的键是语义键，值依次是面板名和识别别名；匹配后在 properties 中填写语义键。索引只用于识别，不代表授权。",
+            "用户可能只说目标结果，没有说面板名称。也要列出实现该结果所涉及的属性，例如只允许某类文件或指定生效的文件后缀都涉及上传格式。具体值和依赖由后续规则处理。",
             "保留所有明确要求，未知组件或属性也原样列入范围供后续拒绝，不因未支持而省略。不要把规则范围选择当作属性授权或用户确认。",
             "新建选择需求涉及的实际组件；存在组件歧义时包含合理候选，不默认给所有请求加载全部组件。已有修改根据真实节点类型选择，不按标题猜类型。",
             "现有字段标题/必填/选项等也列入properties。复制源的组件与来源属性也列入properties。复制源、关联父字段、时间/编号引用源、相对位置锚点、待删除/移动/转换节点均列入node_ids；不要只保留当前选中节点。",
@@ -94,6 +96,13 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             {"input": "把姓名设为必填", "output": {"capability": _CAPABILITY, "slots": {
                 "components": ["Input"], "properties": [{"component_name": "Input", "property": "必填"}],
                 "node_ids": ["索引中姓名字段的真实nodeId"], "knowledge_only": False}}},
+            {"input": "把合同文件的上传大小上限设为200MB，只允许Word文件，按钮文案改为上传合同",
+             "output": {"capability": _CAPABILITY, "slots": {
+                 "components": ["Upload"], "properties": [
+                     {"component_name": "Upload", "property": "uploadSizeLimit"},
+                     {"component_name": "Upload", "property": "uploadFormat"},
+                     {"component_name": "Upload", "property": "buttonText"},
+                 ], "node_ids": ["索引中合同文件字段的真实nodeId"], "knowledge_only": False}}},
             {"input": "日期组件支持哪些配置", "output": {"capability": _CAPABILITY, "slots": {
                 "components": ["DatePicker"], "properties": [], "node_ids": [], "knowledge_only": True}}},
         ],

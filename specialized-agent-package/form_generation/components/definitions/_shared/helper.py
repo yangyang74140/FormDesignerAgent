@@ -18,7 +18,7 @@ def validate_color(value: Any) -> None:
 
 COMMON_PROPERTY_NAMES = ("label", "enableCustomTitle", "customTitle", "display", "titleHidden")
 PROPERTIES = {
-    "display": boolean(default=True, has_default=True, label="显示", description="面板通过accessKey=visible读取并更新权威access.visible，缺省true；关闭同步关闭编辑、必填、禁止手工编辑。Renderer可能另读历史props.display=false，显示开关不删除或覆盖该兼容键，不能保证消除旧隐藏门禁"),
+    "display": boolean(default=True, has_default=True, aliases=('字段显隐',), label="显示", description="面板通过accessKey=visible读取并更新权威access.visible，缺省true；关闭同步关闭编辑、必填、禁止手工编辑。Renderer可能另读历史props.display=false，显示开关不删除或覆盖该兼容键，不能保证消除旧隐藏门禁"),
 }
 
 

@@ -14,13 +14,13 @@ PATH_SCHEMA = {"type": "array", "maxItems": 16, "items": SEGMENT_SCHEMA}
 DEFAULT_SCHEMA = {"anyOf": [PATH_SCHEMA, {"type": "array", "maxItems": 1000, "items": PATH_SCHEMA}, {"type": "null"}]}
 PROPERTIES = {
     "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段", reset=None, has_reset=True, description="配置需要接口提供来源表单和字段资料，按当前约定暂缓 Agent 配置；当前值读取另受 query 授权；不接受手填 ID 或 JSON。set/clear/reset/copy 均在本组件 hook 明确拒绝，不同步表单 relatedFields"),
-    "placeholder": string(default="请选择", has_default=True, label="占位提示", aliases=("占位符",)),
+    "placeholder": string(default="请选择", has_default=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),
     "showSearch": boolean(default=False, has_default=True, label="显示搜索", aliases=("搜索",), description="PC 下拉是否显示搜索，默认 false；移动端抽屉始终提供搜索，不消费该开关；当前属性操作仅 PC Flow"),
     "allowClear": boolean(default=True, has_default=True, label="清除按钮", aliases=("允许清除",), description="默认 true，PC 运行时清除发出 undefined，不改变默认值配置；reset 恢复 true。当前移动端组件未读取该键，不声称移动清除按钮已接入"),
     "multiple": boolean(reset=True, has_reset=True, label="开启单选", aliases=("单选模式",), options=((False, "开启单选"), (True, "关闭单选（多选）")), description="面板 BoolSetter 使用 inverseValue：开启单选必须提交 multiple=false，关闭提交 true；默认模板 true 为多选。历史缺键运行时按单选，不等于模板默认多选；已有非空默认值时先单独清空，再切换模式及设置默认路径，不自动截断或迁移"),
     "options": PropertyRule(handler_required=True, saved_lock=True, label="数据源", aliases=("级联数据源", "级联选项"), description="静态嵌套树 {dataSource:[{label,value,children?}]}，不是远程数据源；value 为字符串或有限数字，无 primaryKey/activeKey。Agent 限深16层、总计1000节点，同级值按字符串比较唯一；保留已有节点路径、业务值、未知元数据及容器附加键，不删除或改绑已有节点；可新增有界静态节点。需要宿主专用树处理器和有界 schema，不能使用平面 option-patches.v1；完整树仅用于已有节点属性，不扩展新增七槽位"),
     "defaultValue": PropertyRule(DEFAULT_SCHEMA, default=[], has_default=True, label="默认值", aliases=("默认路径",), handler_required=True, description="单选为一条真实完整叶子路径，multiple=true 多选为唯一叶子路径数组；允许字符串和有限数字，保留真实 value 类型。面板默认值始终只选叶子，即使 changeOnSelect=true 也不允许中间节点默认值；clear 写 null，reset 恢复模板空数组 []，不写 defaultValueConfig 或 activeKey；依赖最终数据源和单多选模式"),
-    "changeOnSelect": boolean(default=False, has_default=True, label="changeOnSelect", description="无面板标准中文名；模板和 PC/移动 Renderer 消费的隐藏布尔配置，默认 false，仅运行时选择允许中间节点；不放宽默认值 setter 的叶子限制"),
+    "changeOnSelect": boolean(default=False, has_default=True, aliases=('允许选择中间层级',), label="changeOnSelect", description="无面板标准中文名；模板和 PC/移动 Renderer 消费的隐藏布尔配置，默认 false，仅运行时选择允许中间节点；不放宽默认值 setter 的叶子限制"),
     "multipleContentDisplay": enum(["space", "wrap"], default="space", has_default=True, label="multipleContentDisplay", description="无本组件面板标准中文名；移动端隐藏展示配置，wrap 逐项换行，否则使用共用可展开显示。PC CascaderSelect 不消费该键，当前 PC Flow 属性路径明确拒绝配置；不是当前可写枚举"),
     "functionFormula": PropertyRule(handler_required=True, reset=None, has_reset=True, label="functionFormula", description="无本组件面板标准中文名；共享运行时读取的隐藏公式配置，配置需要函数资料接口，按当前约定暂缓，不接受手填公式或 JSON 绕过；非本组件静态默认值"),
 }

@@ -19,7 +19,7 @@ PROPERTIES = {
     "label": replace(COMMON_PROPERTIES["label"], default="文本", has_default=True, description="字段标题非空白且最多50字，reset恢复文本。共享运行时可能读取隐藏defaultValueConfig/formula、functionFormula、monitoredFields/monitoredType，但本组件无对应面板，接口依赖的公式/监控配置按约定暂缓，不新增可写规则"),
     "enableCustomTitle": replace(COMMON_PROPERTIES["enableCustomTitle"], description="真实面板自定义标题开关，关闭保留文字；当前PC文本内绘标题直接读取label，移动端使用resolveFieldTitle消费自定义标题，Grid标题另走单元格路径，不把保存配置说成PC标题已切换"),
     "customTitle": replace(COMMON_PROPERTIES["customTitle"], description="最多50字，依赖最终自定义标题开启；PC文本内绘标题直接读label，移动文本通过resolveFieldTitle读取开启后的自定义标题；Grid标题单元格由公共路径消费"),
-    "content": PropertyRule({"type": "string"}, default="文本", has_default=True, label="内容", description="普通文本或CustomRichTextSetter产生的受控富文本HTML，不是函数公式或任意JavaScript。保留换行；clear为空串，reset为文本，允许授权unset恢复缺省文本。富文本只允许静态格式、列表、表格、代码文字和安全http/https或mailto链接，拒绝脚本、事件、嵌入媒体、资源URL和未登记属性，不静默剥除用户内容"),
+    "content": PropertyRule({"type": "string"}, default="文本", has_default=True, aliases=('显示文字',), label="内容", description="普通文本或CustomRichTextSetter产生的受控富文本HTML，不是函数公式或任意JavaScript。保留换行；clear为空串，reset为文本，允许授权unset恢复缺省文本。富文本只允许静态格式、列表、表格、代码文字和安全http/https或mailto链接，拒绝脚本、事件、嵌入媒体、资源URL和未登记属性，不静默剥除用户内容"),
     "textAlign": enum(["left", "center", "right"], default="left", has_default=True, label="文字对齐方式", aliases=("内容对齐", "正文对齐"), options=(("left", "左对齐"), ("center", "居中"), ("right", "右对齐")), description="控制正文，不是字段标题对齐；默认left且不继承表单标题对齐。reset恢复left；授权unset删除局部值后仍回退left；Grid保留面板项"),
 }
 

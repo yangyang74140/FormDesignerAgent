@@ -35,7 +35,7 @@ RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
 PROPERTIES = {
     "placeholder": string(default="请选择地区", has_default=True, label="placeholder", aliases=("占位提示", "占位符"), description="无本组件直接面板项；PC和移动Renderer消费的隐藏文字配置，空串运行时回退请选择地区；clear写空串，reset写请选择地区"),
     "allowClear": boolean(default=True, has_default=True, label="清除按钮", aliases=("允许清除",), description="默认true；清除运行时值发出null，不清理静态默认值；历史hasClear覆盖时需宿主先处理兼容键"),
-    "showSearch": boolean(default=True, has_default=True, label="显示搜索", description="默认true；默认值setter本地搜索，PC/移动运行时委托各自地区控件，不把运行时地区接口当作配置前提"),
+    "showSearch": boolean(default=True, has_default=True, aliases=('搜索开关',), label="显示搜索", description="默认true；默认值setter本地搜索，PC/移动运行时委托各自地区控件，不把运行时地区接口当作配置前提"),
     "multiple": boolean(default=True, has_default=True, label="开启单选", aliases=("单选模式",), options=((False, "开启单选"), (True, "关闭单选（多选）")), description="inverseValue面板：开启单选提交false，多选提交true；缺省multiple时使用历史singleSelect=true兜底，否则多选；不写singleSelect，不自动截断默认值"),
     "showCountry": boolean(default=False, has_default=True, label="是否显示国家", aliases=("显示国家",), description="默认false；显示中国根，仅改变展示；提交默认值仍去掉国家根，默认值标签快照需要先清空后切换此项"),
     "areaLevel": enum([value for value, _ in LEVEL_OPTIONS], default="province_city_district_street", has_default=True, label="类型选择", aliases=("地区层级",), options=LEVEL_OPTIONS, description="本地省、市、区、街道完整行政区目录；默认街道级。仅允许最终层级的真实叶级ID，不接受路径数组、国家根、猜测ID或任意树对象"),

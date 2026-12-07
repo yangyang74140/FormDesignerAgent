@@ -20,8 +20,8 @@ TREE_SCHEMA = {"type": "object", "properties": {
     "level": {"type": "integer", "minimum": 0}}, "required": ["mode"], "additionalProperties": False}
 PROPERTIES = {
     **{key: rule for key, rule in organization.PROPERTIES.items() if key not in {"allowClear", "relatedField"}},
-    "placeholder": string(default="请输入", has_default=True, label="占位提示", aliases=("占位符",)),
-    "enableAdd": boolean(default=True, has_default=True, label="开启新增",
+    "placeholder": string(default="请输入", has_default=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),
+    "enableAdd": boolean(default=True, has_default=True, aliases=('允许新增',), label="开启新增",
         description="默认true；静态开关仅控制前台添加单位入口，clear为false、reset为true。运行时实际新增单位需要服务及权限，不由Agent执行；关闭不删除已存单位或当前业务值。移动端只在外部单位tab显示新增，群组新增仍未开放"),
     "multipleContentDisplay": organization.PROPERTIES["multipleContentDisplay"],
     "enableDefaultValue": boolean(default=False, has_default=True, handler_required=True, label="默认值",
@@ -29,11 +29,11 @@ PROPERTIES = {
     "defaultValue": PropertyRule(handler_required=True, label="默认单位（默认值）", aliases=("默认单位列表",),
         description="面板子项原label为空格，父级默认值；真实单位ID数组，由TsCorrespondenceUnitSelect选择并通过batch-detail/history反显名称。配置需真实单位目录，全部写操作暂缓，不能手填ID或JSON；运行时业务value与默认配置分开"),
     "treeExpandLevelMode": PropertyRule(TREE_SCHEMA, default=TREE_DEFAULT, has_default=True, handler_required=True,
-        label="树形列表最大级数",
+        aliases=('树形列表层级上限',), label="树形列表最大级数",
         description="原子配置{mode:system}或{mode:custom,level:非负整数}，成对写treeExpandLevelMode/treeExpandLevel；系统模式重置底层level=2，PC默认收起但可逐级展开不限制最大层级；自定义0仅根节点、其他整数限制最大可见层级。clear/reset恢复系统/2，unset拒绝；不需要组织目录即可设置。移动当前仅控制初始展开深度且可继续展开，不承诺与PC最大可见语义一致"),
-    "enableDataHyperlink": boolean(default=True, has_default=True, label="数据超链接",
+    "enableDataHyperlink": boolean(default=True, has_default=True, aliases=('关联数据链接',), label="数据超链接",
         description="面板静态布尔配置，默认true；clear为false、reset为true，配置本身不需目录接口。当前PC/移动CorrespondenceUnit编辑和查看均未消费此键，允许按宿主授权保存配置但不能承诺已生成链接或打开真实单位资料"),
-    "readOnlyDisplay": PropertyRule({"type": "boolean"}, default=True, has_default=True, label="只读显示",
+    "readOnlyDisplay": PropertyRule({"type": "boolean"}, default=True, has_default=True, aliases=('只读展示方式',), label="只读显示",
         options=COMMON_PROPERTIES["readOnlyDisplay"].options,
         description="本组件覆盖公共默认为true，显示文本；false显示输入框。PC编辑只读和独立查看均消费，历史缺键编辑回退input而查看回退text；移动面板隐藏且不消费PC双外观。只改展示，不设置权限；clear为false、reset为true"),
 }

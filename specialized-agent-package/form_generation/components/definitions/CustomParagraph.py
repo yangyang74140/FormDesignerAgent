@@ -23,11 +23,11 @@ PROPERTIES = {
     "label": replace(COMMON_PROPERTIES["label"], default="描述文字", has_default=True, description="面板字段标题；组件名为描述文本而默认标题为描述文字。PC与移动当前正文Renderer直接读label，自定义标题配置由公共投影保存但不会替代此内绘标题。共享运行时可能读取隐藏defaultValueConfig/formula、functionFormula、monitoredFields/monitoredType，本组件无对应面板，接口依赖公式/监控配置按约定暂缓，不新增可写规则"),
     "enableCustomTitle": replace(COMMON_PROPERTIES["enableCustomTitle"], description="真实面板自定义标题开关，关闭保留文字；当前PC和移动描述文本内绘标题直接读label，Grid标题另走单元格路径，不宣称此开关切换了组件内标题"),
     "customTitle": replace(COMMON_PROPERTIES["customTitle"], description="最多50字，依赖最终自定义标题开启；当前PC和移动描述文本内部标题不消费此键，配置保留供公共标题/单元格路径使用"),
-    "content": PropertyRule({"type": "string", "maxLength": 200}, default="描述文字", has_default=True, label="段落内容", description="普通文本，最多200个UTF-16代码单元；换行保留，HTML按文字显示，不执行HTML、公式或JavaScript。clear为空串，reset为描述文字；授权unset删除后回退描述文字"),
-    "paragraphType": enum(list(THEMES), default="blue", has_default=True, handler_required=True, label="段落样式", options=tuple((value, value) for value in THEMES), description="面板选项原文blue/green/red/orange/darkBlue/grey，默认blue。每次设置或reset原子清除backgroundColor、fontColor、borderColor三键，恢复新主题；同批重新设颜色必须在样式之后且依赖此动作，缺选依赖拒绝，禁止标量处理器只改样式"),
-    "backgroundColor": PropertyRule({"type": "string"}, reset="", has_reset=True, label="背景颜色", description="可选十六进制色值；缺失、空串或空白由最终paragraphType主题背景决定，没有固定局部默认色。clear/reset写空串恢复主题，授权unset删除局部键；设置颜色保留主题"),
-    "fontColor": PropertyRule({"type": "string"}, reset="", has_reset=True, label="文字颜色", description="可选十六进制色值；优先fontColor，再回退非空borderColor，最后主题文字色；缺失与空串不能猜成固定色。clear/reset写空串，可能显露兼容文字颜色而不一定恢复主题；授权unset删除局部键"),
-    "borderColor": PropertyRule({"type": "string"}, reset="", has_reset=True, label="兼容文字颜色", description="meta有真实ColorSetter但linkage隐藏；历史兼容文字色而非边框。仅fontColor缺失或空白时消费，fontColor非空会覆盖它；clear/reset写空串，授权unset删除键。当前值有效颜色按fontColor→borderColor→主题解析，复制有效颜色仍保留来源stored快照"),
+    "content": PropertyRule({"type": "string", "maxLength": 200}, default="描述文字", has_default=True, aliases=('段落文字',), label="段落内容", description="普通文本，最多200个UTF-16代码单元；换行保留，HTML按文字显示，不执行HTML、公式或JavaScript。clear为空串，reset为描述文字；授权unset删除后回退描述文字"),
+    "paragraphType": enum(list(THEMES), default="blue", has_default=True, handler_required=True, aliases=('段落风格',), label="段落样式", options=tuple((value, value) for value in THEMES), description="面板选项原文blue/green/red/orange/darkBlue/grey，默认blue。每次设置或reset原子清除backgroundColor、fontColor、borderColor三键，恢复新主题；同批重新设颜色必须在样式之后且依赖此动作，缺选依赖拒绝，禁止标量处理器只改样式"),
+    "backgroundColor": PropertyRule({"type": "string"}, reset="", has_reset=True, aliases=('段落底色',), label="背景颜色", description="可选十六进制色值；缺失、空串或空白由最终paragraphType主题背景决定，没有固定局部默认色。clear/reset写空串恢复主题，授权unset删除局部键；设置颜色保留主题"),
+    "fontColor": PropertyRule({"type": "string"}, reset="", has_reset=True, aliases=('段落字体颜色',), label="文字颜色", description="可选十六进制色值；优先fontColor，再回退非空borderColor，最后主题文字色；缺失与空串不能猜成固定色。clear/reset写空串，可能显露兼容文字颜色而不一定恢复主题；授权unset删除局部键"),
+    "borderColor": PropertyRule({"type": "string"}, reset="", has_reset=True, aliases=('旧版文字颜色',), label="兼容文字颜色", description="meta有真实ColorSetter但linkage隐藏；历史兼容文字色而非边框。仅fontColor缺失或空白时消费，fontColor非空会覆盖它；clear/reset写空串，授权unset删除键。当前值有效颜色按fontColor→borderColor→主题解析，复制有效颜色仍保留来源stored快照"),
 }
 
 snapshot = helper.snapshot

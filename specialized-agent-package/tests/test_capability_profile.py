@@ -97,6 +97,48 @@ class CapabilityProfileTests(unittest.TestCase):
         if code is not None:
             self.assertEqual(result["diagnostics"][0]["code"], code, result)
 
+    def test_upload_panel_aliases_compile_with_packaged_profile(self):
+        context = host()
+        context["currentSchema"]["fields"][0].update(componentName="Upload", props={
+            "label": "合同附件", "name": "contract_file", "uploadType": "click",
+            "uploadFileLimit": 5, "showUploadButton": True,
+            "displaySettings": {"hiddenActions": ["rename"], "visibleFields": ["fileSize"], "showAttachmentTip": True},
+        })
+        context["nodePolicies"]["existing"] = policy("Upload")
+        settings = {"hiddenActions": ["rename"], "visibleFields": ["fileSize"], "showAttachmentTip": False}
+        operations = (
+            ("附件上传方式", "uploadType", "drag"),
+            ("上传数量限制", "uploadFileLimit", 3),
+            ("隐藏上传按钮", "showUploadButton", False),
+            ("附件提示语", "displaySettings", settings),
+        )
+        actions = self.ready(compile_proposal(context, property_ir(
+            *(change(alias, value) for alias, _, value in operations))))
+        self.assertEqual(
+            [(action["payload"]["property"], action["payload"]["value"]) for action in actions],
+            [(prop, value) for _, prop, value in operations],
+        )
+
+    def test_component_aliases_resolve_using_the_actual_node_type(self):
+        cases = (
+            ("Input", "控件尺寸", "size", "large"),
+            ("NumberPicker", "每次增减量", "step", 2),
+            ("SelectSingle", "下拉与输入框同宽", "popupMatchSelectWidth", True),
+            ("AssociateData", "单选模式", "multiple", False),
+            ("AssociateDocument", "单选模式", "single", True),
+        )
+        for component, alias, prop, value in cases:
+            with self.subTest(component=component, alias=alias):
+                context = host()
+                context["currentSchema"]["fields"][0].update(componentName=component, props={
+                    "label": "测试字段", "name": "existing_name",
+                    **({prop: not value} if isinstance(value, bool) else {}),
+                })
+                context["nodePolicies"]["existing"] = policy(component)
+                action, = self.ready(compile_proposal(context, property_ir(change(alias, value))))
+                self.assertEqual(action["payload"]["property"], prop)
+                self.assertEqual(action["payload"]["value"], value)
+
     def test_verified_digest_binds_all_four_modes_and_rule_reference(self):
         self.assertEqual(set(BASELINE.CAPABILITY_PROFILES), {"pc/flow", "pc/grid", "mobile/flow", "mobile/grid"})
         binding = {"profileVersion": "designer-capabilities.v1", "propertyRulesRef": BASELINE.PROPERTY_RULES_REF,
