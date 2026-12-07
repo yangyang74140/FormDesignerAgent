@@ -38,6 +38,7 @@ class PropertyRule:
     options: tuple[tuple[Any, str], ...] = ()
     description: str = ""
     value_format: Mapping[str, Any] | None = None
+    editable_after_save: bool = False
 
 
 def boolean(**kwargs: Any) -> PropertyRule:
@@ -61,7 +62,7 @@ COMMON_PROPERTIES = {
     "enableCustomTitle": boolean(default=False, has_default=True, label="自定义标题", aliases=("开启自定义标题",), description="关闭保留自定义标题文字；开启且文字非空时作为显示标题"),
     "customTitle": PropertyRule({"type": "string", "maxLength": 50, "minLength": 0}, prerequisite="enableCustomTitle", default="", has_default=True, reset="", has_reset=True, description='填写用户指定的标题文字，最多 50 字符。自定义标题要生效，最终须开启自定义标题。', label="自定义标题文字", aliases=("自定义标题内容",)),
     "description": PropertyRule({"type": "string", "maxLength": 200}, default="", has_default=True, reset="", has_reset=True, description='保存用户指定的描述文本，最多 200 字符。描述如何呈现由描述显示方式控制。', label="描述信息", aliases=("描述", "说明")),
-    "descriptionDisplay": enum(["text", "icon"], default="icon", has_default=True, aliases=('说明展示方式',), label="描述显示方式", options=(("text", "平铺"), ("icon", "问号")), description="表单级 extraType 显式为 text/icon 时优先，局部修改不能改变实际展示"),
+    "descriptionDisplay": enum(["text", "icon"], default="icon", has_default=True, aliases=('说明展示方式',), label="描述显示方式", options=(("text", "平铺"), ("icon", "问号")), description="可设置为平铺或问号；不因表单级 extraType、字段保存或入库状态限制配置，不要求修改全局设置；实际显示与当前值来源仍以宿主真实上下文为准"),
     "required": boolean(aliases=('必填项', '不能为空'), label="必填", description="权限默认 false；开启同时开启显示和编辑"),
     "requiredMessage": PropertyRule({"type": "string", "maxLength": 200}, prerequisite="required", default="", has_default=True, reset="", has_reset=True, label="提示内容（必填）", aliases=("提示内容", "必填提示内容", "必填提示"), description="父级为必填；非空提示依赖最终必填开启，清空或重置为空串不要求开启"),
     "edit": boolean(aliases=('允许编辑',), label="编辑", description="权限默认 true；开启同时开启显示，关闭同时关闭必填和禁止手工编辑，不等于禁用"),

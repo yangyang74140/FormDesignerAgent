@@ -84,6 +84,23 @@ class ComponentReferenceTests(unittest.TestCase):
         self.assertIn("显示文本", text)
         self.assertIn("false", text)
 
+    def test_choice_properties_explain_saved_editability(self):
+        for component in ("下拉单选", "下拉复选", "单选框", "复选框"):
+            for prop in ("自定义选项", "颜色", "关联父字段"):
+                text = self.explanation(self.compile(component_name=component, property=prop))
+                self.assertIn("保存后仍可修改", text)
+                self.assertNotIn("已保存字段受保存锁限制", text)
+                if prop == "关联父字段":
+                    self.assertNotIn("当前真实目录未开放", text)
+                    self.assertIn("本轮授权", text)
+
+    def test_description_display_explains_configuration_without_form_or_saved_gate(self):
+        text = self.explanation(self.compile(component_name="Input", property="描述显示方式"))
+        self.assertIn("不因表单级 extraType、字段保存或入库状态限制配置", text)
+        self.assertIn("平铺", text)
+        self.assertIn("问号", text)
+        self.assertNotIn("局部修改不能改变实际展示", text)
+
     def test_reference_in_mobile_grid_does_not_authorize_operations(self):
         context = {"canvas": {"deviceMode": "mobile", "layoutMode": "grid"}}
         self.explanation(self.compile(context, component_name="Input"))

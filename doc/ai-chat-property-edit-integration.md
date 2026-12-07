@@ -10,6 +10,18 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-07 描述显示方式配置门禁移除
+
+按用户决定，Agent 1.2.66 对已有字段的 descriptionDisplay 修改及新增字段同项配置，不再因表单级 props.extraType、字段保存或入库而拒绝、澄清或要求先改全局。仅在本轮宿主真实授权的组件和操作中写入平铺 text／问号 icon；显式节点只读、合法值、PC Flow已有属性范围、before／revision 和最终草稿复验保持。Agent 提示及知识说明同步去除专属拒绝；不修改已核验能力profile／指纹，不擅自修改表单级属性。查询仍报告真实局部值与有效来源，此修改不宣称宿主显示优先级、实际Apply或部署已经改变；消费端和宿主如另有独立门禁须按各自规约单独核验。
+
+## 2026-12-07 指定设计器与 Agent 保存策略联修
+
+复现确认：指定设计器的 `property-engine-catalog.ts` 仍将四类选项组件的 options、enableColor、relatedParentField 标为 lockAfterSave；`designer-agent-context.ts` 将保存态投影为顶层 nodePolicies 的 lockedProperties，`property-engine.ts` 又在 Apply 独立拒绝。因此前序仅更新 Agent 保存例外不足以解除宿主生成的锁，不能让模型忽略显式锁或只删请求数组。
+
+本次从宿主目录移除上述12条组件／语义绑定的保存锁及旧限制文案，复用原有上下文生成和 Apply，不改 saved／sourceFieldId 真实状态。options 仍仅允许按真实 primaryKey 修改 label／disabled／color；身份、业务 value、顺序和未知配置保持，原始整包 options 更新仍拒绝。默认项、颜色原子联动、父关系循环及引用校验、系统节点、其他保存锁、before／revision 和一步撤销不放宽。描述显示方式的表单级 extraType 条件拒绝同时从宿主移除，修改与语义新增同源；不改全局或实际显示优先级。
+
+真实出口生成执行集合 `sha256:dda16b65de088f158ef26acad0b45419d78677cb16b873c0c3843387a1643fd0` 和四模式 profile `sha256:2ca3c29bf578041fade270a9dc83974def90005c893bd22a400d0f0de1201419`，Agent 1.2.67 通过同步脚本生成并以 `--check` 复验，不手改指纹。旧 profile 不兼容，两端须成对更新，再读取完整最新画布和 revision 重发；不复用旧锁上下文或旧 unsupported 草稿。网络顶层 nodePolicies 的显式锁继续在 Agent 侧生效，本次不新增 props.lockedProperties/readOnlyProperties，不宣称宿主已有独立 ACL 策略源。ai-chat 的 actions 草稿和确认协议不需变更，源码联修不代表已安装或部署。
+
 ## 2026-12-03 新增组件属性与定位诊断
 
 本轮移除新增字段配置的固定七项上限：基础信息之外由 `form.field.define.properties` 表达语义配置，冻结草稿／无表单需求／候选／最终编译均保留。独立 `capabilities.componentCreation` 声明 `component_creation_properties.v1`、`atomic:true` 和 `{append:"form_change_actions.v2",replace_empty_form:"1.1"}`；每组件 `create.properties` 提供 set、真实值 schema 和匹配的已实现 handler。既有节点 properties 和旧 create.writableProps 不替代新授权，基础五键不在语义对象重复。完整规则见[新增语义属性](../specialized-agent-package/specs/actions.md#新增组件语义属性2026-12-03)。
@@ -102,7 +114,8 @@ ai-chat生产本来透明透传，本轮仍只更新真实样本、测试和文�
 - `designer-capabilities.ts` 接入 Radio.Group 的基础 Flow 创建授权；复用真实 meta、移动注册及既有简化选项适配器，不开放 Grid，也不扩展七槽位。已有高级属性仍只 PC Flow。
 - `property-engine-catalog.ts` 注册20条非暂缓语义：公共15条（不含数据库字段名称）、排列方向、自定义选项、默认值、颜色、关联父字段。公共三项自定义标题／文字／只读显示复用既有标量；不继承下拉搜索、占位提示、反选或数量限制。context 自动导出真实目录、节点 allowedProperties、保存锁及 stored/resolvedValue，不由 Agent 合成。
 - `property-engine.ts` 接入选项补丁、单选默认值、`choice-color.v1` 和 `choice-parent-relation.v1`。默认项使用真实业务 value，同步 activeKey 与启用状态；clear/reset 删除单选局部默认值并清空激活项。颜色需要完整明确色值，关闭原子清空逐项颜色，不随机配色或迁移历史数组。父关系仅引用本表已有唯一顶层普通选项字段，校验父子业务值、循环以及缺选其他节点解除动作时的安全性；clear/reset 删除局部关系。before 保留真实存在性。
-- 选项、颜色、关联父字段继续受 saved/disabledName 保存锁。原始已有 Radio.Group options 替换明确拒绝，必须使用语义补丁；原始标题／必填修改不重建已有 options，不丢关系或未知配置。删除仍被父关系引用的字段拒绝。其他组件原始选项行为不变。
+- **2026-12-02 接入时状态（后续变更见下条）**：选项、颜色、关联父字段当时受 saved/disabledName 保存锁。原始已有 Radio.Group options 替换明确拒绝，必须使用语义补丁；原始标题／必填修改不重建已有 options，不丢关系或未知配置。删除仍被父关系引用的字段拒绝。
+- **2026-12-07 Agent 规则更新**：四类选项组件 `SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup` 的自定义选项、颜色及关联父字段可在保存／入库后按语义路径修改，不因 saved、disabledName 或 sourceFieldId 拒绝。既有节点显式锁、能力、处理器、身份／选项值结构及候选校验继续生效；原始 options 替换、增删选项及删除仍被引用字段没有开放。该前序更新仅涉及 Agent 本地规则，不代表宿主目录及 Apply 已同步；后续联修须以设计器正式导出的执行定义和四模式 profile 为准。
 - 选择关联表单字段、关联知识库目录、公式仍暂缓，数据库字段名称／节点和选项身份不可普通修改。此单选框先行接入时尚未开放复选框；同日后续批量接入已为复选框补齐21条非暂缓语义，见上方批量接入记录。规则、复制及专用查询／撤销卡片不因写入目录接入获得新能力。
 
 自动验证使用真实宿主 context → 当前 Python compile_form_proposal → 单一确认草稿 → 控制器 preview/apply/undo 和 Store；20项完整批次保持固定 nodeId，证明预览不改画布、原子应用、幂等、一步撤销及保存快照不变。基础创建通过真实字段 IR 和既有适配器验证。缺目录、限权、保存锁、歧义目标、缺选依赖、编辑后非法默认值、错误 before、过期 revision 均拒绝，不部分写入。验证数据均在离线测试 Store 中，不操作用户表单。

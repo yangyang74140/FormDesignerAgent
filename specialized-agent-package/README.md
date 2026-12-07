@@ -47,6 +47,24 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 2026-11-30 继续全量转换文本 `CustomText`、按钮 `CustomButton`、分割线 `Divider`、图片上传 `ImageUpload`（图片）、开关 `Switch`、描述文本 `CustomParagraph`、轮播图 `CustomSlider`、评分 `Rating`。规则见[静态内容](./specs/components/static-content.md)、[按钮](./specs/components/button.md)、[图片／轮播图](./specs/components/media.md)、[开关／评分](./specs/components/switch-rating.md)。辅助组件按真实来源选择公共子集；内容对齐、图标大小、默认布尔／数值等使用组件自己的语义。真实宿主仍缺这八类属性目录，基础字段仍十种；接口依赖配置暂缓，知识与可执行授权分别校验。
 
+## 2026-12-07 选项属性保存后编辑
+
+四类选项组件 `SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup` 的“自定义选项”（options）、“颜色”（enableColor）和“关联父字段”（relatedParentField），保存或入库后仍可通过原有语义属性路径修改，不再因 saved、disabledName 或 sourceFieldId 拒绝。仅解除这三项语义操作的字段状态锁；不扩大选项增删、业务值／身份修改、原始 options 写入或其他属性权限。宿主授权、节点显式锁、处理器、before／revision、动作依赖及整批候选校验保持。详见[选项族](./specs/components/choice.md)与[下拉组件](./specs/components/dropdown.md#操作与候选状态)。前序版本仅调整 Agent 本地规则；宿主仍可能把旧保存策略导出为节点显式锁，不能仅靠 Agent 例外覆盖。两端须同步真实执行合同并独立验证宿主应用，源码接入不代表部署。
+
+1.2.64 同步在按需模型属性视图中提供有效 `savedLock` 与 `editableAfterSave`，提示生成阶段不得仅因节点已保存而提前拒绝这三项；有效策略与确定性编译器一致，显式节点锁仍原样保留。生产 profile 和两阶段生成入口的本地回归覆盖四类组件的保存态选项／颜色批次及显式锁拒绝；生成入口使用模拟模型输出，不代表真实平台模型已验证。流日志中的自报保存锁不能单独证明编译器拒绝或实际运行版本，排查仍需完整本轮 context 和原始 IR。1.2.64 当时保留了表单级描述显示覆盖的配置门禁；该历史门禁已按下节用户决定在1.2.66移除。
+
+### 1.2.67 指定设计器保存策略联修
+
+指定设计器同步移除四类组件这三项语义的 `lockAfterSave`，上下文不再仅因保存态生成对应 `lockedProperties`，Apply 使用同源目录规则；原始整包 options 替换仍拒绝，其他属性保存锁不变。宿主也移除描述显示方式因表单级 extraType 而拒绝配置的专属门禁，既有修改和语义新增使用同一引擎，实际显示优先级不改变。
+
+包内执行定义及四模式 profile 由真实设计器正式测试出口导出，再经 `sync_component_contracts.py` 校验生成；仅12条组件／属性绑定的保存锁及相应约束更新，仍为37类／698条定义、204份去重合同。新引用见下方静态能力说明。设计器和 Agent 必须成对更新并用最新画布重新发起请求；旧 profile 明确返回 `CAPABILITY_PROFILE_MISMATCH`，不兼容或自动重签。旧 unsupported 结果不会自动转成确认草稿。显式网络 `nodePolicies` 属性锁仍由 Agent 拒绝；此次不新增节点 props ACL 载体，也不把保存策略移除宣称为新的宿主 ACL 接入。联修不更改动作、确认卡或 Apply 协议，不表示已发布或部署。
+
+## 2026-12-07 描述显示方式不设专属配置限制
+
+1.2.66 移除已有字段修改及新增语义配置中“表单级 extraType 已设置就拒绝局部配置”的两处门禁。描述显示方式仍为“平铺 text／问号 icon”，不因表单级配置、字段保存或入库状态而拒绝、澄清或要求先改全局。模型按需属性说明和生成提示同步调整，不绕过真实宿主授权、合法值、显式节点只读与通用端／布局、revision／before及整批校验；没有对应属性的组件不会因此获得授权。
+
+仅写入用户要求的字段局部配置，不擅自改变表单级设置。查询继续保留局部存储及宿主真实有效来源；写入局部值不代表已改变全局显示优先级或已验证运行时展示。生产 profile、共享组件及两阶段生成入口回归验证本地链路；真实模型、宿主 Apply 和部署须独立验收。
+
 ## 2026-12-02 选项补丁生成入口修复
 
 已有选项补丁需要引用真实 `primaryKey`，但原生成入口将它列入 SDK 递归 `forbidden_fields`，与 `option-patches.v1` 的必需字段冲突。现已移除这项全局禁令，保留补丁身份、键范围和宿主授权校验；新增选项仍只接受 label/value，不得生成 primaryKey。新增入口回归模拟文档规定的递归字段门禁，验证四类选项组件及19项单选框批次的固定目标、依赖与数据保留，原有仅直接调用编译器的测试无法发现此冲突。
@@ -229,7 +247,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
-{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
+{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:2ca3c29bf578041fade270a9dc83974def90005c893bd22a400d0f0de1201419"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
 ```
 
 实际请求另含真实target/revision/requestId/selection及节点策略、resolvedProperties等。上例仅展示输入形状，不授权省略并发或节点保护信息。完整画布每轮重新获取，含全部未保存编辑；只有发给模型的内部视图按需投影，编译快照不裁剪。

@@ -277,6 +277,7 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "completed", result)
         fields = result["output"]["fieldSelection"]["fields"]
         self.assertEqual([field["label"] for field in fields], ["联系人", "邮箱"])
+        self.assertEqual([field["client_ref"] for field in fields], ["contact", "memo"])
         self.assertEqual(fields[0]["name"], "contact")
         self.assertRegex(fields[1]["name"], r"^yx_[a-z0-9]{4}$")
         context.clarification.request_group.assert_awaited_once()
@@ -320,6 +321,8 @@ class FieldQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields[0]["options"], [{"label": "工作人员", "value": "staff"}, {"label": "访客", "value": "guest"}])
         proposal = slots.compile_draft(context.inputs["proposal"]["fieldGuidance"], fields, context)
         self.assertEqual(proposal["status"], "ready")
+        self.assertRegex(fields[0]["name"], r"^rylb_[a-z0-9]{4}$")
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["options"], fields[0]["options"])
         context.clarification.request.assert_not_awaited()
         self.assertEqual(context.clarification.request_group.await_count, 2)
         self.assert_business_questions(context)

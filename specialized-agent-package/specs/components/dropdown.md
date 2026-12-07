@@ -4,7 +4,7 @@
 
 ## 当前接入状态（2026-12-02）
 
-指定本地宿主已为下拉单选接入23条非暂缓属性语义／54条实际存储操作，下拉复选为25条／59条，全部操作证据已通过。包括适用公共自定义标题、文字、只读显示，以及颜色和本表静态父关系；此前缺少处理器的结论已被本轮补齐。数量仍只走 `selectionLimit` 复合语义，不开放三个底层叶子。创建与已有属性分别按本轮授权校验；query／copy未因写入接入而开放，暂缓来源、保存锁及PC Flow边界不变。完整证据见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。
+指定本地宿主已为下拉单选接入23条非暂缓属性语义／54条实际存储操作，下拉复选为25条／59条，全部操作证据已通过。包括适用公共自定义标题、文字、只读显示，以及颜色和本表静态父关系；此前缺少处理器的结论已被本轮补齐。数量仍只走 `selectionLimit` 复合语义，不开放三个底层叶子。创建与已有属性分别按本轮授权校验；query／copy未因写入接入而开放，接口暂缓、2026-12-07确认的三项保存锁例外及PC Flow边界分别适用。完整证据见[批量接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。
 
 ## 来源与盘点口径
 
@@ -60,7 +60,7 @@
 
 真实目录默认值 clear/reset 与 meta 都使用单选空串、复选空数组；手工 setter 的单选“取消设为默认”会产生 undefined，二者来源不同。Agent 对本次 semantic 路径采用真实 handler 语义，不将 undefined 持久化或把 null/false 当作缺失。历史 options 原始数组与对象快照均保留形态；颜色迁移需要专用处理，不能擅自把数组改造成对象。
 
-选项和颜色配置有保存锁；saved/disabledName 明确为 true 时拒绝写入。默认值、搜索、全选等不自动继承该锁。默认值设置会同步 disabled=false；选项 patch 明确停用同批默认项时必须拒绝，不能让执行顺序覆盖另一个用户意图。至少保留一个启用选项，默认项不能禁用。候选状态在整批完成后验证，用户确认编辑后的草稿仍须宿主复验。
+2026-12-07 用户确认下拉单选和下拉复选的自定义选项（options）、颜色（enableColor）、关联父字段（relatedParentField）保存或入库后仍可按既有语义修改；不因 saved、disabledName 或 sourceFieldId 拒绝。显式节点属性锁、节点可写策略、本轮宿主能力与处理器仍须通过。默认值、搜索、全选等不受本次调整影响。默认值设置会同步 disabled=false；选项 patch 明确停用同批默认项时必须拒绝，不能让执行顺序覆盖另一个用户意图。至少保留一个启用选项，默认项不能禁用。候选状态在整批完成后验证，用户确认编辑后的草稿仍须宿主复验。
 
 ## 四模式事实
 
@@ -81,7 +81,7 @@ PC 单选编辑过滤 disabled，移动单选显示禁用行；PC/移动复选�
 - “关联父字段”从当前 schema.fields 收集 SelectSingle/SelectMulti/Radio.Group/CheckboxGroup，排除自身，输出 parentFieldName/parentFieldLabel/parentComponentId 与 relations。它是当前画布静态配置，无需接口；`_shared/choice_relations.py` 已实现有界 schema、快照、原子模拟、真实父子引用与循环检查，仍需真实宿主专用 handler 授权，不能修改 options patch 夹带关系绕行。
 - `relatedParentField` 的对象字段只取真实 `RelatedParentFieldValue`：`parentFieldName/parentFieldLabel?/parentComponentId/relations`；每行仅含 `parentOptionValue/parentOptionLabel/childOptionValues`。本地安全收窄要求 ID/name/relations 完整且 ID 与 name 唯一同指原始快照中既有、本表顶层的四类选项节点。禁止自引用、悬空、重名、循环、嵌套和本批新节点；没有“父字段必须排在前面”的条件。interface 的业务值类型为 string/number，但当前选项处理器只接受真实、唯一的非空字符串身份，历史数字值不进行猜测或字符串化迁移。
 - 每个父业务 value 最多一行，每行子 value 唯一且来自当前子选项；标签只用于展示，不按标签猜 value。copy 保留关系内容并对目标实际选项重新校验。关系更改依赖同节点同批 options 动作，缺选拒绝；若新关系只有依赖另一节点本批解除旧关系才能无环，返回 `RELATED_PARENT_DEPENDENCY`，必须先应用解除再建立，不输出无法表示的跨节点隐式依赖。
-- 关系设置或删除保留 options 外层未知键、每项身份与未知配置，并按 setter 的 activeKey 同步默认值、启用默认项及已有 defaultValueConfig；颜色按原 options.isColor 同步 enableColor，关闭清空逐项颜色，开启缺明确颜色时澄清且不随机补色。原始数组形态不隐式迁移为复杂对象。保存锁仍生效。clear/reset/null 都删除关系，快照由存在变为不存在；reset 的 null 内部状态通过专用 matches 与删除后快照等价，不把 null 持久化。
+- 关系设置或删除保留 options 外层未知键、每项身份与未知配置，并按 setter 的 activeKey 同步默认值、启用默认项及已有 defaultValueConfig；颜色按原 options.isColor 同步 enableColor，关闭清空逐项颜色，开启缺明确颜色时澄清且不随机补色。原始数组形态不隐式迁移为复杂对象。即使保存或入库，仍可通过此语义路径修改；显式节点属性锁与宿主能力检查不变。clear/reset/null 都删除关系，快照由存在变为不存在；reset 的 null 内部状态通过专用 matches 与删除后快照等价，不把 null 持久化。
 - 新增、删除、添加其他、排序和批量删除涉及身份与引用；setter 有 checkFieldValueUsage 接口和失败保护。现有 semantic patch 仅更新已有项，不开放这些操作，不把 value/primaryKey/nextValueSeed 作为普通配置。
 - `functionFormula` 与公式 defaultValue 是共享隐藏执行入口，无下拉 meta 面板；按配置接口依赖暂缓。`monitoredFields/monitoredType` 的本地监控计算仅用于 Calculate/CustomCalculate（`readMonitoredFormulaContent()`），对这两个下拉不适用，不伪造“监控字段”下拉面板。
 - 历史 `customOption`、`options.options`、`linkageDisabled`、只读字符串兼容值、内部 value/disabled/readOnly/readonly、style/class 与 Grid presentation 为读取兼容或内部运行态；不新增任意属性写入。
@@ -93,4 +93,4 @@ PC 单选编辑过滤 disabled，移动单选显示禁用行；PC/移动复选�
 
 真实 create 在 `designer-capabilities.ts` 对两下拉开放面板交集 label/name/required/placeholder/options；当前字段IR支持基础槽位及组件显式有界props，仍不能通过高级已有属性授权扩大新增键、模式、输出协议或动作名。当前值查询与复制按真实 operations，本轮未新增 query／copy授权；真实context→Python→预览／应用／幂等／撤销／Store及逐操作证据见批量接入记录，不把本地 fixture 或源码接入当作真实模型或部署证明。应用、撤销、保存遵循既有单一 actions 契约。
 
-`tests/test_dropdown_conversion.py` 以手写源面板清单验证公共／专有映射、准确名称、公开编译、model_context、reference、补丁身份保留、单选空串与复选空数组、缺失/null/false、默认自动启用、保存锁、数量最终依赖和四模式拒绝。`tests/test_choice_relation_conversion.py` 另外从真实 interface 手写字段全集，验证四组件的关联父字段名称、知识、公开编译、原子副作用、clear/reset/unset/copy/query、缺 handler／保存锁、父子身份、循环、嵌套与缺选依赖。两下拉本地语义数分别为 24／29，包含暂缓的 relatedField 和仅 fixture 授权项，不能解释为真实目录全部已部署；面板来源数仍为 22／26。测试授权与真实目录差异显式区分。
+`tests/test_dropdown_conversion.py` 以手写源面板清单验证公共／专有映射、准确名称、公开编译、model_context、reference、补丁身份保留、单选空串与复选空数组、缺失/null/false、默认自动启用、保存后属性修改与其余节点／能力锁、数量最终依赖和四模式拒绝。`tests/test_choice_relation_conversion.py` 另外从真实 interface 手写字段全集，验证四组件的关联父字段名称、知识、公开编译、原子副作用、clear/reset/unset/copy/query、缺 handler／保存锁、父子身份、循环、嵌套与缺选依赖。两下拉本地语义数分别为 24／29，包含暂缓的 relatedField 和仅 fixture 授权项，不能解释为真实目录全部已部署；面板来源数仍为 22／26。测试授权与真实目录差异显式区分。

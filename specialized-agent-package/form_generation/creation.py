@@ -279,8 +279,6 @@ def validate_creation_properties(component, basic, values, context, *, field=Non
                 raise CapabilityUnavailable("INVALID_PROPERTY_CONDITIONS", "宿主属性条件声明无效。")
             if prerequisite and not (prop == "requiredMessage" and not value):
                 conditions.setdefault(prerequisite, True)
-            if prop == "descriptionDisplay" and context.get("currentSchema", {}).get("props", {}).get("extraType") in ("text", "icon"):
-                raise CapabilityUnavailable("PROPERTY_CONDITION_UNMET", "描述显示方式由表单级配置覆盖，不能修改局部配置。")
             for dependency, required in conditions.items():
                 state = rules.snapshot(candidate, rules.canonical_property(dependency))
                 if not state["exists"] or state.get("value") != required:

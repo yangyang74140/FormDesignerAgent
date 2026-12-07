@@ -23,9 +23,9 @@ PROPERTIES = {
     "defaultValue": PropertyRule(aliases=('预选项',), label="默认值", description="单选使用真实业务 value 字符串（空串表示无默认项），多选使用唯一字符串数组；设置默认项同步 activeKey 并启用所选项，不能用标签或序号猜 value"),
     "popupMatchSelectWidth": boolean(default=False, has_default=True, aliases=('下拉与输入框同宽',), description='要求下拉菜单匹配选择框宽度时设为 true，取消宽度限制时设为 false。配置默认 false，PC 历史缺失值的渲染回退为 true。', label="下拉菜单宽度限制"),
     "showSearch": boolean(default=False, has_default=True, aliases=('搜索开关',), description='开启选项搜索设为 true，关闭设为 false。它不更改选项来源。', label="可搜索"),
-    "relatedParentField": PropertyRule(handler_required=True, saved_lock=True, reset=None, has_reset=True, aliases=('父选项字段',), label="关联父字段", description="自定义选项内的本表单静态关系，不需要远程接口；引用真实父组件和业务 value，按最终候选核验父子身份、关系及循环；清空删除局部关系，需宿主专用处理器，当前真实目录未开放"),
-    "enableColor": boolean(default=False, has_default=True, saved_lock=True, handler_required=True, label="颜色", aliases=("选项颜色", "启用颜色"), options=((False, "关闭"), (True, "开启")), description="位于选项配置内；专用处理器原子同步 options.isColor/enableColor，关闭清空选项颜色；开启需已有色值或同批明确颜色补丁，不自行生成随机颜色"),
-    "options": PropertyRule(saved_lock=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), value_format=choice_options(), description="meta 中 label 为空白，所属 setter 标题为自定义选项；按已有 primaryKey 提交 label/disabled/color 补丁，保留原始数组或 dataSource 对象及未知键；完整对象仅在宿主明确授权相应结构时使用，不新增删除或更换 value，不改关联目录与父关系"),
+    "relatedParentField": PropertyRule(handler_required=True, editable_after_save=True, reset=None, has_reset=True, aliases=('父选项字段',), label="关联父字段", description="自定义选项内的本表单静态关系，不需要远程接口；引用真实父组件和业务 value，按最终候选核验父子身份、关系及循环；清空删除局部关系，需本轮授权的宿主专用处理器与有界结构；保存后仍可修改，继续校验本轮授权与节点显式锁"),
+    "enableColor": boolean(default=False, has_default=True, editable_after_save=True, handler_required=True, label="颜色", aliases=("选项颜色", "启用颜色"), options=((False, "关闭"), (True, "开启")), description="位于选项配置内；专用处理器原子同步 options.isColor/enableColor，关闭清空选项颜色；开启需已有色值或同批明确颜色补丁，不自行生成随机颜色；保存后仍可修改，继续校验本轮授权与节点显式锁"),
+    "options": PropertyRule(editable_after_save=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), value_format=choice_options(), description="meta 中 label 为空白，所属 setter 标题为自定义选项；按已有 primaryKey 提交 label/disabled/color 补丁，保留原始数组或 dataSource 对象及未知键；完整对象仅在宿主明确授权相应结构时使用，不新增删除或更换 value，不改关联目录与父关系；保存后仍可修改，继续校验本轮授权与节点显式锁"),
 }
 
 

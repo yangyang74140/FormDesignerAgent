@@ -436,6 +436,87 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(actions["uploadSizeLimit"]["dependsOn"], [actions["customUploadSizeLimit"]["actionId"]])
                 self.assertEqual(actions["uploadFormat"]["dependsOn"], [actions["customAllowedTypes"]["actionId"]])
 
+    async def test_saved_choice_generation_receives_effective_locks_and_preserves_explicit_locks(self):
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for explicit_lock in (False, True):
+                with self.subTest(component=component, explicit_lock=explicit_lock):
+                    host = compact_host()
+                    field = host["currentSchema"]["fields"][0]
+                    field.update(componentName=component, saved=True)
+                    field["props"].update(sourceFieldId="stored-choice", disabledName=True,
+                        options={"isColor": False, "dataSource": [
+                            {"primaryKey": "pk-a", "label": "甲", "value": "a", "disabled": False, "color": "#112233"},
+                            {"primaryKey": "pk-b", "label": "乙", "value": "b", "disabled": False, "color": "#445566"},
+                        ]})
+                    host["nodePolicies"]["n1"].update(saved=True, disabledName=True,
+                        allowedProperties=list(CONTRACT.COMPONENT_DEFINITIONS[component]))
+                    if explicit_lock:
+                        host["nodePolicies"]["n1"]["lockedProperties"] = ["options"]
+                    before = deepcopy(host)
+                    calls = []
+                    scope = {"components": [component], "node_ids": ["n1"],
+                             "properties": [{"component_name": component, "property": prop}
+                                            for prop in ("options", "enableColor", "relatedParentField")]}
+                    ir = property_ir("options", [{"primaryKey": "pk-a", "label": "新甲", "color": "#abcdef"}])
+                    ir["plan_items"].append(property_ir("enableColor", True)["plan_items"][1])
+
+                    async def generate(**kwargs):
+                        calls.append(kwargs)
+                        if len(calls) == 1:
+                            return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": scope}, None)
+                        visible = kwargs["input_data"]["host_context"]
+                        properties = visible["capabilities"]["components"][component]["properties"]
+                        for prop in ("options", "enableColor", "relatedParentField"):
+                            self.assertFalse(properties[prop]["savedLock"])
+                            self.assertTrue(properties[prop]["editableAfterSave"])
+                        self.assertEqual(visible["nodePolicies"]["n1"], host["nodePolicies"]["n1"])
+                        prompts = "\n".join(kwargs["prompt_rules"])
+                        self.assertIn("editableAfterSave=true", prompts)
+                        self.assertIn("lockedProperties/readOnlyProperties", prompts)
+                        return kwargs["compiler"](ir, None)
+
+                    result = await self.agent.generate_form_proposal(SimpleNamespace(
+                        inputs="将已保存选项甲改为新甲、颜色改为#abcdef，并开启颜色", context=host,
+                        native_capability=SimpleNamespace(generate=generate)), publish=False)
+                    self.assertEqual(len(calls), 2)
+                    proposal = result["output"]["form_proposal"]
+                    if explicit_lock:
+                        self.assertEqual(proposal["status"], "unsupported", proposal)
+                        self.assertEqual(proposal["diagnostics"][0]["code"], "PROPERTY_READ_ONLY")
+                        self.assertNotIn("actions", proposal)
+                    else:
+                        self.assertEqual(proposal["status"], "ready", proposal)
+                        self.assertEqual([action["payload"]["property"] for action in proposal["actions"]],
+                                         ["options", "enableColor"])
+                        self.assertEqual(proposal["actions"][1]["dependsOn"], [proposal["actions"][0]["actionId"]])
+                    self.assertEqual(host, before)
+
+    async def test_description_display_generation_is_not_blocked_by_form_mode(self):
+        host = compact_host()
+        host["currentSchema"]["props"] = {"extraType": "icon"}
+        host["currentSchema"]["fields"][0]["props"]["extraType"] = "icon"
+        before = deepcopy(host)
+        calls = []
+        scope = {"components": ["Input"], "node_ids": ["n1"],
+                 "properties": [{"component_name": "Input", "property": "说明展示方式"}]}
+
+        async def generate(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": scope}, None)
+            definition = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]["descriptionDisplay"]
+            self.assertIn("不因表单级", definition["description"])
+            self.assertIn("不得因表单级", "\n".join(kwargs["prompt_rules"]))
+            return kwargs["compiler"](property_ir("descriptionDisplay", "text"), None)
+
+        result = await self.agent.generate_form_proposal(SimpleNamespace(inputs="把描述显示方式设为平铺，不改全局设置",
+            context=host, native_capability=SimpleNamespace(generate=generate)), publish=False)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 1)
+        self.assertEqual(proposal["actions"][0]["payload"]["value"], "text")
+        self.assertEqual(host, before)
+
     async def test_create_and_mixed_workflows_load_only_selected_components(self):
         for new_form in (True, False):
             with self.subTest(new_form=new_form):
