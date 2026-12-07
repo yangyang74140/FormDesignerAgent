@@ -199,9 +199,25 @@ class CompactContextTests(unittest.TestCase):
         visible = MODEL.model_host_context(host, scope)
         self.assertEqual(list(visible["capabilities"]["components"]), ["Input"])
         self.assertEqual(list(visible["capabilities"]["components"]["Input"]["properties"]), ["label"])
+        self.assertNotIn("properties", visible["capabilities"]["components"]["Input"]["create"])
         self.assertNotIn("creationPropsSchema", json.dumps(visible))
         self.assertLess(size(visible), size(PROPOSAL.normalize_host_context(host)) // 5)
         visible["currentSchema"]["fields"][0]["props"].clear()
+        self.assertEqual(host, before)
+
+    def test_creation_rule_projection_is_scoped_without_changing_authorization(self):
+        host = compact_host()
+        before = deepcopy(host)
+        scope = REQUIREMENTS.resolve_scope({"components": ["Input"], "properties": [
+            {"component_name": "Input", "property": "uniqueMessage"}], "node_ids": []}, host)
+        visible = MODEL.model_host_context(host, scope)
+        properties = visible["capabilities"]["components"]["Input"]["create"]["properties"]
+        self.assertEqual(set(properties), {"uniqueMessage", "isUnique"})
+        self.assertEqual(properties["uniqueMessage"]["valueSchema"]["type"], "string")
+        knowledge = MODEL.model_host_context(host, {**scope, "knowledge_only": True})
+        self.assertNotIn("properties", knowledge["capabilities"]["components"]["Input"]["create"])
+        full = MODEL.model_host_context(host)
+        self.assertIn("description", full["capabilities"]["components"]["Input"]["create"]["properties"])
         self.assertEqual(host, before)
 
     def test_requirement_index_has_no_property_rule_catalog(self):
@@ -254,9 +270,9 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
             # The 37-component name index is retained; execution schemas remain scoped.
             visible = kwargs["input_data"]["host_context"]["capabilities"]["components"]
             self.assertEqual(list(visible), ["Input"])
-            # 新基线额外携带 Input 的受控创建规则，预算仍限制为单组件视图。
-            self.assertIn("description", visible["Input"]["create"]["properties"])
-            self.assertLess(size(kwargs["input_data"]), 16000)
+            # 仅修改标题时不注入无关创建规则，保持远端的按需裁剪与输入预算。
+            self.assertNotIn("properties", visible["Input"]["create"])
+            self.assertLess(size(kwargs["input_data"]), 12000)
             return kwargs["compiler"](property_ir(), None)
 
         result = await self.agent.generate_form_proposal(SimpleNamespace(inputs="把姓名标题改为学生姓名", context=host,

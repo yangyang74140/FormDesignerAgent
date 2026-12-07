@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from compiler_package import load_compiler_module
 
@@ -197,6 +198,106 @@ class CapabilityProfileTests(unittest.TestCase):
         persisted = deepcopy(context)
         persisted["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-student-name"
         self.refused(compile_proposal(persisted, ir), "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
+
+    def test_expanded_verified_profile_schema_uses_bounded_metadata_budget(self):
+        """已解析创建 Schema 可超过网络预算，但不跳过整个能力对象的校验。"""
+        context = host()
+        baseline = deepcopy(BASELINE.CAPABILITY_PROFILES["pc/flow"])
+        nested_metadata = {"type": "string"}
+        for _ in range(31):
+            nested_metadata = {"type": "array", "items": nested_metadata}
+        baseline["capabilities"]["components"]["SelectSingle"]["create"] = {
+            "writableProps": [], "properties": {"verifiedStaticMetadata": {"valueSchema": nested_metadata}},
+        }
+        with patch.dict(BASELINE.CAPABILITY_PROFILES, {"pc/flow": baseline}):
+            result = compile_proposal(context)
+        self.ready(result)
+
+    def test_complete_select_single_batch_uses_real_target_and_option_identities(self):
+        context = host()
+        field = context["currentSchema"]["fields"][0]
+        field.update(componentName="SelectSingle", id="target-select", saved=False)
+        field["props"].update({
+            "label": "测试下拉单选", "enableCustomTitle": False, "customTitle": "",
+            "extra": "", "extraType": "icon", "required": False, "requiredMessage": "",
+            "edit": True, "display": True, "disableManualEdit": False, "hideTitle": False,
+            "readOnlyDisplay": False, "textAlign": "left", "labelPosition": "top", "size": "middle",
+            "allowClear": False, "popupMatchSelectWidth": False, "showSearch": False,
+            "options": {"isColor": False, "unknown": {"keep": True}, "dataSource": [
+                {"primaryKey": "option-ordinary", "value": "business-ordinary", "label": "普通",
+                 "disabled": False, "activeKey": False, "custom": "keep-a"},
+                {"primaryKey": "option-urgent", "value": "business-urgent", "label": "加急",
+                 "disabled": True, "activeKey": False, "custom": "keep-b"},
+            ]},
+        })
+        context["currentSchema"]["fields"].append({
+            "id": "scene-select", "componentName": "SelectSingle", "saved": False,
+            "props": {"name": "scene", "label": "测试审批场景", "options": {"dataSource": [
+                {"primaryKey": "scene-daily", "value": "business-daily", "label": "日常"},
+                {"primaryKey": "scene-special", "value": "business-special", "label": "专项"},
+            ]}},
+        })
+        context["selection"] = {"nodeId": "scene-select"}
+        context["nodePolicies"] = {
+            "target-select": policy("SelectSingle"), "scene-select": policy("SelectSingle"),
+        }
+        options = field["props"]["options"]["dataSource"]
+        patches = [
+            {"primaryKey": options[0]["primaryKey"], "label": "普通审批", "disabled": False, "color": "#1677FF"},
+            {"primaryKey": options[1]["primaryKey"], "label": "加急审批", "disabled": False, "color": "#52C41A"},
+        ]
+        updates = [
+            ("label", "审批类型"), ("enableCustomTitle", True), ("customTitle", "请选择审批类型"),
+            ("description", "请选择一项审批类型。"), ("descriptionDisplay", "text"),
+            ("required", True), ("requiredMessage", "请选择审批类型"), ("display", True),
+            ("edit", True), ("disableManualEdit", False), ("titleHidden", False),
+            ("readOnlyDisplay", True), ("titleAlign", "right"), ("titlePosition", "left"),
+            ("size", "large"), ("placeholder", "请选择一项审批类型"), ("allowClear", True),
+            ("popupMatchSelectWidth", True), ("showSearch", True), ("options", patches),
+            ("defaultValue", "business-ordinary"), ("enableColor", True),
+        ]
+        items = [change(prop, value, node="target-select") for prop, value in updates]
+        proposal = compile_proposal(context, property_ir(*items))
+        actions = self.ready(proposal)
+        self.assertEqual(len(actions), len(updates), proposal)
+        self.assertEqual({action["payload"]["nodeId"] for action in actions}, {"target-select"})
+        by_property = {action["payload"]["property"]: action for action in actions}
+        self.assertEqual(by_property["options"]["payload"]["value"], patches)
+        self.assertEqual(by_property["defaultValue"]["payload"]["value"], "business-ordinary")
+        self.assertEqual(by_property["options"]["preconditions"]["before"]["value"], field["props"]["options"])
+        for prop in ("defaultValue", "enableColor"):
+            self.assertIn(by_property["options"]["actionId"], by_property[prop]["dependsOn"])
+        rules = load_compiler_module("components").get_component_rules("SelectSingle")
+        candidate = deepcopy(field)
+        for action in actions:
+            payload = action["payload"]
+            rules.simulate(candidate, payload["property"], {"exists": True, "value": payload["value"]})
+        result_options = candidate["props"]["options"]
+        result_items = result_options["dataSource"]
+        self.assertEqual(result_options["unknown"], {"keep": True})
+        self.assertEqual([item["primaryKey"] for item in result_items], ["option-ordinary", "option-urgent"])
+        self.assertEqual([item["value"] for item in result_items], ["business-ordinary", "business-urgent"])
+        self.assertEqual([item["custom"] for item in result_items], ["keep-a", "keep-b"])
+        self.assertEqual([item["label"] for item in result_items], ["普通审批", "加急审批"])
+        self.assertEqual([item["color"] for item in result_items], ["#1677FF", "#52C41A"])
+        self.assertEqual([item["activeKey"] for item in result_items], [True, False])
+        self.assertEqual([item["disabled"] for item in result_items], [False, False])
+        self.assertTrue(result_options["isColor"])
+
+    def test_context_trace_distinguishes_missing_profile_from_profile_mismatch(self):
+        context = host()
+        context["capabilities"]["profileRef"] = "sha256:unknown"
+        trace = PROPOSAL.host_context_diagnostic(context, "handler")
+        self.assertTrue(trace["present"]["capabilities"])
+        self.assertEqual(trace["capability_resolution"], "CAPABILITY_PROFILE_MISMATCH")
+        context["capabilities"].pop("profileRef")
+        trace = PROPOSAL.host_context_diagnostic(context, "handler")
+        self.assertTrue(trace["present"]["capabilities"])
+        self.assertEqual(trace["capability_resolution"], "CAPABILITY_PROFILE_MISMATCH")
+        context.pop("capabilities")
+        trace = PROPOSAL.host_context_diagnostic(context, "handler")
+        self.assertFalse(trace["present"]["capabilities"])
+        self.assertEqual(trace["capability_resolution"], "missing")
 
     def test_missing_mismatched_or_malformed_reference_never_grants_actions(self):
         for reference in (None, "", "sha256:unknown", BASELINE.PROFILE_REF.upper(),

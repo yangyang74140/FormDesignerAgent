@@ -104,7 +104,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 编译器只解析目标实际请求的属性，要求其规范键在已解析profile与本轮收窄后的授权中、operations为该本地定义允许的子集且实际handlerId在内部授权handlers中。公共propertyRules范围与逐属性范围取交集；propertyEditing启用、操作范围及逐动作声明必须同时满足。节点策略、保存锁、引用、设备布局、before/revision及最终候选继续独立复验；普通本地定义绝不自动生成授权。属性执行集合不一致返回 `PROPERTY_DEFINITION_MISMATCH`，操作/内部授权形状非法返回 `INVALID_PROPERTY_GRANT`，缺处理器仍明确拒绝。知识说明不要求宿主读写profile，不因此获得当前值读取或写入能力。
 
-网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。
+网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。按需模型视图的新增属性规则同样受本轮属性范围及依赖约束；完整创建授权只在编译快照中保留，不因宿主新增授权而把全部新增属性注入已限定的模型视图。
 
 ### JSON 输入失败诊断（1.2.51）
 

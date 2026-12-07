@@ -17,6 +17,7 @@ import re
 from typing import Any, Mapping
 
 from .host import CapabilityUnavailable, require_component
+from .capability_profile import ResolvedCapabilities
 from .persistence import binding_state
 from .modes import canonical_canvas, require_flow, validate_scope
 from .drafts import set_action_draft
@@ -24,7 +25,6 @@ from .contracts import CHANGE_CONTRACT, CHANGE_KIND, CHANGE_VERSION, change_enab
 from .components import PROPERTY_COMPONENTS, get_component_rules, property_names
 from .components.common import ACCESS as _ACCESS, ACCESS_DEFAULTS as _ACCESS_DEFAULTS, ALIASES as _ALIASES, STORAGE as _STORAGE
 from .components.validation import Rejected as _Rejected, reject as _reject, validate_schema as _schema
-from .capability_profile import ResolvedCapabilities
 
 PROPERTY_RESULT_KINDS = frozenset({"property_changes", "property_query", "property_undo"})
 PROPERTY_ACTION_VERSION = "form_property_actions.v1"
