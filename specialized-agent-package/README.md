@@ -229,7 +229,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
-{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:bfc2c075a05a001376d341cbefbf34dc97a6c9bd83ed19c3d61de66655410645"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
+{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
 ```
 
 实际请求另含真实target/revision/requestId/selection及节点策略、resolvedProperties等。上例仅展示输入形状，不授权省略并发或节点保护信息。完整画布每轮重新获取，含全部未保存编辑；只有发给模型的内部视图按需投影，编译快照不裁剪。
@@ -248,6 +248,8 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 ```
 
 本仓按顺序执行 `python3 -B sync_component_contracts.py /绝对路径/designer-property-contracts.json` 和 `python3 -B sync_component_contracts.py /绝对路径/designer-capability-profile.json`。二者均可追加 `--check` 无写入复验；脚本验证逐条／属性集合及全profile摘要，并检查profile不超出真实执行定义。新组件或执行语义改变须先更新真实宿主、重导出并审查同步，不能只换摘要；测试通过后分别发布设计器和Agent。
+
+1.2.59 从当前设计器重新导出并同步完整四模式基线，修复 `CAPABILITY_PROFILE_MISMATCH`。PC Flow 补入真实 `componentCreation`、`componentConversion`、独立创建属性及新动作版本；其余三模式和属性规则集合指纹保持不变。仅已解析包内基线的 `components.*.create.properties.*.valueSchema` 使用96层元数据预算，避免树形创建 Schema 阻断已有属性操作；网络输入、字段值、默认值仍受30层限制，非有限数值、原型键和容器数量检查不放宽。未知引用仍拒绝，不以手工替换摘要或跳过校验兼容旧发布。
 
 正常路径是两次内部模型调用，不新增平台事件或SDK工具。规则说明查询仍从本地注册表确定性生成；README/specs Markdown不进入模型。第一阶段只见轻索引，第二阶段只见本轮规则；真实平台自然语言覆盖、token/延迟、部署仍需验收。
 
@@ -479,6 +481,8 @@ JSON Schema 仅支持编译器已实现的受控子集，未实现关键字（�
 ```
 
 该文件随 ZIP 交付，用于调用配置对照；不作为 manifest 字段，也不自动改变平台 Release。`release_id` 的选择在 Agent 执行之前由平台完成，调用方需要在 `/invoke` 请求顶层（与 input、stream、context 同级）传入上述值，不要放入 context。平台会检查其属于目标 service_id 且可用，包内记录不代表已验证远程发布状态。后续发布新版本时，应核对并更新调用方的固定 release_id，否则请求仍固定到旧发布快照。
+
+1.2.59 尚未取得平台新 Release；上述值保留为历史配置，不代表本包已发布。本地设计器 `apps/designer-app/.env.development.local` 当前固定 `VITE_AGENT_RELEASE_ID=a3add579-ad74-4865-8340-16ec04d7ccc6`，与包内历史值也不同。通过已有员工的“更新代码包”上传新版 ZIP、校验并重新发布后，须以平台返回的新 Release ID 更新调用方固定配置；本地 Vite 需重启，部署构建需重新生成，不能猜测或直接复用历史 ID。
 
 ## 端与布局模式（2026-11-27）
 

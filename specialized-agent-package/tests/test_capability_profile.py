@@ -127,6 +127,77 @@ class CapabilityProfileTests(unittest.TestCase):
         direct = self.ready(compile_property(context))[0]
         self.assertEqual(direct["preconditions"]["before"], {"exists": True, "value": "原姓名"})
 
+    def test_current_designer_student_form_passes_reference_only_authorization(self):
+        """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
+        context = host()
+        # 固定真实导出的引用，避免测试随包内旧快照一起回退而掩盖失配。
+        context["capabilities"]["profileRef"] = "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"
+        context["currentSchema"]["fields"] = []
+        context["canvas"]["isBlank"] = True
+        context["nodePolicies"] = {}
+        context.pop("selection")
+        fields = [
+            {"client_ref": "student_name", "component_name": "Input", "label": "姓名", "name": "student_name"},
+            {"client_ref": "gender", "component_name": "Radio.Group", "label": "性别", "name": "gender",
+             "options": [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}]},
+            {"client_ref": "hobbies", "component_name": "CheckboxGroup", "label": "兴趣", "name": "hobbies",
+             "options": [{"label": "阅读", "value": "阅读"}, {"label": "运动", "value": "运动"}]},
+        ]
+        ir = {"plan_items": [
+            begin("form_fields", mode="replace_empty_form", request_intent="form_creation"),
+            *({"capability": "form.field.define", "slots": field} for field in fields),
+        ]}
+        before = deepcopy(context)
+        actions = self.ready(compile_proposal(context, ir, form_creation_confirmed=True))
+        self.assertEqual([action["action"] for action in actions], ["form.add_component"] * 3)
+        self.assertEqual([action["payload"]["props"]["label"] for action in actions], ["姓名", "性别", "兴趣"])
+        for action, field in zip(actions[1:], fields[1:]):
+            self.assertEqual(action["payload"]["props"]["options"], field["options"])
+        self.assertEqual(context, before)
+
+    def test_real_profile_authorizes_creation_properties_and_keeps_restrictions(self):
+        """真实基线必须支持新增语义属性，收窄协议或版本后仍整批拒绝。"""
+        for mode, version in (("append", "form_change_actions.v2"), ("replace_empty_form", "1.1")):
+            with self.subTest(mode=mode):
+                context = host()
+                if mode == "replace_empty_form":
+                    context["currentSchema"]["fields"] = []
+                    context["canvas"]["isBlank"] = True
+                ir = field_ir(mode=mode)
+                ir["plan_items"][1]["slots"].update(
+                    component_name="Input.TextArea", properties={"rows": 5, "description": "填写兴趣说明"})
+                result = compile_proposal(context, ir, form_creation_confirmed=True)
+                actions = self.ready(result)
+                self.assertEqual(result["actionVersion"], version)
+                self.assertEqual(len(actions), 1)
+                self.assertEqual(actions[0]["payload"]["props"]["rows"], 5)
+                self.assertEqual(actions[0]["payload"]["props"]["description"], "填写兴趣说明")
+                disabled = restrict(deepcopy(context), {"componentCreation": {"atomic": False}})
+                self.refused(compile_proposal(disabled, ir, form_creation_confirmed=True))
+                old_versions = restrict(deepcopy(context), supportedActionVersions={
+                    "form.add_component": ["1.0", "form_change_actions.v1"]})
+                self.refused(compile_proposal(old_versions, ir, form_creation_confirmed=True))
+
+    def test_real_profile_replacement_keeps_node_permission_and_persistence_gates(self):
+        """快照同步授予转换协议，但不能替代节点许可或绕过已保存身份。"""
+        context = host()
+        context["nodePolicies"]["existing"].update(canConvert=True, bindingState="temporary")
+        ir = raw_ir("form.convert_component", {
+            "nodeId": "existing", "componentName": "Input.TextArea", "props": {"rows": 5}})
+        before = deepcopy(context)
+        actions = self.ready(compile_proposal(context, ir))
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["action"], "form.convert_component")
+        self.assertEqual(actions[0]["payload"]["props"]["rows"], 5)
+        self.assertEqual(actions[0]["payload"]["props"]["label"], "原姓名")
+        self.assertEqual(context, before)
+        denied = deepcopy(context)
+        denied["nodePolicies"]["existing"]["canConvert"] = False
+        self.refused(compile_proposal(denied, ir))
+        persisted = deepcopy(context)
+        persisted["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-student-name"
+        self.refused(compile_proposal(persisted, ir), "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
+
     def test_missing_mismatched_or_malformed_reference_never_grants_actions(self):
         for reference in (None, "", "sha256:unknown", BASELINE.PROFILE_REF.upper(),
                           BASELINE.PROFILE_REF[:-1] + ("0" if BASELINE.PROFILE_REF[-1] != "0" else "1"),
@@ -236,9 +307,49 @@ class CapabilityProfileTests(unittest.TestCase):
         forged = json.loads(json.dumps(normalized, ensure_ascii=False))
         self.assertIs(type(forged["capabilities"]), dict)
         self.refused(compile_proposal(forged), "CONTEXT_CONTRACT_UNSUPPORTED")
-        self.refused(compile_property(forged), "CONTEXT_CONTRACT_UNSUPPORTED")
+        # 展开的新建树形 Schema 不再具有包内类型标记，先被网络 JSON 预算拒绝。
+        direct = compile_property(forged)
+        self.refused(direct, "INVALID_INPUT")
+        self.assertEqual(direct["diagnostics"][0]["reason"], "max_depth_exceeded")
+        self.assertEqual(direct["diagnostics"][0]["limit"], 30)
         forged["capabilities"].update(contextVersion="form_context.v2", profileRef=BASELINE.PROFILE_REF)
         self.refused(compile_proposal(forged), "CONTEXT_CONTRACT_UNSUPPORTED")
+        self.refused(compile_property(forged), "INVALID_INPUT")
+
+    def test_resolved_creation_schemas_do_not_expand_business_or_metadata_limits(self):
+        """内部树形 Schema 可有界展开，其他数据及非法元数据仍拒绝。"""
+        def nested(depth):
+            value = {}
+            for _ in range(depth):
+                value = {"children": value}
+            return value
+
+        for location in ("snapshot", "request", "default", "schema-depth", "schema-key", "schema-number"):
+            with self.subTest(location=location):
+                context = PROPOSAL.normalize_host_context(host())
+                ir = property_ir()
+                definition = context["capabilities"]["components"]["Input"]["create"]["properties"]["description"]
+                if location == "snapshot":
+                    context["currentSchema"]["fields"][0]["props"]["opaque"] = nested(31)
+                elif location == "request":
+                    ir["plan_items"][1]["slots"]["value"] = nested(31)
+                elif location == "default":
+                    definition["defaultValue"] = nested(31)
+                elif location == "schema-depth":
+                    definition["valueSchema"] = nested(97)
+                elif location == "schema-key":
+                    definition["valueSchema"] = {"__proto__": {}}
+                else:
+                    definition["valueSchema"] = {"maximum": float("inf")}
+                result = compile_property(context, ir)
+                self.refused(result, "INVALID_INPUT")
+                diagnostic = result["diagnostics"][0]
+                if location in ("snapshot", "request", "default", "schema-depth"):
+                    self.assertEqual(diagnostic["reason"], "max_depth_exceeded")
+                    self.assertEqual(diagnostic["limit"], 96 if location == "schema-depth" else 30)
+                else:
+                    self.assertEqual(diagnostic["reason"],
+                                     "forbidden_key" if location == "schema-key" else "non_finite_number")
 
     def test_component_null_deletes_only_that_component_and_other_components_still_work(self):
         context = restrict(host(), {"components": {"Input": None}})

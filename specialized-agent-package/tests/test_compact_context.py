@@ -252,7 +252,11 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
             props = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]
             self.assertEqual(list(props), ["label"])
             # The 37-component name index is retained; execution schemas remain scoped.
-            self.assertLess(size(kwargs["input_data"]), 12000)
+            visible = kwargs["input_data"]["host_context"]["capabilities"]["components"]
+            self.assertEqual(list(visible), ["Input"])
+            # 新基线额外携带 Input 的受控创建规则，预算仍限制为单组件视图。
+            self.assertIn("description", visible["Input"]["create"]["properties"])
+            self.assertLess(size(kwargs["input_data"]), 16000)
             return kwargs["compiler"](property_ir(), None)
 
         result = await self.agent.generate_form_proposal(SimpleNamespace(inputs="把姓名标题改为学生姓名", context=host,

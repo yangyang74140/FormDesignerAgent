@@ -24,6 +24,7 @@ from .contracts import CHANGE_CONTRACT, CHANGE_KIND, CHANGE_VERSION, change_enab
 from .components import PROPERTY_COMPONENTS, get_component_rules, property_names
 from .components.common import ACCESS as _ACCESS, ACCESS_DEFAULTS as _ACCESS_DEFAULTS, ALIASES as _ALIASES, STORAGE as _STORAGE
 from .components.validation import Rejected as _Rejected, reject as _reject, validate_schema as _schema
+from .capability_profile import ResolvedCapabilities
 
 PROPERTY_RESULT_KINDS = frozenset({"property_changes", "property_query", "property_undo"})
 PROPERTY_ACTION_VERSION = "form_property_actions.v1"
@@ -67,7 +68,7 @@ def _json_type(value: Any) -> str:
 
 
 def _json_issue(value: Any, depth: int = 0, *, max_depth: int = 30,
-                display_path: str = "$") -> dict[str, Any] | None:
+                display_path: str = "$", profile_path: tuple[Any, ...] | None = None) -> dict[str, Any] | None:
     def issue(reason: str, actual: Any = value, location: str = display_path, **details: Any) -> dict[str, Any]:
         bounded_path = location if len(location) <= 400 else location[:200] + "..." + location[-197:]
         return {"path": bounded_path, "reason": reason, "actualType": _json_type(actual), **details}
@@ -93,7 +94,16 @@ def _json_issue(value: Any, depth: int = 0, *, max_depth: int = 30,
             child_path = f"{display_path}.{key}" if key in _JSON_PATH_KEYS else key_path
         else:
             child_path = f"{display_path}[{key}]"
-        failure = _json_issue(child, depth + 1, max_depth=max_depth, display_path=child_path)
+        child_profile_path = (*profile_path, key) if profile_path is not None else None
+        child_max_depth = max_depth
+        # 只有已解析包内基线的 create.properties.*.valueSchema 使用元数据预算；
+        # 网络目录、默认值、表单快照和请求值仍保持 30 层业务数据限制。
+        if (profile_path is not None and len(profile_path) == 6
+                and profile_path[:2] == ("capabilities", "components")
+                and profile_path[3:5] == ("create", "properties") and key == "valueSchema"):
+            child_max_depth, child_profile_path = 96, None
+        failure = _json_issue(child, depth + 1, max_depth=child_max_depth,
+                              display_path=child_path, profile_path=child_profile_path)
         if failure is not None:
             return failure
     return None
@@ -111,7 +121,8 @@ def _input_json_diagnostic(items: Any, context: Any) -> dict[str, Any] | None:
     else:
         source, failure = "property_request", _json_issue(items)
         if failure is None:
-            source, failure = "host_context", _json_issue(context)
+            profile_path = () if isinstance(context.get("capabilities"), ResolvedCapabilities) else None
+            source, failure = "host_context", _json_issue(context, profile_path=profile_path)
         if failure is None:
             return None
     reasons = {
