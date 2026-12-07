@@ -21,7 +21,7 @@
 | 语义 | 类型或存储映射 | 特殊约束 |
 | --- | --- | --- |
 | label、enableCustomTitle、customTitle | 标题、标题开关、自定义标题 | 标题不得为空；label/customTitle 最多 50 字符；customTitle 依赖开关 |
-| description、descriptionDisplay | extra、extraType | 标准名称“描述信息”，描述／说明为识别别名；最多 200 字符；展示方式平铺 text／问号 icon，表单显式 extraType 优先 |
+| description、descriptionDisplay | extra、extraType | 标准名称“描述信息”，描述／说明为识别别名；描述最多 200 字符；展示方式平铺 text／问号 icon，不因表单级配置、保存或入库限制配置；实际显示来源独立读取 |
 | required、edit、display、disableManualEdit | access.required/editable/visible/forbidManualInput | 通过权限联动；不是任意设置四个独立布尔值 |
 | requiredMessage | 提示内容（父级：必填），字符串最多 200 字符 | 非空提示依赖最终 required；clear/reset 写空串，不要求开启必填 |
 | titleHidden、titleAlign、titlePosition | hideTitle、textAlign、labelPosition | 仅 Flow（缺省 flow）；对齐 left/right；位置 top/left；对齐与位置可删除局部覆盖恢复继承 |
@@ -52,6 +52,8 @@
 第一阶段 `requirement_context` 为画布中各已登记的组件类型提供一份 `propertyIndex`，用 `{语义键: [面板标准名, ...别名]}` 投影同一份组件规则。全组件名称索引仍用于识别新增目标，属性索引覆盖所有实际画布节点类型，含未选中的节点。该索引只有名称元数据，识别成功不授予写入权。
 
 第二阶段 `model_host_context(context, scope)` 为需求分析涉及的属性及其依赖读取已获真实授权的本地执行Schema及标准label/aliases/options和description，选项继续服从执行Schema。提案链路显式传入范围，只有独立调用省略scope时才使用完整本地视图。编译始终使用独立的完整快照。模型使用规范语义键生成IR，编译器接受标准中文名与别名，最终payload.property仍为既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
+
+属性视图同时提供合并后的有效 `savedLock` 与 `editableAfterSave`：先合并执行定义的保存锁与本地 `saved_lock`，本地规则明确可在保存后编辑时再将 `savedLock` 置为 false，与编译器策略一致。模型不得仅因节点已保存而提前拒绝；节点显式锁、实时授权和最终编译校验仍有效。名称与知识不合成目录、operations、handler、服务或节点授权，不改变编译快照。
 
 2026-12-07 按包内 PC Flow 宿主 profile 复核 37 类组件的 698 条 `set` 语义。口语别名由公共、组件族和具体组件规则提供。枚举值、对象结构和联动继续以执行定义为准。例如「控件尺寸」的小、默认（中）、大分别对应 `small`、`medium`、`large`；同样说「单选模式」，关联公文用 `single=true`，采用反向开关的关联数据用 `multiple=false`。歧义名称仍须明确其所属面板项。
 
@@ -94,7 +96,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 唯一网络输入为 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`；旧v1及完整components/propertyRules/propertyCatalog等静态目录全部拒绝。每轮 `snapshotScope:"full"` 和完整最新 `currentSchema.fields` 必需，包括所有节点、属性、选项、顺序及未保存改动。真实requestId/target/revision/selection、顶层nodePolicies和resolvedProperties继续发送；Agent不从历史提案猜测已修改内容。`snapshotScope`是宿主声明，不替代宿主实时取完整Store及最终Apply并发复验。
 
-包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed`，按当前canvas选模式，不依据画布节点猜授权。
+包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:2ca3c29bf578041fade270a9dc83974def90005c893bd22a400d0f0de1201419`，按当前canvas选模式，不依据画布节点猜授权。
 
 1.2.59 同步真实 PC Flow 的新增语义属性、组件转换和动作版本，其余三模式不变。已解析包内profile的 `components.*.create.properties.*.valueSchema` 允许最多96层元数据；仅此路径使用扩展预算，网络完整目录、表单快照、默认值和属性请求继续限制30层。JSON序列化后的普通对象不保留内部授权类型，不能获得此预算或冒充已解析profile；原型键、非有限值和单容器1000项上限仍拒绝。
 
@@ -102,7 +104,9 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 `restrictions`可含mode同形稀疏 `capabilities/supportedActionVersions/supportedProposalVersions`，缺项继承基线。递归要求键已存在；授权数组只能原集合子集（可空），布尔只保持或true→false，标量不可改。null只能删除现有授权：`capabilities.components.<组件>`、`.<组件>.create`、`.<组件>.writableProps`、`.<组件>.properties.<语义键>`、`supportedActionVersions.<动作>`。含点组件名作为完整对象键处理。不能删除devices/layouts等校验范围、propertyRules、propertyEditing开关或命名约束；fieldNameRules/optionRules/unsupportedIntents整体只允许完整、类型严格相同的原值，不接受局部覆盖或布尔／数字混同，避免删除限制反而扩权。非法收窄返回 `INVALID_CAPABILITY_RESTRICTION`，整批不产动作。禁用adapter用propertyEditing.enabled=false并收窄actions／逐动作版本，不增删执行合同字符串。创建与原始更新授权独立；关闭属性不借用create，关闭create也不回退根writableProps。
 
-内部propertyRules仍为 `{definitionRef,handlers,devices,layouts}`，集合指纹为 `sha256:fe98095f015e6b6c0bbe18859130b260955bf3e97435512de29940361a540feb`。`execution_contracts.py` 保存去重执行定义与组件属性映射；描述与名称仍使用同组件 `PropertyRule`。两套静态发布物都不进入请求体，也不被整份注入模型。
+内部propertyRules仍为 `{definitionRef,handlers,devices,layouts}`，集合指纹为 `sha256:dda16b65de088f158ef26acad0b45419d78677cb16b873c0c3843387a1643fd0`。`execution_contracts.py` 保存去重执行定义与组件属性映射；描述与名称仍使用同组件 `PropertyRule`。两套静态发布物都不进入请求体，也不被整份注入模型。
+
+2026-12-07 联修从指定设计器正式重导出：仅四类选项组件三项语义不再带 lockAfterSave，其他保存锁保留。目录、上下文投影与 Apply 同源后同步本地执行集合及四模式 profile；旧 profile 明确拒绝，不能只更新 Agent 或让生成器忽略节点显式锁。宿主描述显示方式配置门禁同时移除，字段局部值与实际显示来源仍分离。两端必须加载匹配版本并用最新完整画布重新请求，不自动迁移旧上下文或旧草稿；不新增 props ACL 锁通道。
 
 指纹算法：真实宿主属性定义去掉label/description/aliases/conditions/devices/layouts/supported后，有限JSON对象键按Unicode码点升序、数组顺序保留、紧凑UTF-8且不转义中文，逐条计算sha256；再对 `{component:{property:"sha256:..."}}` 映射按相同规范计算集合sha256。operations/handlerId/valueSchema/defaultValue/clearValue/storageKeys/inheritKey/lockAfterSave/constraints等执行字段均绑定；Schema或默认值变化必须生成新集合指纹并同步Agent，不静默使用旧规则或接受任意override。
 
@@ -120,7 +124,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 宿主提供 `capabilities.catalogVersion`、`propertyRules` 集合引用及 `components.<componentName>.properties` 的逐项轻量授权；执行Schema、handler映射、default/clear/reset等定义来自匹配的本地规则，实际operations/handler可用性、节点与范围来自本轮宿主。supported=false明确关闭，不接受旧完整属性定义。
 
-节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format、选项配置不开放修改。宿主额外的 lockedProperties/readOnlyProperties 继续生效。
+节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；其余受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format 等仍受锁属性继续拒绝修改。2026-12-07 用户确认：四类选项组件（`SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup`）的 options／自定义选项、enableColor／颜色、relatedParentField／关联父字段，在保存或入库后仍可按原有语义修改；本地规则对这三项标记 editable_after_save，覆盖已核验宿主定义中的 lockAfterSave，但不改写宿主执行集合／profile 指纹，也不扩展 operations、handler 或值结构。宿主显式 lockedProperties/readOnlyProperties、节点可写策略、本轮能力与处理器授权仍优先生效，真实宿主最终应用仍独立复验。
 
 2026-12-03 入库证据采用共享确定性判定：真实 sourceFieldId 或任一入库／保存锁不能被 saved=false 覆盖。原始 update/options 同样禁止改写身份、绑定、类型及受保存锁保护的存储配置；纯 UI 属性继续按现有规则独立授权。组件替换的 props 是目标节点的受控语义配置，复用相同 schema、handler、条件及候选验证，不开放通用创建或本批新节点属性引用；详见[组件原子替换](./actions.md#组件原子替换与入库硬校验2026-12-03)。
 
@@ -180,7 +184,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 权限联动：开启 edit 同时开启显示；开启 required 或 disableManualEdit 同时开启显示与编辑；关闭显示会关闭编辑、必填和禁止手工编辑；关闭编辑会关闭后两项。兼容 required 同步到 access.required。
 
-2026-11-30 按指定设计器的 `sharedProperties.ts`、`form-schema/src/access.ts` 与 `property-engine.ts` 复核三种组件继承的公共规则：自定义标题开关、隐藏标题与只读显示默认 false，自定义标题文字、描述和必填提示默认空串（提示默认来自真实语义目录，不把 meta 的缺失当作已存储空串）。描述显示方式的标准选项为“平铺=text／问号=icon”；表单 `props.extraType` 显式为 text/icon 时覆盖字段，读取保留局部 stored 和 inherited 有效值，局部修改明确澄清，不交付无效动作。必填提示使用“提示内容（必填）”消歧，保留“提示内容／必填提示内容／必填提示”识别。标题仅含空白拒绝。来源独立对账与三组件外部差异见[核验清单](../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
+2026-11-30 按指定设计器的 `sharedProperties.ts`、`form-schema/src/access.ts` 与 `property-engine.ts` 复核三种组件继承的公共规则：自定义标题开关、隐藏标题与只读显示默认 false，自定义标题文字、描述和必填提示默认空串（提示默认来自真实语义目录，不把 meta 的缺失当作已存储空串）。描述显示方式的标准选项为“平铺=text／问号=icon”。2026-12-07 用户确认移除 Agent 专属配置限制：已有字段修改和新增配置均不因表单 `props.extraType`、字段已保存或入库而拒绝或澄清，不要求先更改全局配置；仍按真实宿主目录验证操作与合法值，保留通用节点只读、端／布局及整批校验。查询仍区分局部 stored 和真实有效来源，宿主显式 resolvedProperties 优先；未提供时保留既有表单级继承解析，不以读取优先级阻断局部配置，也不宣称运行时展示必然改变。必填提示使用“提示内容（必填）”消歧，保留“提示内容／必填提示内容／必填提示”识别。标题仅含空白拒绝。来源独立对账与三组件外部差异见[核验清单](../../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)。
 
 ## 批次、依赖与失败
 

@@ -301,12 +301,16 @@ class ChoiceGroupConversionTests(unittest.TestCase):
                 value["dataSource"][1]["activeKey"] = True
                 self.rejected(compile_changes([change("options", value)], context), "INVALID_DEFAULT_OPTION")
 
-    def test_options_saved_lock_missing_handler_and_final_candidate_rejection(self):
+    def test_options_editable_after_save_but_handler_and_final_candidate_checks_remain(self):
         for component in GROUPS:
             patch = [{"primaryKey": "pk-a", "label": "new"}]
-            for flag in ("saved", "disabledName"):
-                context = group_host(component); context["nodePolicies"]["a"][flag] = True
-                self.rejected(compile_changes([change("options", patch)], context), "SAVED_PROPERTY_LOCKED")
+            for state in ("saved", "disabledName", "sourceFieldId"):
+                context = group_host(component)
+                if state == "sourceFieldId":
+                    context["currentSchema"]["fields"][0]["props"][state] = "stored-choice"
+                else:
+                    context["nodePolicies"]["a"][state] = True
+                self.ready(compile_changes([change("options", patch)], context))
             context = group_host(component)
             context["capabilities"]["components"][component]["properties"]["options"].pop("handlerId")
             self.rejected(compile_changes([change("options", patch)], context), "MISSING_COMPOUND_HANDLER")
@@ -381,7 +385,7 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             mixed[0]["slots"]["selected"] = False
             self.rejected(compile_changes(mixed, context), "SELECTION_DEPENDENCY")
             context["nodePolicies"]["a"]["saved"] = True
-            self.rejected(compile_changes([change("关联父字段", relation)], context), "SAVED_PROPERTY_LOCKED")
+            self.ready(compile_changes([change("关联父字段", relation)], context))
             context["nodePolicies"]["a"]["saved"] = False
             definition.pop("handlerId")
             self.rejected(compile_changes([change("关联父字段", relation)], context), "MISSING_COMPOUND_HANDLER")
@@ -418,7 +422,7 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             source["props"]["defaultValue"] = "missing" if component == "Radio.Group" else ["missing"]
             self.rejected(compile_changes([request], context), "INVALID_DEFAULT_OPTION")
 
-    def test_color_atomic_operations_missing_colors_dependencies_and_saved_lock(self):
+    def test_color_atomic_operations_missing_colors_dependencies_and_saved_editability(self):
         for component in GROUPS:
             context = group_host(component)
             result = compile_changes([change("颜色", True)], context)
@@ -442,9 +446,13 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             self.rejected(compile_changes(items, context), "SELECTION_DEPENDENCY")
             context = group_host(component, array=True)
             self.rejected(compile_changes([change("颜色", True)], context))
-            context = group_host(component)
-            context["nodePolicies"]["a"]["saved"] = True
-            self.rejected(compile_changes([change("颜色", True)], context), "SAVED_PROPERTY_LOCKED")
+            for state in ("saved", "disabledName", "sourceFieldId"):
+                context = group_host(component)
+                if state == "sourceFieldId":
+                    context["currentSchema"]["fields"][0]["props"][state] = "stored-choice"
+                else:
+                    context["nodePolicies"]["a"][state] = True
+                self.ready(compile_changes([change("颜色", True)], context))
             context = group_host(component)
             context["capabilities"]["components"][component]["properties"]["enableColor"].pop("handlerId")
             self.rejected(compile_changes([change("颜色", True)], context), "MISSING_COMPOUND_HANDLER")

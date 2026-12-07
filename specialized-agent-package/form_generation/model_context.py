@@ -54,8 +54,15 @@ def _property_view(component: str, prop: str, metadata: Mapping[str, Any], conte
             except Rejected:
                 pass
         display["options"] = options
+    # The host execution contract may retain lockAfterSave for compatibility, while
+    # the local component rule can explicitly make a property editable after save.
+    saved_lock = bool(definition.get("savedLock", definition.get("lockedWhenSaved", False)) or rule.saved_lock)
+    if rule.editable_after_save:
+        saved_lock = False
     return {**{key: deepcopy(definition[key]) for key in ("operations", "valueSchema", "default", "clearValue", "reset", "writable", "readable") if key in definition},
             **display, "description": rule.description,
+            "savedLock": saved_lock,
+            "editableAfterSave": rule.editable_after_save,
             "dependencies": list(rules.dependencies(prop))}
 
 

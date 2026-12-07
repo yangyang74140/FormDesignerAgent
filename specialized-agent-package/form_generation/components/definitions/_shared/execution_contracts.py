@@ -4,7 +4,7 @@ Shared schema nodes avoid recursive expansion; descriptions live in PropertyRule
 """
 
 CATALOG_VERSION = 'component-properties.v1'
-RULESET_REF = 'sha256:fe98095f015e6b6c0bbe18859130b260955bf3e97435512de29940361a540feb'
+RULESET_REF = 'sha256:dda16b65de088f158ef26acad0b45419d78677cb16b873c0c3843387a1643fd0'
 
 _S0 = {'type': 'boolean'}
 _S1 = {'maxLength': 100, 'minLength': 1, 'type': 'string'}
@@ -71,188 +71,188 @@ _S61 = {'additionalProperties': False, 'properties': _S59, 'required': _S60, 'ty
 _S62 = ['small', 'medium', 'large']
 _S63 = {'enum': _S62, 'maxLength': 4096, 'type': 'string'}
 _S64 = {'maxLength': 200, 'type': 'string'}
-_S65 = {'maxLength': 100, 'type': 'string'}
-_S66 = {'items': _S65, 'maxItems': 1000, 'type': 'array', 'uniqueItems': True}
-_S67 = {'childOptionValues': _S66, 'parentOptionLabel': _S64, 'parentOptionValue': _S65}
-_S68 = ['parentOptionValue', 'parentOptionLabel', 'childOptionValues']
-_S69 = {'additionalProperties': False, 'properties': _S67, 'required': _S68, 'type': 'object'}
-_S70 = {'items': _S69, 'maxItems': 1000, 'type': 'array'}
-_S71 = {'parentComponentId': _S1, 'parentFieldLabel': _S64, 'parentFieldName': _S1, 'relations': _S70}
-_S72 = ['parentComponentId', 'parentFieldName', 'relations']
-_S73 = {'additionalProperties': False, 'properties': _S71, 'required': _S72, 'type': 'object'}
-_S74 = [None]
-_S75 = {'enum': _S74}
-_S76 = [_S73, _S75]
-_S77 = {'oneOf': _S76}
-_S78 = {'items': _S9, 'maxItems': 16, 'type': 'array'}
-_S79 = {'value': _S78}
-_S80 = ['value']
-_S81 = {'additionalProperties': False, 'properties': _S79, 'required': _S80, 'type': 'object'}
-_S82 = {'maximum': 1000, 'minimum': 1, 'type': 'integer'}
-_S83 = {'count': _S82, 'message': _S64}
-_S84 = ['count']
+_S65 = {'items': _S9, 'maxItems': 16, 'type': 'array'}
+_S66 = {'value': _S65}
+_S67 = ['value']
+_S68 = {'additionalProperties': False, 'properties': _S66, 'required': _S67, 'type': 'object'}
+_S69 = {'maximum': 1000, 'minimum': 1, 'type': 'integer'}
+_S70 = {'count': _S69, 'message': _S64}
+_S71 = ['count']
+_S72 = {'additionalProperties': False, 'properties': _S70, 'required': _S71, 'type': 'object'}
+_S73 = {'maxLength': 50, 'type': 'string'}
+_S74 = ['horizontal', 'vertical']
+_S75 = {'enum': _S74, 'type': 'string'}
+_S76 = ['openPage']
+_S77 = {'enum': _S76, 'type': 'string'}
+_S78 = {'maxLength': 2000, 'type': 'string'}
+_S79 = {'maxLength': 100, 'minLength': 1, 'pattern': '[A-Za-z0-9_.~-]+', 'type': 'string'}
+_S80 = {'maxLength': 100, 'minLength': 1, 'pattern': '[A-Za-z0-9_-]+', 'type': 'string'}
+_S81 = ['customize']
+_S82 = {'enum': _S81, 'type': 'string'}
+_S83 = {'customizeData': _S78, 'customizeField': _S79, 'id': _S80, 'valueType': _S82}
+_S84 = ['valueType', 'customizeField', 'customizeData']
 _S85 = {'additionalProperties': False, 'properties': _S83, 'required': _S84, 'type': 'object'}
-_S86 = {'maxLength': 50, 'type': 'string'}
-_S87 = ['horizontal', 'vertical']
-_S88 = {'enum': _S87, 'type': 'string'}
-_S89 = ['openPage']
-_S90 = {'enum': _S89, 'type': 'string'}
-_S91 = {'maxLength': 2000, 'type': 'string'}
-_S92 = {'maxLength': 100, 'minLength': 1, 'pattern': '[A-Za-z0-9_.~-]+', 'type': 'string'}
-_S93 = {'maxLength': 100, 'minLength': 1, 'pattern': '[A-Za-z0-9_-]+', 'type': 'string'}
-_S94 = ['customize']
+_S86 = {'items': _S85, 'maxItems': 100, 'type': 'array'}
+_S87 = {'maxLength': 2048, 'minLength': 1, 'type': 'string'}
+_S88 = {'params': _S86, 'url': _S87}
+_S89 = ['url']
+_S90 = {'additionalProperties': False, 'properties': _S88, 'required': _S89, 'type': 'object'}
+_S91 = {'maxLength': 20, 'pattern': '(?:(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?)?', 'type': 'string'}
+_S92 = ['px', '%']
+_S93 = {'enum': _S92, 'type': 'string'}
+_S94 = ['external']
 _S95 = {'enum': _S94, 'type': 'string'}
-_S96 = {'customizeData': _S91, 'customizeField': _S92, 'id': _S93, 'valueType': _S95}
-_S97 = ['valueType', 'customizeField', 'customizeData']
-_S98 = {'additionalProperties': False, 'properties': _S96, 'required': _S97, 'type': 'object'}
-_S99 = {'items': _S98, 'maxItems': 100, 'type': 'array'}
-_S100 = {'maxLength': 2048, 'minLength': 1, 'type': 'string'}
-_S101 = {'params': _S99, 'url': _S100}
-_S102 = ['url']
+_S96 = ['current', 'new', 'modal', 'drawer']
+_S97 = {'enum': _S96, 'type': 'string'}
+_S98 = {'external': _S90, 'height': _S91, 'heightUnit': _S93, 'isOpen': _S0, 'linkType': _S95, 'openMode': _S97, 'width': _S91, 'widthUnit': _S93}
+_S99 = ['linkType', 'openMode', 'external']
+_S100 = {'additionalProperties': False, 'properties': _S98, 'required': _S99, 'type': 'object'}
+_S101 = {'actionType': _S77, 'entity': _S100, 'id': _S80, 'name': _S73, 'type': _S82}
+_S102 = ['type', 'actionType', 'entity']
 _S103 = {'additionalProperties': False, 'properties': _S101, 'required': _S102, 'type': 'object'}
-_S104 = {'maxLength': 20, 'pattern': '(?:(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?)?', 'type': 'string'}
-_S105 = ['px', '%']
-_S106 = {'enum': _S105, 'type': 'string'}
-_S107 = ['external']
-_S108 = {'enum': _S107, 'type': 'string'}
-_S109 = ['current', 'new', 'modal', 'drawer']
-_S110 = {'enum': _S109, 'type': 'string'}
-_S111 = {'external': _S103, 'height': _S104, 'heightUnit': _S106, 'isOpen': _S0, 'linkType': _S108, 'openMode': _S110, 'width': _S104, 'widthUnit': _S106}
-_S112 = ['linkType', 'openMode', 'external']
-_S113 = {'additionalProperties': False, 'properties': _S111, 'required': _S112, 'type': 'object'}
-_S114 = {'actionType': _S90, 'entity': _S113, 'id': _S93, 'name': _S86, 'type': _S95}
-_S115 = ['type', 'actionType', 'entity']
-_S116 = {'additionalProperties': False, 'properties': _S114, 'required': _S115, 'type': 'object'}
-_S117 = {'items': _S116, 'maxItems': 100, 'type': 'array'}
-_S118 = {'executeEvent': _S117}
-_S119 = ['executeEvent']
-_S120 = {'additionalProperties': False, 'properties': _S118, 'required': _S119, 'type': 'object'}
-_S121 = ['left', 'center', 'right']
-_S122 = {'enum': _S121, 'maxLength': 4096, 'type': 'string'}
-_S123 = ['0', '1', '2', '3', '4', '5', '6']
-_S124 = {'enum': _S123, 'type': 'string'}
-_S125 = {'items': _S124, 'maxItems': 7, 'minItems': 1, 'type': 'array', 'uniqueItems': True}
-_S126 = [True]
-_S127 = {'enum': _S126, 'type': 'boolean'}
-_S128 = {'days': _S125, 'enabled': _S127}
-_S129 = ['enabled', 'days']
-_S130 = {'additionalProperties': False, 'properties': _S128, 'required': _S129, 'type': 'object'}
-_S131 = ['button', 'checkbox']
-_S132 = {'enum': _S131, 'maxLength': 4096, 'type': 'string'}
-_S133 = {'maxLength': 4096, 'pattern': '^(?:|#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8}))$', 'type': 'string'}
-_S134 = ['', 'year', 'yearMonth', 'yearMonthDay']
-_S135 = {'enum': _S134}
-_S136 = [0]
-_S137 = {'enum': _S136, 'type': 'integer'}
-_S138 = ['none']
-_S139 = {'enum': _S138, 'type': 'string'}
-_S140 = {'minutes': _S137, 'mode': _S139}
-_S141 = ['mode', 'minutes']
-_S142 = {'additionalProperties': False, 'properties': _S140, 'required': _S141, 'type': 'object'}
-_S143 = [5, 10, 15, 30, 60, 120]
-_S144 = {'enum': _S143, 'type': 'integer'}
-_S145 = ['preset']
-_S146 = {'enum': _S145, 'type': 'string'}
-_S147 = {'minutes': _S144, 'mode': _S146}
-_S148 = {'additionalProperties': False, 'properties': _S147, 'required': _S141, 'type': 'object'}
-_S149 = {'maximum': 59999, 'minimum': 1, 'type': 'integer'}
-_S150 = ['custom']
-_S151 = {'enum': _S150, 'type': 'string'}
-_S152 = {'minutes': _S149, 'mode': _S151}
-_S153 = {'additionalProperties': False, 'properties': _S152, 'required': _S141, 'type': 'object'}
-_S154 = [_S142, _S148, _S153]
-_S155 = {'oneOf': _S154}
-_S156 = ['creator', 'convener', 'participant']
+_S104 = {'items': _S103, 'maxItems': 100, 'type': 'array'}
+_S105 = {'executeEvent': _S104}
+_S106 = ['executeEvent']
+_S107 = {'additionalProperties': False, 'properties': _S105, 'required': _S106, 'type': 'object'}
+_S108 = ['left', 'center', 'right']
+_S109 = {'enum': _S108, 'maxLength': 4096, 'type': 'string'}
+_S110 = ['0', '1', '2', '3', '4', '5', '6']
+_S111 = {'enum': _S110, 'type': 'string'}
+_S112 = {'items': _S111, 'maxItems': 7, 'minItems': 1, 'type': 'array', 'uniqueItems': True}
+_S113 = [True]
+_S114 = {'enum': _S113, 'type': 'boolean'}
+_S115 = {'days': _S112, 'enabled': _S114}
+_S116 = ['enabled', 'days']
+_S117 = {'additionalProperties': False, 'properties': _S115, 'required': _S116, 'type': 'object'}
+_S118 = ['button', 'checkbox']
+_S119 = {'enum': _S118, 'maxLength': 4096, 'type': 'string'}
+_S120 = {'maxLength': 4096, 'pattern': '^(?:|#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8}))$', 'type': 'string'}
+_S121 = ['', 'year', 'yearMonth', 'yearMonthDay']
+_S122 = {'enum': _S121}
+_S123 = [0]
+_S124 = {'enum': _S123, 'type': 'integer'}
+_S125 = ['none']
+_S126 = {'enum': _S125, 'type': 'string'}
+_S127 = {'minutes': _S124, 'mode': _S126}
+_S128 = ['mode', 'minutes']
+_S129 = {'additionalProperties': False, 'properties': _S127, 'required': _S128, 'type': 'object'}
+_S130 = [5, 10, 15, 30, 60, 120]
+_S131 = {'enum': _S130, 'type': 'integer'}
+_S132 = ['preset']
+_S133 = {'enum': _S132, 'type': 'string'}
+_S134 = {'minutes': _S131, 'mode': _S133}
+_S135 = {'additionalProperties': False, 'properties': _S134, 'required': _S128, 'type': 'object'}
+_S136 = {'maximum': 59999, 'minimum': 1, 'type': 'integer'}
+_S137 = ['custom']
+_S138 = {'enum': _S137, 'type': 'string'}
+_S139 = {'minutes': _S136, 'mode': _S138}
+_S140 = {'additionalProperties': False, 'properties': _S139, 'required': _S128, 'type': 'object'}
+_S141 = [_S129, _S135, _S140]
+_S142 = {'oneOf': _S141}
+_S143 = ['creator', 'convener', 'participant']
+_S144 = {'enum': _S143, 'type': 'string'}
+_S145 = {'items': _S144, 'maxItems': 3, 'type': 'array', 'uniqueItems': True}
+_S146 = {'beforeEnd': _S142, 'beforeStart': _S142, 'enabled': _S0, 'roles': _S145}
+_S147 = ['enabled', 'roles', 'beforeStart', 'beforeEnd']
+_S148 = {'additionalProperties': False, 'properties': _S146, 'required': _S147, 'type': 'object'}
+_S149 = {'type': 'string'}
+_S150 = {'items': _S149, 'maxItems': 0, 'type': 'array'}
+_S151 = {'maximum': 10, 'minimum': 0, 'type': 'number'}
+_S152 = ['serialNo', 'option']
+_S153 = {'enum': _S152}
+_S154 = {'minimum': 1, 'type': 'number'}
+_S155 = {'maxLength': 50, 'minLength': 1, 'type': 'string'}
+_S156 = ['inner', 'outer']
 _S157 = {'enum': _S156, 'type': 'string'}
-_S158 = {'items': _S157, 'maxItems': 3, 'type': 'array', 'uniqueItems': True}
-_S159 = {'beforeEnd': _S155, 'beforeStart': _S155, 'enabled': _S0, 'roles': _S158}
-_S160 = ['enabled', 'roles', 'beforeStart', 'beforeEnd']
-_S161 = {'additionalProperties': False, 'properties': _S159, 'required': _S160, 'type': 'object'}
-_S162 = {'type': 'string'}
-_S163 = {'items': _S162, 'maxItems': 0, 'type': 'array'}
-_S164 = {'maximum': 10, 'minimum': 0, 'type': 'number'}
-_S165 = ['serialNo', 'option']
-_S166 = {'enum': _S165}
-_S167 = {'minimum': 1, 'type': 'number'}
-_S168 = {'maxLength': 50, 'minLength': 1, 'type': 'string'}
-_S169 = ['inner', 'outer']
-_S170 = {'enum': _S169, 'type': 'string'}
-_S171 = ['', 'year', 'month', 'day']
-_S172 = {'enum': _S171}
-_S173 = ['click', 'drag']
-_S174 = {'enum': _S173, 'maxLength': 4096, 'type': 'string'}
-_S175 = ['undefined']
-_S176 = {'enum': _S175, 'type': 'string'}
-_S177 = {'mode': _S176}
-_S178 = ['mode']
-_S179 = {'additionalProperties': False, 'properties': _S177, 'required': _S178, 'type': 'object'}
-_S180 = {'maxLength': 100000, 'type': 'string'}
-_S181 = {'mode': _S151, 'value': _S180}
-_S182 = ['mode', 'value']
-_S183 = {'additionalProperties': False, 'properties': _S181, 'required': _S182, 'type': 'object'}
-_S184 = [_S179, _S183]
-_S185 = {'oneOf': _S184}
-_S186 = {'enum': _S123}
-_S187 = {'items': _S186, 'maxItems': 7, 'type': 'array', 'uniqueItems': True}
-_S188 = {'days': _S187, 'enabled': _S0}
-_S189 = {'additionalProperties': False, 'properties': _S188, 'required': _S129, 'type': 'object'}
-_S190 = [_S75, _S189]
-_S191 = {'oneOf': _S190}
-_S192 = {'maximum': 59, 'minimum': 1, 'type': 'integer'}
-_S193 = ['normal', 'disabled']
-_S194 = {'enum': _S193, 'maxLength': 4096, 'type': 'string'}
-_S195 = {'maxLength': 40, 'minLength': 1, 'type': 'string'}
-_S196 = ['fixed']
-_S197 = {'enum': _S196, 'type': 'string'}
-_S198 = {'enabled': _S127, 'fixedValue': _S195, 'source': _S197}
-_S199 = ['enabled', 'source', 'fixedValue']
-_S200 = {'additionalProperties': False, 'properties': _S198, 'required': _S199, 'type': 'object'}
-_S201 = ['field']
-_S202 = {'enum': _S201, 'type': 'string'}
-_S203 = {'enabled': _S127, 'fieldName': _S1, 'source': _S202}
-_S204 = ['enabled', 'source', 'fieldName']
-_S205 = {'additionalProperties': False, 'properties': _S203, 'required': _S204, 'type': 'object'}
-_S206 = ['today']
-_S207 = {'enum': _S206, 'type': 'string'}
-_S208 = ['current']
-_S209 = {'enum': _S208, 'type': 'string'}
-_S210 = ['dynamic']
-_S211 = {'enum': _S210, 'type': 'string'}
-_S212 = {'dynamicAnchor': _S207, 'dynamicMode': _S209, 'enabled': _S127, 'source': _S211}
-_S213 = ['enabled', 'source', 'dynamicMode', 'dynamicAnchor']
-_S214 = {'additionalProperties': False, 'properties': _S212, 'required': _S213, 'type': 'object'}
-_S215 = [_S200, _S205, _S214]
-_S216 = {'oneOf': _S215}
-_S217 = {'uid': _S7}
-_S218 = ['uid']
-_S219 = {'additionalProperties': False, 'properties': _S217, 'required': _S218, 'type': 'object'}
-_S220 = {'items': _S219, 'maxItems': 20, 'type': 'array'}
-_S221 = ['horizontal', 'vertical', 'fade']
-_S222 = {'enum': _S221, 'maxLength': 4096, 'type': 'string'}
-_S223 = ['today', 'currentWeek', 'currentMonth', 'nextMonth', 'currentQuarter', 'currentYear']
-_S224 = {'enum': _S223, 'type': 'string'}
-_S225 = {'dynamicAnchor': _S224, 'dynamicMode': _S209, 'enabled': _S127, 'source': _S211}
-_S226 = {'additionalProperties': False, 'properties': _S225, 'required': _S213, 'type': 'object'}
-_S227 = ['before', 'after']
-_S228 = {'enum': _S227, 'type': 'string'}
-_S229 = ['day', 'week', 'month', 'quarter', 'year']
-_S230 = {'enum': _S229, 'type': 'string'}
-_S231 = {'maximum': 10000, 'minimum': 0, 'type': 'integer'}
-_S232 = {'dynamicMode': _S228, 'dynamicUnit': _S230, 'enabled': _S127, 'offsetValue': _S231, 'source': _S211}
-_S233 = ['enabled', 'source', 'dynamicMode', 'dynamicUnit', 'offsetValue']
-_S234 = {'additionalProperties': False, 'properties': _S232, 'required': _S233, 'type': 'object'}
-_S235 = [_S200, _S205, _S226, _S234]
-_S236 = {'oneOf': _S235}
-_S237 = {'maxLength': 50, 'minLength': 0, 'type': 'string'}
-_S238 = ['uppercaseOnly', 'numberAndUppercase']
-_S239 = {'enum': _S238, 'maxLength': 4096, 'type': 'string'}
-_S240 = {'label': _S162, 'type': _S162, 'value': _S162}
-_S241 = ['type', 'value']
-_S242 = {'additionalProperties': False, 'properties': _S240, 'required': _S241, 'type': 'object'}
-_S243 = {'items': _S242, 'maxItems': 2, 'minItems': 1, 'type': 'array'}
-_S244 = {'name': _S64, 'url': _S100}
-_S245 = {'additionalProperties': False, 'properties': _S244, 'required': _S102, 'type': 'object'}
-_S246 = {'items': _S245, 'maxItems': 20, 'type': 'array'}
+_S158 = ['', 'year', 'month', 'day']
+_S159 = {'enum': _S158}
+_S160 = ['click', 'drag']
+_S161 = {'enum': _S160, 'maxLength': 4096, 'type': 'string'}
+_S162 = ['undefined']
+_S163 = {'enum': _S162, 'type': 'string'}
+_S164 = {'mode': _S163}
+_S165 = ['mode']
+_S166 = {'additionalProperties': False, 'properties': _S164, 'required': _S165, 'type': 'object'}
+_S167 = {'maxLength': 100000, 'type': 'string'}
+_S168 = {'mode': _S138, 'value': _S167}
+_S169 = ['mode', 'value']
+_S170 = {'additionalProperties': False, 'properties': _S168, 'required': _S169, 'type': 'object'}
+_S171 = [_S166, _S170]
+_S172 = {'oneOf': _S171}
+_S173 = [None]
+_S174 = {'enum': _S173}
+_S175 = {'enum': _S110}
+_S176 = {'items': _S175, 'maxItems': 7, 'type': 'array', 'uniqueItems': True}
+_S177 = {'days': _S176, 'enabled': _S0}
+_S178 = {'additionalProperties': False, 'properties': _S177, 'required': _S116, 'type': 'object'}
+_S179 = [_S174, _S178]
+_S180 = {'oneOf': _S179}
+_S181 = {'maximum': 59, 'minimum': 1, 'type': 'integer'}
+_S182 = ['normal', 'disabled']
+_S183 = {'enum': _S182, 'maxLength': 4096, 'type': 'string'}
+_S184 = {'maxLength': 40, 'minLength': 1, 'type': 'string'}
+_S185 = ['fixed']
+_S186 = {'enum': _S185, 'type': 'string'}
+_S187 = {'enabled': _S114, 'fixedValue': _S184, 'source': _S186}
+_S188 = ['enabled', 'source', 'fixedValue']
+_S189 = {'additionalProperties': False, 'properties': _S187, 'required': _S188, 'type': 'object'}
+_S190 = ['field']
+_S191 = {'enum': _S190, 'type': 'string'}
+_S192 = {'enabled': _S114, 'fieldName': _S1, 'source': _S191}
+_S193 = ['enabled', 'source', 'fieldName']
+_S194 = {'additionalProperties': False, 'properties': _S192, 'required': _S193, 'type': 'object'}
+_S195 = ['today']
+_S196 = {'enum': _S195, 'type': 'string'}
+_S197 = ['current']
+_S198 = {'enum': _S197, 'type': 'string'}
+_S199 = ['dynamic']
+_S200 = {'enum': _S199, 'type': 'string'}
+_S201 = {'dynamicAnchor': _S196, 'dynamicMode': _S198, 'enabled': _S114, 'source': _S200}
+_S202 = ['enabled', 'source', 'dynamicMode', 'dynamicAnchor']
+_S203 = {'additionalProperties': False, 'properties': _S201, 'required': _S202, 'type': 'object'}
+_S204 = [_S189, _S194, _S203]
+_S205 = {'oneOf': _S204}
+_S206 = {'maxLength': 100, 'type': 'string'}
+_S207 = {'uid': _S7}
+_S208 = ['uid']
+_S209 = {'additionalProperties': False, 'properties': _S207, 'required': _S208, 'type': 'object'}
+_S210 = {'items': _S209, 'maxItems': 20, 'type': 'array'}
+_S211 = ['horizontal', 'vertical', 'fade']
+_S212 = {'enum': _S211, 'maxLength': 4096, 'type': 'string'}
+_S213 = ['today', 'currentWeek', 'currentMonth', 'nextMonth', 'currentQuarter', 'currentYear']
+_S214 = {'enum': _S213, 'type': 'string'}
+_S215 = {'dynamicAnchor': _S214, 'dynamicMode': _S198, 'enabled': _S114, 'source': _S200}
+_S216 = {'additionalProperties': False, 'properties': _S215, 'required': _S202, 'type': 'object'}
+_S217 = ['before', 'after']
+_S218 = {'enum': _S217, 'type': 'string'}
+_S219 = ['day', 'week', 'month', 'quarter', 'year']
+_S220 = {'enum': _S219, 'type': 'string'}
+_S221 = {'maximum': 10000, 'minimum': 0, 'type': 'integer'}
+_S222 = {'dynamicMode': _S218, 'dynamicUnit': _S220, 'enabled': _S114, 'offsetValue': _S221, 'source': _S200}
+_S223 = ['enabled', 'source', 'dynamicMode', 'dynamicUnit', 'offsetValue']
+_S224 = {'additionalProperties': False, 'properties': _S222, 'required': _S223, 'type': 'object'}
+_S225 = [_S189, _S194, _S216, _S224]
+_S226 = {'oneOf': _S225}
+_S227 = {'maxLength': 50, 'minLength': 0, 'type': 'string'}
+_S228 = ['uppercaseOnly', 'numberAndUppercase']
+_S229 = {'enum': _S228, 'maxLength': 4096, 'type': 'string'}
+_S230 = {'label': _S149, 'type': _S149, 'value': _S149}
+_S231 = ['type', 'value']
+_S232 = {'additionalProperties': False, 'properties': _S230, 'required': _S231, 'type': 'object'}
+_S233 = {'items': _S232, 'maxItems': 2, 'minItems': 1, 'type': 'array'}
+_S234 = {'name': _S64, 'url': _S87}
+_S235 = {'additionalProperties': False, 'properties': _S234, 'required': _S89, 'type': 'object'}
+_S236 = {'items': _S235, 'maxItems': 20, 'type': 'array'}
+_S237 = {'items': _S206, 'maxItems': 1000, 'type': 'array', 'uniqueItems': True}
+_S238 = {'childOptionValues': _S237, 'parentOptionLabel': _S64, 'parentOptionValue': _S206}
+_S239 = ['parentOptionValue', 'parentOptionLabel', 'childOptionValues']
+_S240 = {'additionalProperties': False, 'properties': _S238, 'required': _S239, 'type': 'object'}
+_S241 = {'items': _S240, 'maxItems': 1000, 'type': 'array'}
+_S242 = {'parentComponentId': _S1, 'parentFieldLabel': _S64, 'parentFieldName': _S1, 'relations': _S241}
+_S243 = ['parentComponentId', 'parentFieldName', 'relations']
+_S244 = {'additionalProperties': False, 'properties': _S242, 'required': _S243, 'type': 'object'}
+_S245 = [_S244, _S174]
+_S246 = {'oneOf': _S245}
 _S247 = {'minimum': 0, 'type': 'number'}
 _S248 = {'type': 'null'}
 _S249 = {'minLength': 1, 'type': 'string'}
@@ -293,85 +293,85 @@ _S283 = {'items': _S282, 'maxItems': 3, 'type': 'array', 'uniqueItems': True}
 _S284 = {'hiddenActions': _S280, 'showAttachmentTip': _S0, 'visibleFields': _S283}
 _S285 = ['hiddenActions', 'visibleFields', 'showAttachmentTip']
 _S286 = {'additionalProperties': False, 'properties': _S284, 'required': _S285, 'type': 'object'}
-_S287 = ['primary', 'normal', 'text']
-_S288 = {'enum': _S287, 'maxLength': 4096, 'type': 'string'}
-_S289 = ['text', 'icon']
-_S290 = {'enum': _S289, 'maxLength': 4096, 'type': 'string'}
-_S291 = ['numeric', 'percent', 'permille']
-_S292 = {'enum': _S291, 'type': 'string'}
-_S293 = ['YYYY', 'YYYY-MM', 'YYYY-MM-DD', 'YYYY-MM-DD HH', 'YYYY-MM-DD HH:mm', 'YYYY-MM-DD HH:mm:ss']
-_S294 = {'enum': _S293, 'type': 'string'}
-_S295 = {'enum': _S126}
-_S296 = {'enum': _S196}
-_S297 = {'enabled': _S295, 'fixedValue': _S7, 'source': _S296}
-_S298 = {'additionalProperties': False, 'properties': _S297, 'required': _S199, 'type': 'object'}
-_S299 = {'enum': _S201}
-_S300 = {'enabled': _S295, 'fieldName': _S7, 'source': _S299}
-_S301 = {'additionalProperties': False, 'properties': _S300, 'required': _S204, 'type': 'object'}
-_S302 = {'enum': _S223}
-_S303 = {'enum': _S208}
-_S304 = {'enum': _S210}
-_S305 = {'dynamicAnchor': _S302, 'dynamicMode': _S303, 'enabled': _S295, 'source': _S304}
-_S306 = {'additionalProperties': False, 'properties': _S305, 'required': _S213, 'type': 'object'}
-_S307 = {'enum': _S227}
-_S308 = {'enum': _S229}
-_S309 = {'dynamicMode': _S307, 'dynamicUnit': _S308, 'enabled': _S295, 'offsetValue': _S247, 'source': _S304}
-_S310 = {'additionalProperties': False, 'properties': _S309, 'required': _S233, 'type': 'object'}
-_S311 = [_S298, _S301, _S306, _S310]
-_S312 = {'oneOf': _S311}
-_S313 = [_S75, _S312]
-_S314 = {'oneOf': _S313}
-_S315 = ['systemDate']
-_S316 = {'enum': _S315, 'type': 'string'}
-_S317 = {'mode': _S316}
-_S318 = {'additionalProperties': False, 'properties': _S317, 'required': _S178, 'type': 'object'}
-_S319 = [_S179, _S183, _S318]
-_S320 = {'oneOf': _S319}
-_S321 = ['systemDate', 'dateComponent']
-_S322 = {'enum': _S321}
-_S323 = {'name': _S3, 'url': _S7}
-_S324 = {'additionalProperties': False, 'properties': _S323, 'required': _S102, 'type': 'object'}
-_S325 = {'items': _S324, 'maxItems': 20, 'type': 'array'}
-_S326 = ['none', 'chinese', 'number', 'letter', 'letter_num', 'phone', 'tel', 'postcode', 'idcard', 'email']
-_S327 = {'enum': _S326, 'type': 'string'}
-_S328 = {'format': _S327, 'message': _S64}
-_S329 = ['format']
-_S330 = {'additionalProperties': False, 'properties': _S328, 'required': _S329, 'type': 'object'}
-_S331 = ['click', 'card', 'drag']
-_S332 = {'enum': _S331, 'maxLength': 4096, 'type': 'string'}
-_S333 = {'enum': _S289, 'type': 'string'}
-_S334 = {'enum': _S62, 'type': 'string'}
-_S335 = ['']
-_S336 = {'enum': _S335, 'type': 'string'}
-_S337 = {'fieldId': _S259, 'tableName': _S336, 'tableType': _S336}
-_S338 = ['fieldId', 'tableName', 'tableType']
-_S339 = {'additionalProperties': False, 'properties': _S337, 'required': _S338, 'type': 'object'}
-_S340 = {'items': _S339, 'maxItems': 12, 'type': 'array'}
-_S341 = {'columns': _S340}
-_S342 = ['columns']
-_S343 = {'additionalProperties': False, 'properties': _S341, 'required': _S342, 'type': 'object'}
-_S344 = ['none', '3', '5', '7', 'custom']
-_S345 = {'enum': _S344, 'maxLength': 4096, 'type': 'string'}
-_S346 = ['left', 'right']
-_S347 = {'enum': _S346, 'type': 'string'}
-_S348 = ['solid', 'dashed', 'dotted', 'double', 'double-dashed', 'solid-2', 'solid-3']
-_S349 = {'enum': _S348, 'maxLength': 4096, 'type': 'string'}
-_S350 = {'enum': _S346, 'maxLength': 4096, 'type': 'string'}
-_S351 = {'maxLength': 200, 'minLength': 1, 'type': 'string'}
-_S352 = {'color': _S86, 'disabled': _S0, 'label': _S351, 'primaryKey': _S1}
-_S353 = ['primaryKey']
-_S354 = {'additionalProperties': False, 'properties': _S352, 'required': _S353, 'type': 'object'}
-_S355 = {'items': _S354, 'maxItems': 1000, 'minItems': 1, 'type': 'array'}
+_S287 = {'maxLength': 200, 'minLength': 1, 'type': 'string'}
+_S288 = {'color': _S73, 'disabled': _S0, 'label': _S287, 'primaryKey': _S1}
+_S289 = ['primaryKey']
+_S290 = {'additionalProperties': False, 'properties': _S288, 'required': _S289, 'type': 'object'}
+_S291 = {'items': _S290, 'maxItems': 1000, 'minItems': 1, 'type': 'array'}
+_S292 = ['primary', 'normal', 'text']
+_S293 = {'enum': _S292, 'maxLength': 4096, 'type': 'string'}
+_S294 = ['text', 'icon']
+_S295 = {'enum': _S294, 'maxLength': 4096, 'type': 'string'}
+_S296 = ['numeric', 'percent', 'permille']
+_S297 = {'enum': _S296, 'type': 'string'}
+_S298 = ['YYYY', 'YYYY-MM', 'YYYY-MM-DD', 'YYYY-MM-DD HH', 'YYYY-MM-DD HH:mm', 'YYYY-MM-DD HH:mm:ss']
+_S299 = {'enum': _S298, 'type': 'string'}
+_S300 = {'enum': _S113}
+_S301 = {'enum': _S185}
+_S302 = {'enabled': _S300, 'fixedValue': _S7, 'source': _S301}
+_S303 = {'additionalProperties': False, 'properties': _S302, 'required': _S188, 'type': 'object'}
+_S304 = {'enum': _S190}
+_S305 = {'enabled': _S300, 'fieldName': _S7, 'source': _S304}
+_S306 = {'additionalProperties': False, 'properties': _S305, 'required': _S193, 'type': 'object'}
+_S307 = {'enum': _S213}
+_S308 = {'enum': _S197}
+_S309 = {'enum': _S199}
+_S310 = {'dynamicAnchor': _S307, 'dynamicMode': _S308, 'enabled': _S300, 'source': _S309}
+_S311 = {'additionalProperties': False, 'properties': _S310, 'required': _S202, 'type': 'object'}
+_S312 = {'enum': _S217}
+_S313 = {'enum': _S219}
+_S314 = {'dynamicMode': _S312, 'dynamicUnit': _S313, 'enabled': _S300, 'offsetValue': _S247, 'source': _S309}
+_S315 = {'additionalProperties': False, 'properties': _S314, 'required': _S223, 'type': 'object'}
+_S316 = [_S303, _S306, _S311, _S315]
+_S317 = {'oneOf': _S316}
+_S318 = [_S174, _S317]
+_S319 = {'oneOf': _S318}
+_S320 = ['systemDate']
+_S321 = {'enum': _S320, 'type': 'string'}
+_S322 = {'mode': _S321}
+_S323 = {'additionalProperties': False, 'properties': _S322, 'required': _S165, 'type': 'object'}
+_S324 = [_S166, _S170, _S323]
+_S325 = {'oneOf': _S324}
+_S326 = ['systemDate', 'dateComponent']
+_S327 = {'enum': _S326}
+_S328 = {'name': _S3, 'url': _S7}
+_S329 = {'additionalProperties': False, 'properties': _S328, 'required': _S89, 'type': 'object'}
+_S330 = {'items': _S329, 'maxItems': 20, 'type': 'array'}
+_S331 = ['none', 'chinese', 'number', 'letter', 'letter_num', 'phone', 'tel', 'postcode', 'idcard', 'email']
+_S332 = {'enum': _S331, 'type': 'string'}
+_S333 = {'format': _S332, 'message': _S64}
+_S334 = ['format']
+_S335 = {'additionalProperties': False, 'properties': _S333, 'required': _S334, 'type': 'object'}
+_S336 = ['click', 'card', 'drag']
+_S337 = {'enum': _S336, 'maxLength': 4096, 'type': 'string'}
+_S338 = {'enum': _S294, 'type': 'string'}
+_S339 = {'enum': _S62, 'type': 'string'}
+_S340 = ['']
+_S341 = {'enum': _S340, 'type': 'string'}
+_S342 = {'fieldId': _S259, 'tableName': _S341, 'tableType': _S341}
+_S343 = ['fieldId', 'tableName', 'tableType']
+_S344 = {'additionalProperties': False, 'properties': _S342, 'required': _S343, 'type': 'object'}
+_S345 = {'items': _S344, 'maxItems': 12, 'type': 'array'}
+_S346 = {'columns': _S345}
+_S347 = ['columns']
+_S348 = {'additionalProperties': False, 'properties': _S346, 'required': _S347, 'type': 'object'}
+_S349 = ['none', '3', '5', '7', 'custom']
+_S350 = {'enum': _S349, 'maxLength': 4096, 'type': 'string'}
+_S351 = ['left', 'right']
+_S352 = {'enum': _S351, 'type': 'string'}
+_S353 = ['solid', 'dashed', 'dotted', 'double', 'double-dashed', 'solid-2', 'solid-3']
+_S354 = {'enum': _S353, 'maxLength': 4096, 'type': 'string'}
+_S355 = {'enum': _S351, 'maxLength': 4096, 'type': 'string'}
 _S356 = ['blue', 'green', 'red', 'orange', 'darkBlue', 'grey']
 _S357 = {'enum': _S356, 'maxLength': 4096, 'type': 'string'}
 _S358 = ['undefined', 'systemDate']
 _S359 = {'enum': _S358}
 _S360 = {'mode': _S359}
-_S361 = {'additionalProperties': False, 'properties': _S360, 'required': _S178, 'type': 'object'}
-_S362 = {'enum': _S150}
+_S361 = {'additionalProperties': False, 'properties': _S360, 'required': _S165, 'type': 'object'}
+_S362 = {'enum': _S137}
 _S363 = {'items': _S7, 'maxItems': 2, 'minItems': 2, 'type': 'array'}
 _S364 = {'mode': _S362, 'value': _S363}
-_S365 = {'additionalProperties': False, 'properties': _S364, 'required': _S182, 'type': 'object'}
+_S365 = {'additionalProperties': False, 'properties': _S364, 'required': _S169, 'type': 'object'}
 _S366 = [_S361, _S365]
 _S367 = {'oneOf': _S366}
 _S368 = {'maximum': 15, 'minimum': 0, 'type': 'integer'}
@@ -389,26 +389,26 @@ _S379 = ['fieldId', 'sortOrder', 'sortOrderBy']
 _S380 = {'additionalProperties': False, 'properties': _S378, 'required': _S379, 'type': 'object'}
 _S381 = {'items': _S380, 'maxItems': 5, 'type': 'array'}
 _S382 = {'message': _S64, 'value': _S4}
-_S383 = {'additionalProperties': False, 'properties': _S382, 'required': _S80, 'type': 'object'}
+_S383 = {'additionalProperties': False, 'properties': _S382, 'required': _S67, 'type': 'object'}
 _S384 = {'max': _S383, 'min': _S383}
 _S385 = []
 _S386 = {'additionalProperties': False, 'properties': _S384, 'required': _S385, 'type': 'object'}
 _S387 = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
 _S388 = {'enum': _S387, 'maxLength': 4096, 'type': 'string'}
-_S389 = {'enum': _S293, 'maxLength': 4096, 'type': 'string'}
+_S389 = {'enum': _S298, 'maxLength': 4096, 'type': 'string'}
 _S390 = {'enum': _S369, 'type': 'string'}
-_S391 = {'enum': _S169, 'maxLength': 4096, 'type': 'string'}
+_S391 = {'enum': _S156, 'maxLength': 4096, 'type': 'string'}
 _S392 = ['all', 'document', 'image', 'video', 'audio', 'compressed', 'custom']
 _S393 = {'enum': _S392, 'maxLength': 4096, 'type': 'string'}
 _S394 = ['wrap', 'space']
 _S395 = {'enum': _S394, 'maxLength': 4096, 'type': 'string'}
 _S396 = ['province_city_district_street', 'province_city_district', 'province_city', 'province']
 _S397 = {'enum': _S396, 'maxLength': 4096, 'type': 'string'}
-_S398 = {'type': _S139}
+_S398 = {'type': _S126}
 _S399 = ['type']
 _S400 = {'additionalProperties': False, 'properties': _S398, 'required': _S399, 'type': 'object'}
 _S401 = {'maximum': 999, 'minimum': 1, 'type': 'integer'}
-_S402 = {'enum': _S84, 'type': 'string'}
+_S402 = {'enum': _S71, 'type': 'string'}
 _S403 = {'maximum': 99, 'minimum': 1, 'type': 'integer'}
 _S404 = ['daily']
 _S405 = {'enum': _S404, 'type': 'string'}
@@ -462,15 +462,15 @@ _S452 = {'oneOf': _S451}
 _S453 = ['systemTime']
 _S454 = {'enum': _S453, 'type': 'string'}
 _S455 = {'mode': _S454}
-_S456 = {'additionalProperties': False, 'properties': _S455, 'required': _S178, 'type': 'object'}
-_S457 = [_S179, _S183, _S456]
+_S456 = {'additionalProperties': False, 'properties': _S455, 'required': _S165, 'type': 'object'}
+_S457 = [_S166, _S170, _S456]
 _S458 = {'oneOf': _S457}
-_S459 = [_S9, _S78]
+_S459 = [_S9, _S65]
 _S460 = {'oneOf': _S459}
 _S461 = {'items': _S460, 'maxItems': 1000, 'type': 'array'}
-_S462 = [_S75, _S461]
+_S462 = [_S174, _S461]
 _S463 = {'oneOf': _S462}
-_S464 = {'height': _S167, 'heightUnit': _S106, 'width': _S167, 'widthUnit': _S106}
+_S464 = {'height': _S154, 'heightUnit': _S93, 'width': _S154, 'widthUnit': _S93}
 _S465 = ['width', 'widthUnit', 'height', 'heightUnit']
 _S466 = {'additionalProperties': False, 'properties': _S464, 'required': _S465, 'type': 'object'}
 _S467 = {'maximum': 10, 'minimum': 0, 'type': 'integer'}
@@ -478,9 +478,9 @@ _S468 = ['HH:mm:ss', 'HH:mm']
 _S469 = {'enum': _S468, 'type': 'string'}
 _S470 = ['fade', 'slideHorizontal', 'slideVertical', 'cube3d', 'flow3d', 'rotate3d', 'multi']
 _S471 = {'enum': _S470, 'maxLength': 4096, 'type': 'string'}
-_S472 = {'mode': _S151, 'value': _S4}
-_S473 = {'additionalProperties': False, 'properties': _S472, 'required': _S182, 'type': 'object'}
-_S474 = [_S179, _S473]
+_S472 = {'mode': _S138, 'value': _S4}
+_S473 = {'additionalProperties': False, 'properties': _S472, 'required': _S169, 'type': 'object'}
+_S474 = [_S166, _S473]
 _S475 = {'oneOf': _S474}
 _S476 = ['1', '5', '10', '20', '50', '100', 'custom']
 _S477 = {'enum': _S476, 'maxLength': 4096, 'type': 'string'}
@@ -490,12 +490,12 @@ _S480 = {'maximum': 9007199254740991, 'minimum': 0, 'type': 'integer'}
 _S481 = ['system', 'custom']
 _S482 = {'enum': _S481, 'type': 'string'}
 _S483 = {'level': _S480, 'mode': _S482}
-_S484 = {'additionalProperties': False, 'properties': _S483, 'required': _S178, 'type': 'object'}
+_S484 = {'additionalProperties': False, 'properties': _S483, 'required': _S165, 'type': 'object'}
 _S485 = ['original', 'clean', 'text']
 _S486 = {'enum': _S485, 'maxLength': 4096, 'type': 'string'}
 _S487 = {'maximum': 10, 'minimum': 1, 'type': 'number'}
 _S488 = {'minimum': 1, 'type': 'integer'}
-_S489 = {'height': _S488, 'title': _S64, 'width': _S167, 'widthUnit': _S106}
+_S489 = {'height': _S488, 'title': _S64, 'width': _S154, 'widthUnit': _S93}
 _S490 = ['width', 'widthUnit', 'height', 'title']
 _S491 = {'additionalProperties': False, 'properties': _S489, 'required': _S490, 'type': 'object'}
 
@@ -506,151 +506,152 @@ DEFINITIONS = {
     'sha256:03ca8b6ef06f5507d029ce84cf265d51d21cb14232a52e30a4e4f4c6a4a57c06': {'handlerId': 'structured-options.v1', 'lockAfterSave': True, 'operations': ['set'], 'storageKeys': ['options'], 'valueSchema': _S61},
     'sha256:04f32d967e58fd4011f9067fec9c20ae22a73885ed71261f0fb2008fbab6e775': {'defaultValue': 'medium', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['size'], 'valueSchema': _S63},
     'sha256:053a5576a059e716ef981bb5383d032ba7b8767fb6cda2a3782942ba24625da6': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['extra'], 'valueSchema': _S64},
-    'sha256:06b0b4456e58c6382004ca625a8e7fb62dba5d77b48f7bc94243c4bfe08f22ff': {'constraints': ['仅引用本表真实唯一顶层选项字段，不调用远程目录；拒绝循环'], 'defaultValue': None, 'handlerId': 'choice-parent-relation.v1', 'lockAfterSave': True, 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.relatedParentField'], 'valueSchema': _S77},
-    'sha256:06df75ea64f02c27bcd1a0c4601f26a39e836178f3d67147bd627266635c8a4d': {'clearValue': {'value': []}, 'defaultValue': {'value': []}, 'handlerId': 'structured-defaultValue.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S81},
-    'sha256:07f2571e79a0f47c614149c5b994ba4b46d68c92f6e67d4ded4b2277cd289859': {'defaultValue': None, 'handlerId': 'selection-limit.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxCountEnable', 'maxTagCount', 'maxCountMessage'], 'valueSchema': _S85},
-    'sha256:0c1744911c5e1c94282122194fe26a8d6c7baa03e7b1d7674847d7dff5776ab7': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['customTitle'], 'valueSchema': _S86},
+    'sha256:06df75ea64f02c27bcd1a0c4601f26a39e836178f3d67147bd627266635c8a4d': {'clearValue': {'value': []}, 'defaultValue': {'value': []}, 'handlerId': 'structured-defaultValue.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S68},
+    'sha256:07f2571e79a0f47c614149c5b994ba4b46d68c92f6e67d4ded4b2277cd289859': {'defaultValue': None, 'handlerId': 'selection-limit.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxCountEnable', 'maxTagCount', 'maxCountMessage'], 'valueSchema': _S72},
+    'sha256:0c1744911c5e1c94282122194fe26a8d6c7baa03e7b1d7674847d7dff5776ab7': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['customTitle'], 'valueSchema': _S73},
     'sha256:0c199438c6e31a42eb1fab1577472eca05c8bca304bf60666956a30ee4feed64': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableDataHyperlink'], 'valueSchema': _S0},
     'sha256:0c31f4777850c0d67e17725d53c05aee3c76828a44f2ab976ee22767fe86ba7b': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['selectAll'], 'valueSchema': _S0},
     'sha256:0dd2b453f154e70de762f763dba2d92d4a255e4314d33d5f05f42f92e10af9a2': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S0},
     'sha256:0ddbad0b6087aafb047f0e320812eb59fcadafd875ca3f5be346cbb23e08f3d9': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['disableAutoHeight'], 'valueSchema': _S0},
     'sha256:0fd31bc5251e6a45a4e88ce58e1180d3be1d4b5dc64cecafe059f4270e102259': {'clearValue': False, 'defaultValue': False, 'handlerId': 'association-default-toggle.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['enableDefaultValue', 'defaultValue', 'defaultValueConfig', 'defaultValueRows'], 'valueSchema': _S0},
-    'sha256:10953b8126c77799d17627d39b2a39695a0df6052a6673ab7b1b99122d661a29': {'constraints': ['横向排列不能被历史 radioGroupItemDirection/itemDirection=ver 遮蔽'], 'defaultValue': 'horizontal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['direction'], 'valueSchema': _S88},
-    'sha256:114cf1e6a7c09299133c6425398b93259706a7a9c61250dc00a9e9da66588eba': {'clearValue': {'executeEvent': []}, 'defaultValue': {'executeEvent': []}, 'handlerId': 'button-static-events.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['onClick'], 'valueSchema': _S120},
+    'sha256:10953b8126c77799d17627d39b2a39695a0df6052a6673ab7b1b99122d661a29': {'constraints': ['横向排列不能被历史 radioGroupItemDirection/itemDirection=ver 遮蔽'], 'defaultValue': 'horizontal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['direction'], 'valueSchema': _S75},
+    'sha256:114cf1e6a7c09299133c6425398b93259706a7a9c61250dc00a9e9da66588eba': {'clearValue': {'executeEvent': []}, 'defaultValue': {'executeEvent': []}, 'handlerId': 'button-static-events.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['onClick'], 'valueSchema': _S107},
     'sha256:124bbeaa215da73035fd867e0cac4bf11141293dae7cdc0852f02a063a3e2214': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableQuickCopy'], 'valueSchema': _S0},
-    'sha256:128dd5c05c31d2bce5c688aa2cba359fc3899382d33ecadab3387c598d02ab50': {'defaultValue': 'left', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['textAlign'], 'valueSchema': _S122},
-    'sha256:162211327303d9edf93fd577376a193c20a757bf77bfaee1c7e19124e9e5d046': {'defaultValue': None, 'handlerId': 'weekdays.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['disabledDays'], 'valueSchema': _S130},
-    'sha256:177a4e737b0179b4a7e2dda958b6b46b4988c396cf0d398a26a2b7edd8cc7167': {'defaultValue': 'button', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['type'], 'valueSchema': _S132},
-    'sha256:18f7594d0c476d8aa62a0fbe1d8c7ae698dc4f63c3ba324a39cd904f78104034': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['backgroundColor'], 'valueSchema': _S133},
-    'sha256:1a57c96fe4e74af6d28ef0866a305e8cbf9f52540fb43c017ae872ed59836697': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-dateRuleType.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['dateRuleType', 'repeatCycle'], 'valueSchema': _S135},
-    'sha256:1b7892d6d462d534a3d13937a43b620a6319bc7279fbc574c74aa3fe8d4205ae': {'clearValue': {'beforeEnd': {'minutes': 0, 'mode': 'none'}, 'beforeStart': {'minutes': 0, 'mode': 'none'}, 'enabled': False, 'roles': []}, 'defaultValue': {'beforeEnd': {'minutes': 0, 'mode': 'none'}, 'beforeStart': {'minutes': 0, 'mode': 'none'}, 'enabled': False, 'roles': []}, 'handlerId': 'message-remind-static.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S161},
-    'sha256:1bf3ab9f906b4028355fac3ba1ce9e1ef4628a199c2e5245cad25b17cf6d302a': {'clearValue': [], 'defaultValue': [], 'handlerId': 'association-default-empty.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'defaultValueConfig', 'defaultValueRows'], 'valueSchema': _S163},
-    'sha256:1ceb0a8cca9b8bb760ebfbade454aeeb52a27edf9458c258d4151f03a8934e94': {'defaultValue': 0, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S164},
-    'sha256:1eaffe261f7065379d9d948845b144b86d61c86a4bbadd4b9ddef602a3185235': {'defaultValue': 'serialNo', 'handlerId': 'serial-reference-numberingOptionType.v1', 'operations': ['set', 'reset'], 'storageKeys': ['numberingOptionType'], 'valueSchema': _S166},
+    'sha256:128dd5c05c31d2bce5c688aa2cba359fc3899382d33ecadab3387c598d02ab50': {'defaultValue': 'left', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['textAlign'], 'valueSchema': _S109},
+    'sha256:162211327303d9edf93fd577376a193c20a757bf77bfaee1c7e19124e9e5d046': {'defaultValue': None, 'handlerId': 'weekdays.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['disabledDays'], 'valueSchema': _S117},
+    'sha256:177a4e737b0179b4a7e2dda958b6b46b4988c396cf0d398a26a2b7edd8cc7167': {'defaultValue': 'button', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['type'], 'valueSchema': _S119},
+    'sha256:18f7594d0c476d8aa62a0fbe1d8c7ae698dc4f63c3ba324a39cd904f78104034': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['backgroundColor'], 'valueSchema': _S120},
+    'sha256:1a57c96fe4e74af6d28ef0866a305e8cbf9f52540fb43c017ae872ed59836697': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-dateRuleType.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['dateRuleType', 'repeatCycle'], 'valueSchema': _S122},
+    'sha256:1b7892d6d462d534a3d13937a43b620a6319bc7279fbc574c74aa3fe8d4205ae': {'clearValue': {'beforeEnd': {'minutes': 0, 'mode': 'none'}, 'beforeStart': {'minutes': 0, 'mode': 'none'}, 'enabled': False, 'roles': []}, 'defaultValue': {'beforeEnd': {'minutes': 0, 'mode': 'none'}, 'beforeStart': {'minutes': 0, 'mode': 'none'}, 'enabled': False, 'roles': []}, 'handlerId': 'message-remind-static.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S148},
+    'sha256:1bf3ab9f906b4028355fac3ba1ce9e1ef4628a199c2e5245cad25b17cf6d302a': {'clearValue': [], 'defaultValue': [], 'handlerId': 'association-default-empty.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'defaultValueConfig', 'defaultValueRows'], 'valueSchema': _S150},
+    'sha256:1ceb0a8cca9b8bb760ebfbade454aeeb52a27edf9458c258d4151f03a8934e94': {'defaultValue': 0, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S151},
+    'sha256:1eaffe261f7065379d9d948845b144b86d61c86a4bbadd4b9ddef602a3185235': {'defaultValue': 'serialNo', 'handlerId': 'serial-reference-numberingOptionType.v1', 'operations': ['set', 'reset'], 'storageKeys': ['numberingOptionType'], 'valueSchema': _S153},
     'sha256:256f972347bf2e900ee93b9032e554783c2b0f429308bf96fcdba3e564429532': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['autoFocus'], 'valueSchema': _S0},
-    'sha256:25f7cc92c608e8eabd4dc72c9ad742ddf09d5985f53f0dd98c300793801318b8': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-numberingOptionComponent.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['numberingOptionComponent'], 'valueSchema': _S162},
+    'sha256:25f7cc92c608e8eabd4dc72c9ad742ddf09d5985f53f0dd98c300793801318b8': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-numberingOptionComponent.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['numberingOptionComponent'], 'valueSchema': _S149},
     'sha256:27d89ad9aa27aa63426fec671ff28f6172c61cd8a4e626b7021079ae07482813': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['singleFileUpload'], 'valueSchema': _S0},
     'sha256:28d086f936c132dae4a8ba5667b192da346e988b1f31dd3fcb2aadc88653b9bf': {'clearValue': '', 'defaultValue': '年-月-日', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
     'sha256:29b9accea2746c823f9d09665a4f47e816f8e7ccb88cb3ff47d3e401b38d0ff1': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['allowClear'], 'valueSchema': _S0},
-    'sha256:2c3739e0358448e01ce0227896b623fda82bb8f2aee5af1ee7ec43cc4ac10e4f': {'defaultValue': 5, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadQuantityLimit'], 'valueSchema': _S167},
+    'sha256:2c3739e0358448e01ce0227896b623fda82bb8f2aee5af1ee7ec43cc4ac10e4f': {'defaultValue': 5, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadQuantityLimit'], 'valueSchema': _S154},
     'sha256:2c4e10486017167f589b5bf51bd14cb796dfaa130cdbbc23998828fce1489f6e': {'defaultValue': False, 'handlerId': 'upload-default-toggle.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableDefaultValue', 'defaultValue'], 'valueSchema': _S0},
-    'sha256:2d0d357865011aba892b43d6562a2ecda50193b56a715e3593f8f77743da622a': {'defaultValue': '多行文本', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:2e4b37ff8191a4ff1d3c6aacb0c822378bbefcc246397370527d18d88afe9310': {'defaultValue': 'outer', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['amountInUppercase'], 'valueSchema': _S170},
-    'sha256:300a4a5c8747288f9dc42d3e165e9a4ef3061c94734858bd2d5ec81aab9a6fb0': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-repeatCycle.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['repeatCycle'], 'valueSchema': _S172},
-    'sha256:303ef5d3fb9c340278587be583dbce5239f8c88b6f84c0a8c6952af7e809a801': {'defaultValue': 'click', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadType'], 'valueSchema': _S174},
+    'sha256:2d0d357865011aba892b43d6562a2ecda50193b56a715e3593f8f77743da622a': {'defaultValue': '多行文本', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:2e4b37ff8191a4ff1d3c6aacb0c822378bbefcc246397370527d18d88afe9310': {'defaultValue': 'outer', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['amountInUppercase'], 'valueSchema': _S157},
+    'sha256:300a4a5c8747288f9dc42d3e165e9a4ef3061c94734858bd2d5ec81aab9a6fb0': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-repeatCycle.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['repeatCycle'], 'valueSchema': _S159},
+    'sha256:303ef5d3fb9c340278587be583dbce5239f8c88b6f84c0a8c6952af7e809a801': {'defaultValue': 'click', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadType'], 'valueSchema': _S161},
     'sha256:31389959dd8deb0c7954c3725fdcf00810653bd0a8c29fe217da788b652932e6': {'defaultValue': True, 'handlerId': 'access.v1', 'operations': ['set', 'reset'], 'storageKeys': ['access.editable'], 'valueSchema': _S0},
     'sha256:31bb859d0c2bea0548859f4779b30582f946f06a42aa8e5c6860f65703cbf7b8': {'clearValue': '', 'defaultValue': '请选择时间', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
-    'sha256:33f220604c9cf73bb480171c4233c5e1f46f3c8c15582141a2ecd3dd927500fe': {'defaultValue': 20, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadQuantityLimit'], 'valueSchema': _S167},
-    'sha256:345cedfa2ea55f430808c0b689ec34ca09c7e4a95286ed77702c7f766ca804f2': {'defaultValue': {'mode': 'undefined'}, 'handlerId': 'modeled-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S185},
+    'sha256:33f220604c9cf73bb480171c4233c5e1f46f3c8c15582141a2ecd3dd927500fe': {'defaultValue': 20, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadQuantityLimit'], 'valueSchema': _S154},
+    'sha256:345cedfa2ea55f430808c0b689ec34ca09c7e4a95286ed77702c7f766ca804f2': {'defaultValue': {'mode': 'undefined'}, 'handlerId': 'modeled-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S172},
     'sha256:3478f2ca70be062561c2ba6b39e4bc724ffd6e276a27738ec70e04fdcec410f8': {'clearValue': 0, 'defaultValue': 0, 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S4},
     'sha256:382bb091dfd2f43d22375918f25fb9921eed0064b4e63e5dc87ad0a3d906ad86': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['autoHeight'], 'valueSchema': _S0},
-    'sha256:38e359bbc15ce1eea806def9f46f0384b13c6bf8a58439b7fe398d88341e0850': {'clearValue': None, 'defaultValue': None, 'handlerId': 'structured-disabledDays.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['disabledDays'], 'valueSchema': _S191},
-    'sha256:39cef9992b23429bd3ca492cc05e7552a1efac62e40e88c08a04f417878d64b0': {'defaultValue': 1, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['secondStep'], 'valueSchema': _S192},
-    'sha256:3ad8499e9a11d0787b537d166b7cc628211b686795f92ef1cabe956efda240fe': {'defaultValue': 'normal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['buttonStatus'], 'valueSchema': _S194},
-    'sha256:3c7c90e4b30b2740b96a1727df95b2959c54b56ccd59660012ac5ee02d2ad74c': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxTimeCondition'], 'valueSchema': _S216},
-    'sha256:3d882046072c9898f0687b5cb6fd58f0cc637337ce6252ba3d0ae2481e777777': {'defaultValue': '时间', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:4151c294c3da74371bcab13d084a2f3f972c90397d1beb5fd6d38726d66576aa': {'defaultValue': '', 'handlerId': 'select-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'options.dataSource.activeKey'], 'valueSchema': _S65},
+    'sha256:38e359bbc15ce1eea806def9f46f0384b13c6bf8a58439b7fe398d88341e0850': {'clearValue': None, 'defaultValue': None, 'handlerId': 'structured-disabledDays.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['disabledDays'], 'valueSchema': _S180},
+    'sha256:39cef9992b23429bd3ca492cc05e7552a1efac62e40e88c08a04f417878d64b0': {'defaultValue': 1, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['secondStep'], 'valueSchema': _S181},
+    'sha256:3ad8499e9a11d0787b537d166b7cc628211b686795f92ef1cabe956efda240fe': {'defaultValue': 'normal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['buttonStatus'], 'valueSchema': _S183},
+    'sha256:3c7c90e4b30b2740b96a1727df95b2959c54b56ccd59660012ac5ee02d2ad74c': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxTimeCondition'], 'valueSchema': _S205},
+    'sha256:3d882046072c9898f0687b5cb6fd58f0cc637337ce6252ba3d0ae2481e777777': {'defaultValue': '时间', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:4151c294c3da74371bcab13d084a2f3f972c90397d1beb5fd6d38726d66576aa': {'defaultValue': '', 'handlerId': 'select-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'options.dataSource.activeKey'], 'valueSchema': _S206},
     'sha256:426bc82819de0a09bb6bf6d329328837d93195e81ef877786d4657f6bdffe359': {'defaultValue': '请选择部门', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
-    'sha256:43c7544f734c3798dee1cd948160131c4ff2f173eed723d0593b890d3797a29b': {'clearValue': [], 'defaultValue': [], 'handlerId': 'image-upload-default-list.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S220},
-    'sha256:43d22c2865855d8f5b92710c1ac34ec5ab029102eda033fab1e133da2819d287': {'defaultValue': 'horizontal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['effect'], 'valueSchema': _S222},
+    'sha256:43c7544f734c3798dee1cd948160131c4ff2f173eed723d0593b890d3797a29b': {'clearValue': [], 'defaultValue': [], 'handlerId': 'image-upload-default-list.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S210},
+    'sha256:43d22c2865855d8f5b92710c1ac34ec5ab029102eda033fab1e133da2819d287': {'defaultValue': 'horizontal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['effect'], 'valueSchema': _S212},
     'sha256:4558bcaae5f3d03ca3906614d536415005febc1d76ccfcc65ef4d4dff4ea0e36': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['customUploadSizeLimit'], 'valueSchema': _S4},
-    'sha256:45e9118f7ac123f4df04eb06eba0ff7b3f3b18b430fadbdd85421366c1e95d0e': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxTimeCondition'], 'valueSchema': _S236},
+    'sha256:45e9118f7ac123f4df04eb06eba0ff7b3f3b18b430fadbdd85421366c1e95d0e': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxTimeCondition'], 'valueSchema': _S226},
     'sha256:46ea6b603b0b9d6d5b2282c03a09698af6b57fa5656c02db93df48d6ba9b866e': {'defaultValue': 'large', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['size'], 'valueSchema': _S63},
-    'sha256:4817076fa656739cd31ae17c1c7029d8835ff4892a7aba5eac81b93788fd4937': {'defaultValue': '数字', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:487cd2e1d2e14d34b527f4ac153e64b58517b66c65905a766934d7e7d70a8f35': {'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['customTitle'], 'valueSchema': _S237},
-    'sha256:4a0d90ea309a595d241630cfce14dd14aba236cf019a7ba18e4f5c2a2507dbe0': {'defaultValue': 'numberAndUppercase', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['amountInUppercaseInnerMode'], 'valueSchema': _S239},
-    'sha256:4ded61a723d9cc8ff22873cb557ebfea03d6141cdffdc5045b80146dc5e684d6': {'clearValue': [{'type': '', 'value': ''}], 'defaultValue': [{'type': '', 'value': ''}], 'handlerId': 'serial-reference-prefixConditions.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['prefixConditions'], 'valueSchema': _S243},
+    'sha256:4817076fa656739cd31ae17c1c7029d8835ff4892a7aba5eac81b93788fd4937': {'defaultValue': '数字', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:487cd2e1d2e14d34b527f4ac153e64b58517b66c65905a766934d7e7d70a8f35': {'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['customTitle'], 'valueSchema': _S227},
+    'sha256:4a0d90ea309a595d241630cfce14dd14aba236cf019a7ba18e4f5c2a2507dbe0': {'defaultValue': 'numberAndUppercase', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['amountInUppercaseInnerMode'], 'valueSchema': _S229},
+    'sha256:4ded61a723d9cc8ff22873cb557ebfea03d6141cdffdc5045b80146dc5e684d6': {'clearValue': [{'type': '', 'value': ''}], 'defaultValue': [{'type': '', 'value': ''}], 'handlerId': 'serial-reference-prefixConditions.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['prefixConditions'], 'valueSchema': _S233},
     'sha256:5101f97a10a8da018e1c69b9b5e2a605cf09e4a3d6f4261eedff80c057b610d1': {'clearValue': '', 'defaultValue': '请输入数字', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
     'sha256:5118570bb6a3112fc6116641f4a2bee0989f00fc4dbe3373275bf87a3271738c': {'defaultValue': True, 'handlerId': 'access.v1', 'operations': ['set', 'reset'], 'storageKeys': ['access.visible'], 'valueSchema': _S0},
     'sha256:5154de0678664fe271233f9979b82ae7ff4db7def06a89d5d015afbe22087b45': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['readOnlyDisplay'], 'valueSchema': _S0},
-    'sha256:516244a77552c5c26db383685f132202728990b6e3dbd03aea8ccdad46e1448f': {'clearValue': [], 'defaultValue': [], 'handlerId': 'custom-slider-images.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['images'], 'valueSchema': _S246},
+    'sha256:516244a77552c5c26db383685f132202728990b6e3dbd03aea8ccdad46e1448f': {'clearValue': [], 'defaultValue': [], 'handlerId': 'custom-slider-images.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['images'], 'valueSchema': _S236},
     'sha256:5273baeb5aec328224423a7cabf88ce97f249aede73be1fb610d8b3684a21945': {'defaultValue': '描述文字', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['content'], 'valueSchema': _S64},
     'sha256:5332266353c8d51faa4a85f2f43b5e64233272409086252228eb88c29baaea0f': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['multiple'], 'valueSchema': _S0},
+    'sha256:547b08907d6f16c16277710df91e42c6de20cd42347501b49d4f077114aecaf4': {'constraints': ['仅引用本表真实唯一顶层选项字段，不调用远程目录；拒绝循环'], 'defaultValue': None, 'handlerId': 'choice-parent-relation.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.relatedParentField'], 'valueSchema': _S246},
     'sha256:598c9617d350542dc981e08bd95bb30f5904dee7a95b2377dab3dd5f06e7db62': {'defaultValue': 300, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['contentHeight'], 'valueSchema': _S247},
     'sha256:5a95de3c6bcf28662fd82ce5e77f25b918e248c7be1900bb7d865e11251fc3dd': {'clearValue': None, 'defaultValue': None, 'handlerId': 'area-cascader-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'defaultValueLabelSnapshot'], 'valueSchema': _S252},
-    'sha256:5b2bad0f3a996d65bf8ac429db16c4c440238a967c955068734b027d108953df': {'defaultValue': 5, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadFileLimit'], 'valueSchema': _S167},
+    'sha256:5b2bad0f3a996d65bf8ac429db16c4c440238a967c955068734b027d108953df': {'defaultValue': 5, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadFileLimit'], 'valueSchema': _S154},
     'sha256:5d301a5d176685029fae1e5841e01e4086d4e87f8896e52d456980025fcb3d5d': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['supportReverseSelect'], 'valueSchema': _S0},
-    'sha256:5e169af1a8883dfc5e8bbb6da3163f9f7830a00e15a14521549f9c6d1fe19d81': {'defaultValue': '文本', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:5e169af1a8883dfc5e8bbb6da3163f9f7830a00e15a14521549f9c6d1fe19d81': {'defaultValue': '文本', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:5eecec17c79804099cc2200b070c403878ab2e64884d264cef163446997e0902': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['hideTitle'], 'valueSchema': _S0},
     'sha256:5fa47ecb13e5763956d595487cf5e455ed7f9b203ac8555b3f9fd90d52fe8d70': {'defaultValue': 3, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['rows'], 'valueSchema': _S253},
     'sha256:61ab006d42a1cf8bc3b6d4ddc50d4a6fef1a5aaee79ba5399e5c66b5c461287f': {'clearValue': False, 'defaultValue': False, 'handlerId': 'structured-changeOnSelect.v1', 'operations': ['set', 'reset'], 'storageKeys': ['changeOnSelect'], 'valueSchema': _S0},
-    'sha256:6231db19d81d2cc888d8a8198284430332361308b9fd02964426091c97a45e0d': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['minTimeCondition'], 'valueSchema': _S236},
-    'sha256:65ced1e2d14e997417da149b92ef0ad692c547d36039ebe637030d76945eb7a7': {'constraints': ['仅引用本表已有唯一顶层普通选项字段及真实业务 value；拒绝循环及依赖同批他字段解除旧关系的改绑'], 'defaultValue': None, 'handlerId': 'choice-parent-relation.v1', 'lockAfterSave': True, 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.relatedParentField'], 'valueSchema': _S77},
+    'sha256:6231db19d81d2cc888d8a8198284430332361308b9fd02964426091c97a45e0d': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['minTimeCondition'], 'valueSchema': _S226},
     'sha256:660ec9a5de9357fc5cf258cf2abc159b12a99f6424f19cfb28188bc2de44c558': {'defaultValue': '上传附件', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['buttonText'], 'valueSchema': _S3},
-    'sha256:69218f331432223b619b1102f2a8714c9c060cee9a57a5f55d9da1a245484084': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['fontColor'], 'valueSchema': _S133},
-    'sha256:69500a769a9fc93d0c180e6e23e9e3e1395fef118620d43ca30a168666282628': {'defaultValue': 2, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['customInterval'], 'valueSchema': _S167},
-    'sha256:69e5e5e54525092a297450c36b318ba9c84809e4fe5ec865e480f52e5a5f72f0': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['buttonColor'], 'valueSchema': _S133},
+    'sha256:69218f331432223b619b1102f2a8714c9c060cee9a57a5f55d9da1a245484084': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['fontColor'], 'valueSchema': _S120},
+    'sha256:69500a769a9fc93d0c180e6e23e9e3e1395fef118620d43ca30a168666282628': {'defaultValue': 2, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['customInterval'], 'valueSchema': _S154},
+    'sha256:69e5e5e54525092a297450c36b318ba9c84809e4fe5ec865e480f52e5a5f72f0': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['buttonColor'], 'valueSchema': _S120},
     'sha256:6cfb1c1479f586f6abc8700c90c1dffc51855de931a4356a7f7220581d877f80': {'handlerId': 'process-fixed-filter.v1', 'operations': ['set', 'clear'], 'storageKeys': ['dataFilterConfig'], 'valueSchema': _S275},
-    'sha256:6d60db8c77e92b68274d626df63f7fee6ed932a802a370864c85c711dd756ce6': {'defaultValue': '#DFE2E7', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['dividerColor'], 'valueSchema': _S133},
+    'sha256:6d60db8c77e92b68274d626df63f7fee6ed932a802a370864c85c711dd756ce6': {'defaultValue': '#DFE2E7', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['dividerColor'], 'valueSchema': _S120},
     'sha256:7248c68043c1ff2da2078f1be9062ff9fd189e21dd44cb1e8fed8b8cab79ee21': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['hasClear'], 'valueSchema': _S0},
+    'sha256:73bc946fe6a98f12e52ede6b68f2a478c7359bc344ecd3ea7ecf2c391e97cebe': {'constraints': ['仅引用本表已有唯一顶层普通选项字段及真实业务 value；拒绝循环及依赖同批他字段解除旧关系的改绑'], 'defaultValue': None, 'handlerId': 'choice-parent-relation.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.relatedParentField'], 'valueSchema': _S246},
     'sha256:748e522ca237df1263d61438cef5fc6a9c06e57b8829b6e7a3757c86cd52b5a7': {'clearValue': {'dataSource': []}, 'defaultValue': {'dataSource': []}, 'handlerId': 'structured-customOption.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['customOption'], 'valueSchema': _S61},
     'sha256:76b27c9f2832cc22e2ee0cc9b25858f176c073b6f3abb1922fbaafb12ae870c1': {'clearValue': [], 'defaultValue': [], 'handlerId': 'upload-default-empty.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S276},
     'sha256:78b507030e3f304eab0ba77bbb71c05814d9bb21d42212eef960fe12f8f602d1': {'defaultValue': 3, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['speed'], 'valueSchema': _S277},
     'sha256:7b1c8f10d6fe841fe1e16e89b2d6fed6218e8a8012e6ac71b8ae42096283b5f9': {'clearValue': {'hiddenActions': [], 'showAttachmentTip': True, 'visibleFields': ['uploader', 'uploadTime', 'fileSize']}, 'defaultValue': {'hiddenActions': [], 'showAttachmentTip': True, 'visibleFields': ['uploader', 'uploadTime', 'fileSize']}, 'handlerId': 'upload-display.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['displaySettings'], 'valueSchema': _S286},
-    'sha256:7b88a482d67e679957905748b672e4bb18ee1bad050bbcc74151d7a30895cbce': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['innerAfter'], 'valueSchema': _S86},
+    'sha256:7b88a482d67e679957905748b672e4bb18ee1bad050bbcc74151d7a30895cbce': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['innerAfter'], 'valueSchema': _S73},
     'sha256:7d45e9ca4fca762be720ec625ab15410c97335edc347360406e4146ea05f7511': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableLinkParser'], 'valueSchema': _S0},
+    'sha256:7eba3a377c7a1f0bb97112aa6bb2abb5b4447412f1558e886189f05c0b02df4c': {'constraints': ['仅按已有 primaryKey 修改 label/disabled/color；不新增、删除或更换 value', '保留未知字段、关联目录和父子关系；已保存字段也仅允许语义补丁'], 'defaultValue': [], 'handlerId': 'option-patches.v1', 'operations': ['set'], 'storageKeys': ['options'], 'valueSchema': _S291},
     'sha256:7f2ebaacdd830b49e41f5c0c17c23a785bba28266ffea3687fa1858dfa987251': {'defaultValue': False, 'handlerId': 'access.v1', 'operations': ['set', 'reset'], 'storageKeys': ['access.required'], 'valueSchema': _S0},
-    'sha256:8260b002b4cd14554e527a34ab016ef1869d3f80ae9283a69f2c59ac2a1040b5': {'defaultValue': 'normal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['type'], 'valueSchema': _S288},
-    'sha256:82fdeb51ac8ed606fcc24f987642c23fc5030e881518f8b367473e66eb708d3c': {'defaultValue': 'icon', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['extraType'], 'valueSchema': _S290},
-    'sha256:83aa2e10113dab2cbec823b232078c55e2cbe2647faa0f1128bd3145466a4fb9': {'defaultValue': 'numeric', 'handlerId': 'scalar.v1', 'lockAfterSave': True, 'operations': ['set', 'reset'], 'storageKeys': ['numberType'], 'valueSchema': _S292},
-    'sha256:83ea5ee96b2a0e7664b9d58e41e23e72b9cad2b44ea07124cd992831e6e79f3f': {'defaultValue': 'YYYY-MM-DD', 'handlerId': 'temporal-format.v1', 'lockAfterSave': True, 'operations': ['set', 'reset'], 'storageKeys': ['format'], 'valueSchema': _S294},
-    'sha256:8567afc4807071f2c907fe0029d0836bf5653c84af13a5056cf4b239f3e530cc': {'clearValue': None, 'defaultValue': None, 'handlerId': 'structured-minTimeCondition.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['minTimeCondition'], 'valueSchema': _S314},
-    'sha256:86663544337eb8edde3bdb8f50c6642cbe4b035d71f69c7315a3153f51298eaa': {'defaultValue': '单行文本', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:86920d5ea69d932fb0e52aed82be3847020ca8cef0b27703aee01d42227e65b9': {'defaultValue': {'mode': 'undefined'}, 'handlerId': 'modeled-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S320},
-    'sha256:876547aa81499676238ea386ded1ea1b951369ad8813fe23f8563a00e9be8731': {'defaultValue': 'systemDate', 'handlerId': 'serial-reference-dateOptionComponent.v1', 'operations': ['set', 'reset'], 'storageKeys': ['dateOptionComponent', 'repeatCycle'], 'valueSchema': _S322},
+    'sha256:8260b002b4cd14554e527a34ab016ef1869d3f80ae9283a69f2c59ac2a1040b5': {'defaultValue': 'normal', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['type'], 'valueSchema': _S293},
+    'sha256:82fdeb51ac8ed606fcc24f987642c23fc5030e881518f8b367473e66eb708d3c': {'defaultValue': 'icon', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['extraType'], 'valueSchema': _S295},
+    'sha256:83aa2e10113dab2cbec823b232078c55e2cbe2647faa0f1128bd3145466a4fb9': {'defaultValue': 'numeric', 'handlerId': 'scalar.v1', 'lockAfterSave': True, 'operations': ['set', 'reset'], 'storageKeys': ['numberType'], 'valueSchema': _S297},
+    'sha256:83ea5ee96b2a0e7664b9d58e41e23e72b9cad2b44ea07124cd992831e6e79f3f': {'defaultValue': 'YYYY-MM-DD', 'handlerId': 'temporal-format.v1', 'lockAfterSave': True, 'operations': ['set', 'reset'], 'storageKeys': ['format'], 'valueSchema': _S299},
+    'sha256:8567afc4807071f2c907fe0029d0836bf5653c84af13a5056cf4b239f3e530cc': {'clearValue': None, 'defaultValue': None, 'handlerId': 'structured-minTimeCondition.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['minTimeCondition'], 'valueSchema': _S319},
+    'sha256:86663544337eb8edde3bdb8f50c6642cbe4b035d71f69c7315a3153f51298eaa': {'defaultValue': '单行文本', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:86920d5ea69d932fb0e52aed82be3847020ca8cef0b27703aee01d42227e65b9': {'defaultValue': {'mode': 'undefined'}, 'handlerId': 'modeled-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S325},
+    'sha256:876547aa81499676238ea386ded1ea1b951369ad8813fe23f8563a00e9be8731': {'defaultValue': 'systemDate', 'handlerId': 'serial-reference-dateOptionComponent.v1', 'operations': ['set', 'reset'], 'storageKeys': ['dateOptionComponent', 'repeatCycle'], 'valueSchema': _S327},
     'sha256:88a172194a70228f5fe18a6c571f33a2794749f83c9a5ec0a77941bfbab3c791': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableLinkParser'], 'valueSchema': _S0},
     'sha256:891d775d8facad92c827221c2ce245b32a4cbaf3e7b1eeeb3b55650167b7357f': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableAdd'], 'valueSchema': _S0},
-    'sha256:8aa01f5b1a8b2ddf119b4c122aaf07ed6b5b0d06746956e9b8513e2df968cef3': {'defaultValue': '单选框', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:8aa01f5b1a8b2ddf119b4c122aaf07ed6b5b0d06746956e9b8513e2df968cef3': {'defaultValue': '单选框', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:8bb554217b1db0f0d3bfdd8bc035dd31c1e8d7863f6d298ae13a0cd7c290dfc7': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['showSearch'], 'valueSchema': _S0},
     'sha256:8c2017f5f8ba32b7c50d4595f8e070d9ff46e875f35b8e9d988b74616e1e773e': {'defaultValue': False, 'handlerId': 'access.v1', 'operations': ['set', 'reset'], 'storageKeys': ['access.required', 'required'], 'valueSchema': _S0},
     'sha256:8d4bee6ac5d69a2702f3aad8fc388562621b307decb2397313c105a93a98a485': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['popupMatchSelectWidth'], 'valueSchema': _S0},
     'sha256:8e78e61cf7b5e863505ed391b315d17f63f8b6e546b2a4d23b64835e776bb3a4': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['single'], 'valueSchema': _S0},
-    'sha256:8ec1b9929565583d59962d82559ad30870736e2cccbbb4603bf01d83ce55c8fe': {'clearValue': [], 'defaultValue': [], 'handlerId': 'power-point-images.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['images'], 'valueSchema': _S325},
-    'sha256:8fa24e559f9569d63067d204162e707c680adb17bf1440c087868654bab482ae': {'defaultValue': {'format': 'none'}, 'handlerId': 'format-validation.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['format', 'formatMessage'], 'valueSchema': _S330},
-    'sha256:909bc56bd6640e6bbfc6c895a6d131013d179f6c69d7a1a7715e636e9237dfdf': {'defaultValue': 'click', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadType'], 'valueSchema': _S332},
-    'sha256:91757c1951fc8f146f6328fc614ab2ab4512179d519e886a10ff082cac5bb128': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-dateOptionType.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['dateOptionType'], 'valueSchema': _S162},
+    'sha256:8ec1b9929565583d59962d82559ad30870736e2cccbbb4603bf01d83ce55c8fe': {'clearValue': [], 'defaultValue': [], 'handlerId': 'power-point-images.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['images'], 'valueSchema': _S330},
+    'sha256:8fa24e559f9569d63067d204162e707c680adb17bf1440c087868654bab482ae': {'defaultValue': {'format': 'none'}, 'handlerId': 'format-validation.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['format', 'formatMessage'], 'valueSchema': _S335},
+    'sha256:909bc56bd6640e6bbfc6c895a6d131013d179f6c69d7a1a7715e636e9237dfdf': {'defaultValue': 'click', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadType'], 'valueSchema': _S337},
+    'sha256:91757c1951fc8f146f6328fc614ab2ab4512179d519e886a10ff082cac5bb128': {'clearValue': '', 'defaultValue': '', 'handlerId': 'serial-reference-dateOptionType.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['dateOptionType'], 'valueSchema': _S149},
     'sha256:92800ac29c03cf5bb6d66026dc3a2df64d70fbf789dbe877e8ad62ec750ed5fb': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableAdd'], 'valueSchema': _S0},
-    'sha256:943b344e48b8e9365b7889ddcb5e9fe8b109df180c654c68b632444dff70c7ae': {'defaultValue': 'icon', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['extraType'], 'valueSchema': _S333},
+    'sha256:943b344e48b8e9365b7889ddcb5e9fe8b109df180c654c68b632444dff70c7ae': {'defaultValue': 'icon', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['extraType'], 'valueSchema': _S338},
     'sha256:9495e8d429606db7979a6ebadad47ac05a5d42199deb9a0fcac4d5fe29be04c7': {'defaultValue': '请输入', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
     'sha256:963847ad430d737351e8f716c82ce089e72b7dfde19370c358c159ac0bb3f8e8': {'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['unCheckedChildren'], 'valueSchema': _S3},
-    'sha256:96e682bab5a58c36ac8ed6debe58481c61e12e176eb5fdfdb3689f3290fbd0c1': {'defaultValue': '下拉复选', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:96e682bab5a58c36ac8ed6debe58481c61e12e176eb5fdfdb3689f3290fbd0c1': {'defaultValue': '下拉复选', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:97d104dbad3e1d4472fedb425eb3641a2cb11f626ab29dabcc7b9f06c3057550': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['showUploadButton'], 'valueSchema': _S0},
-    'sha256:9a0268146069d4aaf0979f592c5bc92a787fcd4c8b46429942243d26775833a1': {'defaultValue': 'medium', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['size'], 'valueSchema': _S334},
-    'sha256:9aa8cce5040860e039e83674fb9ea8b1718571e33389a7e2d9c5c5df8fc0aceb': {'handlerId': 'process-fixed-config.v1', 'operations': ['set', 'clear'], 'storageKeys': ['displayColumnConfig'], 'valueSchema': _S343},
-    'sha256:9c0c6d9319af20ae27f8c1d2d2beb71b8231ba94a463f0fb0c396e320926f3e4': {'defaultValue': [], 'handlerId': 'select-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'options.dataSource.activeKey'], 'valueSchema': _S66},
+    'sha256:9a0268146069d4aaf0979f592c5bc92a787fcd4c8b46429942243d26775833a1': {'defaultValue': 'medium', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['size'], 'valueSchema': _S339},
+    'sha256:9aa8cce5040860e039e83674fb9ea8b1718571e33389a7e2d9c5c5df8fc0aceb': {'handlerId': 'process-fixed-config.v1', 'operations': ['set', 'clear'], 'storageKeys': ['displayColumnConfig'], 'valueSchema': _S348},
+    'sha256:9c0c6d9319af20ae27f8c1d2d2beb71b8231ba94a463f0fb0c396e320926f3e4': {'defaultValue': [], 'handlerId': 'select-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue', 'options.dataSource.activeKey'], 'valueSchema': _S237},
     'sha256:9c716061d75a65767b807081714a421702d32d7d616795a50a611e5e0b9f265e': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['showEmptyLines'], 'valueSchema': _S0},
-    'sha256:9d72e193ee421dce8add2f917c55bfafa955b7e830c737af6c5187a22735c3d2': {'defaultValue': 'none', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['autoplayMode'], 'valueSchema': _S345},
+    'sha256:9d72e193ee421dce8add2f917c55bfafa955b7e830c737af6c5187a22735c3d2': {'defaultValue': 'none', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['autoplayMode'], 'valueSchema': _S350},
+    'sha256:9db1c2412976016b23a6570f7bb50607a8b42719b908d169ab58f80b4b671c06': {'constraints': ['开启必须为全部已有选项提供明确色值；不迁移历史数组'], 'defaultValue': False, 'handlerId': 'choice-color.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.isColor', 'enableColor', 'options.dataSource.color'], 'valueSchema': _S0},
     'sha256:9de5598badc2901d952f5830c7cda0c005830817b66a440d9db922fd526732e5': {'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['extra'], 'valueSchema': _S64},
     'sha256:a000da58e012f310ce83ea5d169d42f773998dc3a5a32bfc7105cb40eb812490': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableCustomTitle'], 'valueSchema': _S0},
-    'sha256:a1704635a2ce3bccb5ba52d04305c36db9319b158f39a19c0ace48bd8e5e05b9': {'defaultValue': 'left', 'handlerId': 'scalar.v1', 'inheritKey': 'textAlign', 'operations': ['set', 'unset', 'reset'], 'storageKeys': ['textAlign'], 'valueSchema': _S347},
-    'sha256:a281431e7d13103444d230b761b40d8d050e4238a25522cf5a895dd5f18830ca': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['minTimeCondition'], 'valueSchema': _S216},
-    'sha256:a333745a036dce4b2b3790b60cab92d848e38bc16c4ea500ef7a4cb87810e376': {'defaultValue': 'solid', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['dividerType'], 'valueSchema': _S349},
-    'sha256:a623cf4fe3644c5661e8f1df83a64acc5c0c8f1ce3a3a568baeaaf470244ff51': {'handlerId': 'scalar.v1', 'inheritKey': 'textAlign', 'operations': ['set', 'unset', 'reset'], 'storageKeys': ['textAlign'], 'valueSchema': _S350},
-    'sha256:a6750e759c9a383b9903ab75a7c57cf8168f324feed79cf43832b84b9347e471': {'constraints': ['仅按已有 primaryKey 修改 label/disabled/color；不新增、删除或更换 value', '保留未知字段、关联目录和父子关系；已保存字段不开放选项编辑'], 'defaultValue': [], 'handlerId': 'option-patches.v1', 'lockAfterSave': True, 'operations': ['set'], 'storageKeys': ['options'], 'valueSchema': _S355},
+    'sha256:a1704635a2ce3bccb5ba52d04305c36db9319b158f39a19c0ace48bd8e5e05b9': {'defaultValue': 'left', 'handlerId': 'scalar.v1', 'inheritKey': 'textAlign', 'operations': ['set', 'unset', 'reset'], 'storageKeys': ['textAlign'], 'valueSchema': _S352},
+    'sha256:a281431e7d13103444d230b761b40d8d050e4238a25522cf5a895dd5f18830ca': {'constraints': ['字段引用仅支持同类、非自身、唯一顶层字段', '固定上下界按格式比较，动态偏移只比较可静态证明的先后；运行时字段值由日期时间控件继续校验'], 'defaultValue': None, 'handlerId': 'temporal-bound.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['minTimeCondition'], 'valueSchema': _S205},
+    'sha256:a333745a036dce4b2b3790b60cab92d848e38bc16c4ea500ef7a4cb87810e376': {'defaultValue': 'solid', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['dividerType'], 'valueSchema': _S354},
+    'sha256:a623cf4fe3644c5661e8f1df83a64acc5c0c8f1ce3a3a568baeaaf470244ff51': {'handlerId': 'scalar.v1', 'inheritKey': 'textAlign', 'operations': ['set', 'unset', 'reset'], 'storageKeys': ['textAlign'], 'valueSchema': _S355},
     'sha256:a67de3f30bccb3b2761f3fc597790c720bd213603527fb7b048ec1d0cd3770fc': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['readOnlyDisplay'], 'valueSchema': _S0},
-    'sha256:a691d41b9581ebff3876351f4b89c8b05e333e2dfdd256d24ad3ce45e89c0c17': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['borderColor'], 'valueSchema': _S133},
+    'sha256:a691d41b9581ebff3876351f4b89c8b05e333e2dfdd256d24ad3ce45e89c0c17': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['borderColor'], 'valueSchema': _S120},
     'sha256:a8a278c74115c48e9db5cc27a70cb6fbd9b49fa802bd2be84a63153a307ee991': {'defaultValue': 'blue', 'handlerId': 'paragraph-theme.v1', 'operations': ['set', 'reset'], 'storageKeys': ['paragraphType', 'backgroundColor', 'fontColor', 'borderColor'], 'valueSchema': _S357},
     'sha256:a8a2a8e1420b781cddf7c86028c1d44898125095f563a69c6f18eedc8994a8c2': {'clearValue': {'mode': 'undefined'}, 'defaultValue': {'mode': 'undefined'}, 'handlerId': 'structured-defaultValue.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S367},
-    'sha256:aa38ebbb57dcf0d32365f2866f5674c0b41b5c58ca8113424344d31c8f025c7a': {'defaultValue': 1, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['minuteStep'], 'valueSchema': _S192},
-    'sha256:ab16a69435a7a766906540a150d102b02a243d0e699cbf91f72809ac687fd0ca': {'defaultValue': '分割线', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:aa38ebbb57dcf0d32365f2866f5674c0b41b5c58ca8113424344d31c8f025c7a': {'defaultValue': 1, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['minuteStep'], 'valueSchema': _S181},
+    'sha256:ab16a69435a7a766906540a150d102b02a243d0e699cbf91f72809ac687fd0ca': {'defaultValue': '分割线', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:ac097787829e24dc700ee40ffa25c48aa6aa2b929a890988e6f9ed4119246008': {'defaultValue': False, 'handlerId': 'image-upload-default-toggle.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableDefaultValue', 'defaultValue'], 'valueSchema': _S0},
-    'sha256:ad604748e4575b025cd70132ab40c1856057795838fa28dadf342da79abb14f4': {'clearValue': [{'type': '', 'value': ''}], 'defaultValue': [{'type': '', 'value': ''}], 'handlerId': 'serial-reference-suffixConditions.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['suffixConditions'], 'valueSchema': _S243},
+    'sha256:ad604748e4575b025cd70132ab40c1856057795838fa28dadf342da79abb14f4': {'clearValue': [{'type': '', 'value': ''}], 'defaultValue': [{'type': '', 'value': ''}], 'handlerId': 'serial-reference-suffixConditions.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['suffixConditions'], 'valueSchema': _S233},
     'sha256:adcd9d52b27d8bede0a150ce0019e3894ef7cb1e83cec4e0d9c11b69446d19e6': {'clearValue': False, 'defaultValue': False, 'handlerId': 'association-meeting.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['meetingRoomUsage'], 'valueSchema': _S0},
     'sha256:addec04f5a18286dcdbab36cad051a528656e762c3f2222a8022b69d9353123e': {'defaultValue': 0, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['precision'], 'valueSchema': _S368},
     'sha256:ae0ddc7363922c6be83f55bc8a37d97970ea53965c3b7bc03790cc3b68b26110': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['isUnique'], 'valueSchema': _S0},
     'sha256:b012c0a6a5ba1805360f74f473264d0f10ee3ce871a18b99710002b21cd86bfa': {'handlerId': 'scalar.v1', 'inheritKey': 'labelPosition', 'operations': ['set', 'unset', 'reset'], 'storageKeys': ['labelPosition'], 'valueSchema': _S370},
     'sha256:b1bb08c2d3a8ed0cec73f68245e8b27913bcd48ad130001347ca82878e680504': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['allowHalf'], 'valueSchema': _S0},
-    'sha256:b2afdbfd8b51a80e414d93a3a8ffd41c05cc625d47d0c532f12d8eafb8e19886': {'defaultValue': 1, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['startingNumber'], 'valueSchema': _S167},
+    'sha256:b2afdbfd8b51a80e414d93a3a8ffd41c05cc625d47d0c532f12d8eafb8e19886': {'defaultValue': 1, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['startingNumber'], 'valueSchema': _S154},
     'sha256:b40828850f03334400d579fa740eee21ddf1244230352033161e5b228a4cbddb': {'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['checkedChildren'], 'valueSchema': _S3},
     'sha256:b4266b3b6f843a7c9c19911c7e315bceab3e3ae1d518888cef2260e780b291b7': {'defaultValue': 'star', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['character'], 'valueSchema': _S372},
     'sha256:b82dc7834773a0c64b108bdf8201dd0e2e64d04ce34da5fd26973f898f40839d': {'clearValue': '文本', 'defaultValue': '文本', 'handlerId': 'plain-text-content.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['content'], 'valueSchema': _S373},
     'sha256:b979d460ad835a428ac9eea8faaeb32560c306cb38f3032ad86939ec3254138c': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['showCountry'], 'valueSchema': _S0},
     'sha256:ba491dfc84f0a168c582096500491d26f9657a3b32d1ccc40ad7fc0c99090d47': {'defaultValue': '请选择人员', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
-    'sha256:bb9b5e1830d0dfc28fdc056755c3e594cc94dc9a31e9b436be0ea57122ebcddc': {'defaultValue': '描述文字', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:bc45024b970c48b6b35dc87c67ba527cb58a2fd92ef1c71eca084083ec7923db': {'clearValue': None, 'defaultValue': None, 'handlerId': 'structured-maxTimeCondition.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxTimeCondition'], 'valueSchema': _S314},
+    'sha256:bb9b5e1830d0dfc28fdc056755c3e594cc94dc9a31e9b436be0ea57122ebcddc': {'defaultValue': '描述文字', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:bc45024b970c48b6b35dc87c67ba527cb58a2fd92ef1c71eca084083ec7923db': {'clearValue': None, 'defaultValue': None, 'handlerId': 'structured-maxTimeCondition.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['maxTimeCondition'], 'valueSchema': _S319},
     'sha256:bd3482b72866b700920547966be1ee2488ca6ad7e5f8c1959e5f9b85b0fb98ec': {'defaultValue': {'enabled': False, 'maxLength': 200}, 'handlerId': 'text-length.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['showLimitHint', 'textMaxLength'], 'valueSchema': _S374},
     'sha256:be46809707fa1e5a809a50d02d4f309d8d3b876a9121469913f1db8706f87393': {'defaultValue': '按钮', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['buttonText'], 'valueSchema': _S3},
-    'sha256:c025dc74ce194e61cd9404f82365d2413277bc935bf3ccf27a8eca04b37bdd19': {'defaultValue': '下拉单选', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:c025dc74ce194e61cd9404f82365d2413277bc935bf3ccf27a8eca04b37bdd19': {'defaultValue': '下拉单选', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:c081e49d86a7fcca6366373ce223be8ecfac32b8f1bbc74e3b8add41d55f56db': {'defaultValue': False, 'handlerId': 'access.v1', 'operations': ['set', 'reset'], 'storageKeys': ['access.forbidManualInput'], 'valueSchema': _S0},
     'sha256:c1442a12323e5cf2cb8fec0f3e5cf878d288e632ad054dde256d5405cb9543b8': {'clearValue': [], 'defaultValue': [], 'handlerId': 'process-fixed-config.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['sortConfig'], 'valueSchema': _S381},
     'sha256:c17e377887772cc152a47c8142cb26fd726eec0ade845a79720889692a167686': {'defaultValue': '', 'handlerId': 'upload-extensions.v1', 'operations': ['set', 'reset'], 'storageKeys': ['customAllowedTypes'], 'valueSchema': _S3},
@@ -660,22 +661,21 @@ DEFINITIONS = {
     'sha256:c69513ae72a7f4a52e0bbb5d4ed85ef7b0d2a1077e2418b5393acbd6e3bf729d': {'defaultValue': 'YYYY-MM-DD', 'handlerId': 'range-format.v1', 'lockAfterSave': True, 'operations': ['set', 'reset'], 'storageKeys': ['dateFormat', 'disabledDays'], 'valueSchema': _S389},
     'sha256:c7049b812714b36b9f0470365731312ce345cfcd4dab3e21474977f7c1a92a5d': {'clearValue': '', 'constraints': ['Explicit static tag/attribute/style allowlists; reject forbidden content atomically; never sanitize or execute.'], 'defaultValue': '', 'handlerId': 'rich-text-static.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S373},
     'sha256:c74c35f23264169ff249f047974b0fbbc50d4c6d0cbed068883744246d91db50': {'defaultValue': 'left', 'handlerId': 'scalar.v1', 'inheritKey': 'labelPosition', 'operations': ['set', 'unset', 'reset'], 'storageKeys': ['labelPosition'], 'valueSchema': _S390},
-    'sha256:c9d4789bbcf64ee24ed8ea2844283f61516f8a22278f3885455a05668c3af20c': {'constraints': ['开启必须为全部已有选项提供明确色值；不迁移历史数组'], 'defaultValue': False, 'handlerId': 'choice-color.v1', 'lockAfterSave': True, 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.isColor', 'enableColor', 'options.dataSource.color'], 'valueSchema': _S0},
     'sha256:ca94bb94872bb22417faa975d36bd80c9d130785644b20fe5f519aebda62a879': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableCreate'], 'valueSchema': _S0},
     'sha256:cb23a3c016dcc2760947ff8aabb95d06a34f8e66c72df3b547c71d2e15b28d8f': {'defaultValue': 'outer', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['amountInUppercase'], 'valueSchema': _S391},
     'sha256:cdb033ae283ca3816893feb270f9d9fac4df8900547edfc261ed84b60b619588': {'defaultValue': '请选择', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
     'sha256:cf403c157ae3e4220a40e0487563c5946c3d9ff8a62d02a1614d699eb82c552f': {'defaultValue': 'all', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadFormat'], 'valueSchema': _S393},
-    'sha256:d1943ace628f6a7376889f5de7316f8c36bd199165fe32c1480edbecdd17d977': {'constraints': ['开启需每个已有选项都有明确色值；不迁移历史数组，不自动随机配色'], 'defaultValue': False, 'handlerId': 'choice-color.v1', 'lockAfterSave': True, 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.isColor', 'enableColor', 'options.dataSource.color'], 'valueSchema': _S0},
     'sha256:d1da80705b7c2466f15df72ddfe7f844aff7e8a8e1802d84f2ecf142aef19bb1': {'defaultValue': True, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['enableDataHyperlink'], 'valueSchema': _S0},
     'sha256:d235a06c4064a6d6281feec7860e3d93164f7a04c2cda567034233e2ae0ba9a7': {'defaultValue': 'space', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['multipleContentDisplay'], 'valueSchema': _S395},
     'sha256:d2d576ce8e4488e2b8a2ca520129f2369272c63e96b856e643782945a6c40018': {'defaultValue': 'province_city_district_street', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['areaLevel'], 'valueSchema': _S397},
     'sha256:d31231170f8cf9af11157373104406296085396ef2dda4eb973eee8cfaadd6f5': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['lazyLoad'], 'valueSchema': _S0},
     'sha256:d3a6d0be45cf8db6837db0cf8218705876400d396a891a703f9d4271682d463d': {'clearValue': {'type': 'none'}, 'defaultValue': {'type': 'none'}, 'handlerId': 'repeat-cycle-static.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValue'], 'valueSchema': _S452},
+    'sha256:d416f8260634acb7621c0939825da51b0f9d4870de43b3fce678342da007034b': {'constraints': ['开启需每个已有选项都有明确色值；不迁移历史数组，不自动随机配色'], 'defaultValue': False, 'handlerId': 'choice-color.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['options.isColor', 'enableColor', 'options.dataSource.color'], 'valueSchema': _S0},
     'sha256:d47538c3d02d65b76e616a5d02388a2f115146ef7df40298a12732095fcabc3c': {'defaultValue': {'mode': 'undefined'}, 'handlerId': 'modeled-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S458},
-    'sha256:d68dab771d3bf823f89f8935f569cb8c258ea8a9ab3611aabbfa70c54f605d62': {'defaultValue': '复选框', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:d9865886be75e83d92aedd07eea922a6c361591c0c97ca25a785307761c7e99e': {'defaultValue': '按钮', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:d68dab771d3bf823f89f8935f569cb8c258ea8a9ab3611aabbfa70c54f605d62': {'defaultValue': '复选框', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:d9865886be75e83d92aedd07eea922a6c361591c0c97ca25a785307761c7e99e': {'defaultValue': '按钮', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:db6bddd07f64d3f9af51f66c0a15244fa1a480f5bc6126546a2e8df3e3d87e6b': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['hideImageTitle'], 'valueSchema': _S0},
-    'sha256:dbfd60aac6cbd4dee91d8fb6a2f4d37af38c937b0dde7404a32f2e17251c0c2d': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['uniqueMessage'], 'valueSchema': _S162},
+    'sha256:dbfd60aac6cbd4dee91d8fb6a2f4d37af38c937b0dde7404a32f2e17251c0c2d': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['uniqueMessage'], 'valueSchema': _S149},
     'sha256:dc7740e461c9029210e9a5596bb7c4d66c2416db58450a29b8d8b5afb7ffc5f9': {'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['requiredMessage'], 'valueSchema': _S64},
     'sha256:dcc6024ff2f5458e6e79967f72a0a491c78c3fd0be4b5da190351eabf924b8b4': {'handlerId': 'association-meeting.v1', 'operations': ['set', 'clear'], 'storageKeys': ['meetingEndTime'], 'valueSchema': _S1},
     'sha256:deb1d749367547202ce3f47ae6995adcde3cc3f84830269b66064f117497545a': {'clearValue': '', 'defaultValue': '', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
@@ -687,10 +687,10 @@ DEFINITIONS = {
     'sha256:e3cf73d3bb1932a9f2c1c4c90480178ce5328cbf112be71b09b6c52ce8b6e5b5': {'defaultValue': 'HH:mm:ss', 'handlerId': 'temporal-format.v1', 'lockAfterSave': True, 'operations': ['set', 'reset'], 'storageKeys': ['format'], 'valueSchema': _S469},
     'sha256:e5d4676b847677a04accd894673dfabb15bddcfdd00ae2868ad1f0fb21ed23fe': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['thousandsSeparator'], 'valueSchema': _S0},
     'sha256:e83646effcf81fa6a2493343be5bd14d67634deeb07743dbb28d142668883639': {'clearValue': '', 'defaultValue': '请选择', 'handlerId': 'scalar.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S3},
-    'sha256:eae526d83a76dd2bf9e1f4dea3f915116decf03224d60746119b74d55f7d80a6': {'defaultValue': '日期', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S168},
-    'sha256:ebb45071c8d770135288904c19f26cf327ae638c164eb5e1cdadf86dc6afccc3': {'clearValue': '', 'defaultValue': '请选择地区', 'handlerId': 'area-cascader-placeholder.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S162},
+    'sha256:eae526d83a76dd2bf9e1f4dea3f915116decf03224d60746119b74d55f7d80a6': {'defaultValue': '日期', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['label'], 'valueSchema': _S155},
+    'sha256:ebb45071c8d770135288904c19f26cf327ae638c164eb5e1cdadf86dc6afccc3': {'clearValue': '', 'defaultValue': '请选择地区', 'handlerId': 'area-cascader-placeholder.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['placeholder'], 'valueSchema': _S149},
     'sha256:ec215486577670c20df81c3eb25d3792a34b02530e7933ddf3a1f188b7628f05': {'defaultValue': False, 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['isAuditGroup'], 'valueSchema': _S0},
-    'sha256:edbd73753fcbf2508e45044e7439216683f81c97695ac9d183d2f1eb2e0c5998': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['label'], 'valueSchema': _S168},
+    'sha256:edbd73753fcbf2508e45044e7439216683f81c97695ac9d183d2f1eb2e0c5998': {'handlerId': 'scalar.v1', 'operations': ['set'], 'storageKeys': ['label'], 'valueSchema': _S155},
     'sha256:ee1533055a16f2b14db398465c4cb36dea0d8c911bb050ff8e38d0076d650f4d': {'defaultValue': 'fade', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['transitionEffect'], 'valueSchema': _S471},
     'sha256:ee890d3cd63e4102a53fdbd91d3b75fa74f1622909e9363c2ddb1b66512a1e91': {'defaultValue': {'mode': 'undefined'}, 'handlerId': 'modeled-default.v1', 'operations': ['set', 'clear', 'reset'], 'storageKeys': ['defaultValueConfig', 'defaultValue'], 'valueSchema': _S475},
     'sha256:ee992d3ede7ba449a80ceb3f93abcb5f0cd9ceae3a6338552120d089fa01c69b': {'defaultValue': '10', 'handlerId': 'scalar.v1', 'operations': ['set', 'reset'], 'storageKeys': ['uploadSizeLimit'], 'valueSchema': _S477},
@@ -882,12 +882,12 @@ COMPONENT_DEFINITIONS = {
         'disableManualEdit': 'sha256:c081e49d86a7fcca6366373ce223be8ecfac32b8f1bbc74e3b8add41d55f56db',
         'display': 'sha256:5118570bb6a3112fc6116641f4a2bee0989f00fc4dbe3373275bf87a3271738c',
         'edit': 'sha256:31389959dd8deb0c7954c3725fdcf00810653bd0a8c29fe217da788b652932e6',
-        'enableColor': 'sha256:d1943ace628f6a7376889f5de7316f8c36bd199165fe32c1480edbecdd17d977',
+        'enableColor': 'sha256:d416f8260634acb7621c0939825da51b0f9d4870de43b3fce678342da007034b',
         'enableCustomTitle': 'sha256:a000da58e012f310ce83ea5d169d42f773998dc3a5a32bfc7105cb40eb812490',
         'label': 'sha256:d68dab771d3bf823f89f8935f569cb8c258ea8a9ab3611aabbfa70c54f605d62',
-        'options': 'sha256:a6750e759c9a383b9903ab75a7c57cf8168f324feed79cf43832b84b9347e471',
+        'options': 'sha256:7eba3a377c7a1f0bb97112aa6bb2abb5b4447412f1558e886189f05c0b02df4c',
         'readOnlyDisplay': 'sha256:5154de0678664fe271233f9979b82ae7ff4db7def06a89d5d015afbe22087b45',
-        'relatedParentField': 'sha256:65ced1e2d14e997417da149b92ef0ad692c547d36039ebe637030d76945eb7a7',
+        'relatedParentField': 'sha256:73bc946fe6a98f12e52ede6b68f2a478c7359bc344ecd3ea7ecf2c391e97cebe',
         'required': 'sha256:8c2017f5f8ba32b7c50d4595f8e070d9ff46e875f35b8e9d988b74616e1e773e',
         'requiredMessage': 'sha256:c1a9503ee511799cb21bd623b0aa7b8317205307ddfd02687a31dea9420b9dfd',
         'size': 'sha256:9a0268146069d4aaf0979f592c5bc92a787fcd4c8b46429942243d26775833a1',
@@ -1230,12 +1230,12 @@ COMPONENT_DEFINITIONS = {
         'disableManualEdit': 'sha256:c081e49d86a7fcca6366373ce223be8ecfac32b8f1bbc74e3b8add41d55f56db',
         'display': 'sha256:5118570bb6a3112fc6116641f4a2bee0989f00fc4dbe3373275bf87a3271738c',
         'edit': 'sha256:31389959dd8deb0c7954c3725fdcf00810653bd0a8c29fe217da788b652932e6',
-        'enableColor': 'sha256:d1943ace628f6a7376889f5de7316f8c36bd199165fe32c1480edbecdd17d977',
+        'enableColor': 'sha256:d416f8260634acb7621c0939825da51b0f9d4870de43b3fce678342da007034b',
         'enableCustomTitle': 'sha256:a000da58e012f310ce83ea5d169d42f773998dc3a5a32bfc7105cb40eb812490',
         'label': 'sha256:8aa01f5b1a8b2ddf119b4c122aaf07ed6b5b0d06746956e9b8513e2df968cef3',
-        'options': 'sha256:a6750e759c9a383b9903ab75a7c57cf8168f324feed79cf43832b84b9347e471',
+        'options': 'sha256:7eba3a377c7a1f0bb97112aa6bb2abb5b4447412f1558e886189f05c0b02df4c',
         'readOnlyDisplay': 'sha256:5154de0678664fe271233f9979b82ae7ff4db7def06a89d5d015afbe22087b45',
-        'relatedParentField': 'sha256:65ced1e2d14e997417da149b92ef0ad692c547d36039ebe637030d76945eb7a7',
+        'relatedParentField': 'sha256:73bc946fe6a98f12e52ede6b68f2a478c7359bc344ecd3ea7ecf2c391e97cebe',
         'required': 'sha256:8c2017f5f8ba32b7c50d4595f8e070d9ff46e875f35b8e9d988b74616e1e773e',
         'requiredMessage': 'sha256:c1a9503ee511799cb21bd623b0aa7b8317205307ddfd02687a31dea9420b9dfd',
         'size': 'sha256:9a0268146069d4aaf0979f592c5bc92a787fcd4c8b46429942243d26775833a1',
@@ -1337,14 +1337,14 @@ COMPONENT_DEFINITIONS = {
         'disableManualEdit': 'sha256:c081e49d86a7fcca6366373ce223be8ecfac32b8f1bbc74e3b8add41d55f56db',
         'display': 'sha256:5118570bb6a3112fc6116641f4a2bee0989f00fc4dbe3373275bf87a3271738c',
         'edit': 'sha256:31389959dd8deb0c7954c3725fdcf00810653bd0a8c29fe217da788b652932e6',
-        'enableColor': 'sha256:c9d4789bbcf64ee24ed8ea2844283f61516f8a22278f3885455a05668c3af20c',
+        'enableColor': 'sha256:9db1c2412976016b23a6570f7bb50607a8b42719b908d169ab58f80b4b671c06',
         'enableCustomTitle': 'sha256:a000da58e012f310ce83ea5d169d42f773998dc3a5a32bfc7105cb40eb812490',
         'label': 'sha256:96e682bab5a58c36ac8ed6debe58481c61e12e176eb5fdfdb3689f3290fbd0c1',
-        'options': 'sha256:a6750e759c9a383b9903ab75a7c57cf8168f324feed79cf43832b84b9347e471',
+        'options': 'sha256:7eba3a377c7a1f0bb97112aa6bb2abb5b4447412f1558e886189f05c0b02df4c',
         'placeholder': 'sha256:e83646effcf81fa6a2493343be5bd14d67634deeb07743dbb28d142668883639',
         'popupMatchSelectWidth': 'sha256:8d4bee6ac5d69a2702f3aad8fc388562621b307decb2397313c105a93a98a485',
         'readOnlyDisplay': 'sha256:5154de0678664fe271233f9979b82ae7ff4db7def06a89d5d015afbe22087b45',
-        'relatedParentField': 'sha256:06b0b4456e58c6382004ca625a8e7fb62dba5d77b48f7bc94243c4bfe08f22ff',
+        'relatedParentField': 'sha256:547b08907d6f16c16277710df91e42c6de20cd42347501b49d4f077114aecaf4',
         'required': 'sha256:8c2017f5f8ba32b7c50d4595f8e070d9ff46e875f35b8e9d988b74616e1e773e',
         'requiredMessage': 'sha256:c1a9503ee511799cb21bd623b0aa7b8317205307ddfd02687a31dea9420b9dfd',
         'selectAll': 'sha256:0c31f4777850c0d67e17725d53c05aee3c76828a44f2ab976ee22767fe86ba7b',
@@ -1365,14 +1365,14 @@ COMPONENT_DEFINITIONS = {
         'disableManualEdit': 'sha256:c081e49d86a7fcca6366373ce223be8ecfac32b8f1bbc74e3b8add41d55f56db',
         'display': 'sha256:5118570bb6a3112fc6116641f4a2bee0989f00fc4dbe3373275bf87a3271738c',
         'edit': 'sha256:31389959dd8deb0c7954c3725fdcf00810653bd0a8c29fe217da788b652932e6',
-        'enableColor': 'sha256:c9d4789bbcf64ee24ed8ea2844283f61516f8a22278f3885455a05668c3af20c',
+        'enableColor': 'sha256:9db1c2412976016b23a6570f7bb50607a8b42719b908d169ab58f80b4b671c06',
         'enableCustomTitle': 'sha256:a000da58e012f310ce83ea5d169d42f773998dc3a5a32bfc7105cb40eb812490',
         'label': 'sha256:c025dc74ce194e61cd9404f82365d2413277bc935bf3ccf27a8eca04b37bdd19',
-        'options': 'sha256:a6750e759c9a383b9903ab75a7c57cf8168f324feed79cf43832b84b9347e471',
+        'options': 'sha256:7eba3a377c7a1f0bb97112aa6bb2abb5b4447412f1558e886189f05c0b02df4c',
         'placeholder': 'sha256:e83646effcf81fa6a2493343be5bd14d67634deeb07743dbb28d142668883639',
         'popupMatchSelectWidth': 'sha256:8d4bee6ac5d69a2702f3aad8fc388562621b307decb2397313c105a93a98a485',
         'readOnlyDisplay': 'sha256:5154de0678664fe271233f9979b82ae7ff4db7def06a89d5d015afbe22087b45',
-        'relatedParentField': 'sha256:06b0b4456e58c6382004ca625a8e7fb62dba5d77b48f7bc94243c4bfe08f22ff',
+        'relatedParentField': 'sha256:547b08907d6f16c16277710df91e42c6de20cd42347501b49d4f077114aecaf4',
         'required': 'sha256:8c2017f5f8ba32b7c50d4595f8e070d9ff46e875f35b8e9d988b74616e1e773e',
         'requiredMessage': 'sha256:c1a9503ee511799cb21bd623b0aa7b8317205307ddfd02687a31dea9420b9dfd',
         'showSearch': 'sha256:f24c232c61e547632dc5ef4f6818b6f2dff816b7d4ad0a6cbc9c5b1e1dfcc287',

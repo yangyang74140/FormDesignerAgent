@@ -327,7 +327,7 @@
 
 单选默认值 string，清空时 setter 派生 undefined；初始 meta 为 ""。多选默认值 string[]，清空为 []。两者都要同步 activeKey；单选最多一个 activeKey=true；默认项须启用。颜色要同步 options.isColor 与 enableColor，不能只改一个字段。primaryKey 与业务 value 是不同标识，不能把标签或列表序号替代业务值。options.relatedParentField 可包含 parentFieldName、parentFieldLabel、parentComponentId、relations[{parentOptionValue,parentOptionLabel,childOptionValues}]。单选选项还支持 associateDirectory；更新时必须保留已存在的关联目录/父子关系等数据。
 
-面板会调用 checkFieldValueUsage 检查删除选项是否被引用。当前 Agent 对已保存字段 options 整体拒绝修改，比面板更严格；不能直接开放删除以规避引用检查。
+面板会调用 checkFieldValueUsage 检查删除选项是否被引用。Agent 仍只允许通过受控 options 语义补丁修改已存在选项，不开放新增、删除或业务 value／身份修改；2026-12-07 起四类选项组件的该语义属性在保存或入库后不再受状态锁限制。不能通过原始 options 替换绕过引用与身份检查。
 
 ## 7. 日期/时间范围、关联字段的复合类型
 
@@ -590,7 +590,7 @@ type RelatedFieldValue = {
 | customTitle／自定义标题文字 | 同名，默认空串，最多 50 字符 | 依赖最终开关；真实目录同上 |
 | name／数据库字段名称 | 受保护身份；新增沿既有命名规则，已有禁改 | 有意排除普通属性修改，不伪装为待补标量 |
 | extra／描述信息 | `description`，默认空串，最多 200 字符 | 保留原 stored，不读取或泄露当前值来回答知识 |
-| extraType／描述显示方式 | `descriptionDisplay`，问号 icon／平铺 text | 默认 icon；表单显式 extraType 优先，读取区分 stored/inherited，局部写入被覆盖时澄清 |
+| extraType／描述显示方式 | `descriptionDisplay`，问号 icon／平铺 text | 默认 icon；2026-12-07 取消因表单级配置、保存或入库而限制局部配置的 Agent 规则；读取仍区分 stored 与实际有效来源，不要求先改全局，不改变宿主展示优先级 |
 | required／必填 | `required`，access.required 权威，兼容 required 同步 | 开启同时开启显示和编辑 |
 | requiredMessage／提示内容（父级：必填） | `requiredMessage`，展示“提示内容（必填）”，保留旧别名 | 真实目录最多 200 字符、默认空串；非空需必填，clear/reset 清空不要求必填 |
 | edit／编辑 | `edit` → access.editable | 开启同步显示，关闭必填和禁止手工编辑；不是任意 disabled |
@@ -660,7 +660,7 @@ type RelatedFieldValue = {
 
 单选默认值接受真实业务字符串及空串无默认，多选为唯一字符串数组；按真实 handler 同步 activeKey 并自动启用默认项，已有 defaultValueConfig 同步 custom／undefined。多选默认项不能超过最终数量上限，显示清空、重置和 null 的区别见组件规范。默认项依赖同批选项修改，缺选依赖明确阻止；copy／query 仍分别要求来源与目标真实读取授权，不能继承 fixture 的扩展 operations。
 
-颜色是“自定义选项”中的子配置。本地成组语义同步 options.isColor、enableColor、activeKey 对应默认值／模式，关闭清空各项色值；开启缺色时澄清，不自动生成随机数据。2026-11-30真实下拉仅支持单项 color 补丁，当时缺独立颜色开关 handler；2026-12-02四选项组件均已补齐颜色开关处理器及操作存储证据。历史数组到复杂颜色对象迁移仍未开放。保存锁、schema、handler 与最终候选始终分别校验。
+颜色是“自定义选项”中的子配置。本地成组语义同步 options.isColor、enableColor、activeKey 对应默认值／模式，关闭清空各项色值；开启缺色时澄清，不自动生成随机数据。2026-11-30真实下拉仅支持单项 color 补丁，当时缺独立颜色开关 handler；2026-12-02四选项组件均已补齐颜色开关处理器及操作存储证据。历史数组到复杂颜色对象迁移仍未开放。2026-12-07 起颜色与另外两项语义配置不再受字段 saved／入库状态锁限制；schema、handler、节点显式锁与最终候选仍分别校验。同日指定设计器联修将旧 lockAfterSave 从真实目录移除，避免保存态再次投影为 lockedProperties，并同步正式导出的执行集合与四模式 profile；见三端接入说明的联修记录。
 
 “关联父字段”从当前 Schema 收集同表单字段和选项，**无需远程接口，不属于接口暂缓项**。本地独立 relatedParentField 语义维护 options 内的真实父组件、父字段名、父选项与子选项关系，保留外层未知配置；按当前 Schema 复验身份、真实业务值、目标范围与循环，清空／重置原子解除关系；依赖另一节点先解关系才能安全建立的新关系保守拒绝，避免勾选子集成环。它仍需专用有界 schema／宿主 handler；2026-11-30真实目录未开放的缺口已于2026-12-02为四组件补齐并验证 set/clear/reset，不能用普通 options 补丁手填关系绕行，query/copy不随写入授权开放。“选择关联表单字段”和单选选项的“关联知识库目录”配置本身需要接口，继续按约定暂缓；隐藏公式／监控保持说明和待办，不虚构额外可写键。
 

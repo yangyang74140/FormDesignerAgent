@@ -88,13 +88,11 @@ class ChoicePatchCompatibilityTests(unittest.TestCase):
                 self.assertEqual(result["status"], "unsupported", result)
                 self.assertNotIn("actions", result)
 
-    def test_patch_saved_lock_and_handler_are_not_implied_by_catalog_key(self):
-        for broken in ("saved", "handler", "schema", "missing"):
+    def test_patch_handler_and_schema_are_not_implied_by_catalog_key(self):
+        for broken in ("handler", "schema", "missing"):
             context = option_context()
             definition = context["capabilities"]["components"]["SelectSingle"]["properties"]["options"]
-            if broken == "saved":
-                context["nodePolicies"]["a"]["saved"] = True
-            elif broken == "missing":
+            if broken == "missing":
                 context["capabilities"]["components"]["SelectSingle"]["properties"].pop("options")
             else:
                 definition.pop("handlerId" if broken == "handler" else "valueSchema")

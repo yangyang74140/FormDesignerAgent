@@ -290,6 +290,9 @@ def _policy(node: dict[str, Any], prop: str, definition: dict[str, Any], context
         _reject("PROPERTY_READ_ONLY", "属性已被宿主锁定。")
     rule = get_component_rules(node["componentName"]).properties.get(prop) if node["componentName"] in COMPONENTS else None
     locked = definition.get("savedLock", definition.get("lockedWhenSaved", False)) or rule is not None and rule.saved_lock
+    # Component policy corrections do not rewrite verified host-contract fingerprints.
+    if rule is not None and rule.editable_after_save:
+        locked = False
     if locked:
         saved = policy.get("saved", node.get("saved"))
         disabled = policy.get("disabledName", node.get("props", {}).get("disabledName"))
@@ -582,9 +585,6 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             requirements = dict(definition.get("conditions", {}))
             if prerequisite and not (prop == "requiredMessage" and not node.get("props", {}).get("requiredMessage")):
                 requirements.setdefault(prerequisite, True)
-            form_props = context.get("currentSchema", {}).get("props", {})
-            if prop == "descriptionDisplay" and isinstance(form_props, Mapping) and form_props.get("extraType") in ("text", "icon"):
-                _reject("PROPERTY_CONDITION_UNMET", "描述显示方式由表单级配置覆盖，当前不能修改局部配置。", True)
             for required_prop, expected in requirements.items():
                 normalized = _canonical(required_prop, node.get("componentName"))
                 actual = _snapshot(node, normalized)

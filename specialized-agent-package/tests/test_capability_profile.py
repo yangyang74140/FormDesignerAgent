@@ -33,6 +33,22 @@ def host(device="pc", layout="flow"):
     }
 
 
+def saved_dropdown_context(component="SelectSingle"):
+    context = host()
+    field = context["currentSchema"]["fields"][0]
+    field.update(componentName=component, saved=True)
+    field["props"].update(options={"dataSource": [
+        {"primaryKey": "pk-a", "value": "a", "label": "甲", "disabled": False,
+         "activeKey": True, "color": "#112233", "unknown": {"keep": True}},
+        {"primaryKey": "pk-b", "value": "b", "label": "乙", "disabled": False,
+         "activeKey": False, "color": "#445566"},
+    ], "isColor": False, "nextValueSeed": 9, "unknown": {"keep": True}},
+        defaultValue=["a"] if component in ("SelectMulti", "CheckboxGroup") else "a",
+        defaultValueConfig="custom")
+    context["nodePolicies"]["existing"] = {**policy(component), "saved": True}
+    return context
+
+
 def policy(component):
     return {"canRead": True, "canModify": True, "saved": False, "disabledName": False,
             "allowedProperties": list(CONTRACT.COMPONENT_DEFINITIONS[component])}
@@ -124,6 +140,8 @@ class CapabilityProfileTests(unittest.TestCase):
             ("Input", "控件尺寸", "size", "large"),
             ("NumberPicker", "每次增减量", "step", 2),
             ("SelectSingle", "下拉与输入框同宽", "popupMatchSelectWidth", True),
+            ("Input", "说明展示方式", "descriptionDisplay", "text"),
+            ("Input", "不能为空", "required", True),
             ("AssociateData", "单选模式", "multiple", False),
             ("AssociateDocument", "单选模式", "single", True),
         )
@@ -161,6 +179,65 @@ class CapabilityProfileTests(unittest.TestCase):
                 self.assertEqual(len(normalized["capabilities"]["components"]), 37)
                 self.assertNotIn("nodePolicies", normalized["capabilities"])
 
+    def test_synced_host_definitions_remove_only_choice_saved_locks(self):
+        context = PROPOSAL.normalize_host_context(host())
+        components = context["capabilities"]["components"]
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for prop in ("options", "enableColor", "relatedParentField"):
+                with self.subTest(component=component, prop=prop):
+                    definition = CONTRACT.execution_definition(component, prop,
+                        components[component]["properties"][prop], context["capabilities"]["propertyRules"])
+                    self.assertFalse(definition.get("savedLock", False), definition)
+                    self.assertFalse(definition.get("lockAfterSave", False), definition)
+        for component, prop in (("NumberPicker", "precision"), ("DatePicker", "format"),
+                                ("PersonSelect", "multiple")):
+            with self.subTest(component=component, prop=prop):
+                definition = CONTRACT.execution_definition(component, prop,
+                    components[component]["properties"][prop], context["capabilities"]["propertyRules"])
+                self.assertTrue(definition["savedLock"], definition)
+
+    def test_pre_fix_profile_reference_requires_coordinated_host_upgrade(self):
+        context = host()
+        context["capabilities"]["profileRef"] = "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"
+        self.refused(compile_proposal(context), "CAPABILITY_PROFILE_MISMATCH")
+
+    def test_model_view_exposes_effective_saved_editability(self):
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            context = saved_dropdown_context(component)
+            visible = MODEL.model_host_context(context, {
+                "components": [component],
+                "properties": [{"component_name": component, "property": prop}
+                               for prop in ("options", "enableColor", "relatedParentField")],
+                "node_ids": ["existing"],
+            })
+            properties = visible["capabilities"]["components"][component]["properties"]
+            for prop in ("options", "enableColor", "relatedParentField"):
+                with self.subTest(component=component, prop=prop):
+                    self.assertFalse(properties[prop]["savedLock"])
+                    self.assertTrue(properties[prop]["editableAfterSave"])
+
+        context = host()
+        context["currentSchema"]["fields"][0].update(componentName="NumberPicker", saved=True)
+        context["nodePolicies"]["existing"] = policy("NumberPicker") | {"saved": True}
+        visible = MODEL.model_host_context(context, {
+            "components": ["NumberPicker"],
+            "properties": [{"component_name": "NumberPicker", "property": "precision"}],
+            "node_ids": ["existing"],
+        })
+        self.assertTrue(visible["capabilities"]["components"]["NumberPicker"]["properties"]["precision"]["savedLock"])
+        self.assertFalse(visible["capabilities"]["components"]["NumberPicker"]["properties"]["precision"]["editableAfterSave"])
+
+    def test_model_view_keeps_local_saved_lock_without_host_saved_lock(self):
+        context = PROPOSAL.normalize_host_context(host())
+        metadata = context["capabilities"]["components"]["NumberPicker"]
+        definition = CONTRACT.execution_definition("NumberPicker", "precision",
+            metadata["properties"]["precision"], context["capabilities"]["propertyRules"])
+        definition["savedLock"] = False
+        with patch.object(MODEL, "execution_definition", return_value=definition):
+            visible = MODEL._property_view("NumberPicker", "precision", metadata, context)
+        self.assertTrue(visible["savedLock"])
+        self.assertFalse(visible["editableAfterSave"])
+
     def test_reference_only_wire_supports_create_raw_and_semantic_requests(self):
         context = host()
         self.assertEqual(set(context["capabilities"]), {"contextVersion", "profileRef"})
@@ -174,7 +251,7 @@ class CapabilityProfileTests(unittest.TestCase):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
         # 固定真实导出的引用，避免测试随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"
+        context["capabilities"]["profileRef"] = "sha256:2ca3c29bf578041fade270a9dc83974def90005c893bd22a400d0f0de1201419"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}
@@ -241,6 +318,56 @@ class CapabilityProfileTests(unittest.TestCase):
         persisted["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-student-name"
         self.refused(compile_proposal(persisted, ir), "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
 
+    def test_description_display_editing_is_independent_of_form_mode_and_saved_state(self):
+        components = BASELINE.CAPABILITY_PROFILES["pc/flow"]["capabilities"]["components"]
+        for component, metadata in components.items():
+            if "descriptionDisplay" not in metadata.get("properties", {}):
+                continue
+            for form_mode in ("text", "icon"):
+                for operation, value in (("set", "text"), ("set", "icon"), ("reset", None)):
+                    with self.subTest(component=component, form_mode=form_mode, operation=operation, value=value):
+                        context = host()
+                        context["currentSchema"]["props"] = {"extraType": form_mode, "keep": "unchanged"}
+                        node = context["currentSchema"]["fields"][0]
+                        node.update(componentName=component, saved=True)
+                        previous = "icon" if value == "text" else "text"
+                        node["props"].update(sourceFieldId="stored-field", disabledName=True, extraType=previous)
+                        context["nodePolicies"]["existing"] = {**policy(component), "saved": True, "disabledName": True}
+                        before = deepcopy(context)
+                        actions = self.ready(compile_proposal(context, property_ir(
+                            change("描述显示方式", value, operation=operation))))
+                        self.assertEqual(len(actions), 1)
+                        self.assertEqual(actions[0]["payload"]["property"], "descriptionDisplay")
+                        self.assertEqual(actions[0]["preconditions"]["before"], {"exists": True, "value": previous})
+                        if operation == "set":
+                            self.assertEqual(actions[0]["payload"]["value"], value)
+                        else:
+                            self.assertNotIn("value", actions[0]["payload"])
+                        self.assertEqual(context, before)
+        context = host()
+        context["currentSchema"]["props"] = {"extraType": "icon"}
+        context["nodePolicies"]["existing"]["readOnlyProperties"] = ["descriptionDisplay"]
+        self.refused(compile_proposal(context, property_ir(change("descriptionDisplay", "text"))), "PROPERTY_READ_ONLY")
+        context["nodePolicies"]["existing"].pop("readOnlyProperties")
+        self.refused(compile_proposal(context, property_ir(change("descriptionDisplay", "unknown"))), "INVALID_VALUE")
+
+    def test_description_display_creation_does_not_require_changing_form_mode(self):
+        for component in ("Input", "Input.TextArea", "NumberPicker"):
+            for form_mode in ("text", "icon"):
+                for value in ("text", "icon"):
+                    with self.subTest(component=component, form_mode=form_mode, value=value):
+                        context = host()
+                        context["currentSchema"]["props"] = {"extraType": form_mode}
+                        before = deepcopy(context)
+                        ir = field_ir()
+                        ir["plan_items"][1]["slots"].update(component_name=component,
+                            properties={"descriptionDisplay": value})
+                        actions = self.ready(compile_proposal(context, ir))
+                        self.assertEqual(len(actions), 1)
+                        self.assertEqual(actions[0]["action"], "form.add_component")
+                        self.assertEqual(actions[0]["payload"]["props"]["descriptionDisplay"], value)
+                        self.assertEqual(context, before)
+
     def test_expanded_verified_profile_schema_uses_bounded_metadata_budget(self):
         """已解析创建 Schema 可超过网络预算，但不跳过整个能力对象的校验。"""
         context = host()
@@ -255,10 +382,129 @@ class CapabilityProfileTests(unittest.TestCase):
             result = compile_proposal(context)
         self.ready(result)
 
+    def test_saved_choice_options_and_color_use_production_profile(self):
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for state in ("saved", "disabledName", "sourceFieldId"):
+                with self.subTest(component=component, state=state):
+                    context = saved_dropdown_context(component)
+                    field = context["currentSchema"]["fields"][0]
+                    policy = context["nodePolicies"]["existing"]
+                    field["saved"] = policy["saved"] = False
+                    if state == "sourceFieldId":
+                        field["props"][state] = "persisted-choice"
+                    else:
+                        policy[state] = True
+                    before = deepcopy(context)
+                    patches = [{"primaryKey": "pk-a", "label": "新甲", "color": "#abcdef"}]
+                    actions = self.ready(compile_proposal(context, property_ir(
+                        change("自定义选项", patches), change("颜色", True))))
+                    self.assertEqual(actions[1]["dependsOn"], [actions[0]["actionId"]])
+                    rules = load_compiler_module("components").get_component_rules(component)
+                    candidate = deepcopy(field)
+                    for action in actions:
+                        payload = action["payload"]
+                        rules.simulate(candidate, payload["property"], {"exists": True, "value": payload["value"]})
+                    expected = deepcopy(field["props"]["options"])
+                    expected["dataSource"][0].update(label="新甲", color="#abcdef")
+                    expected["isColor"] = True
+                    self.assertEqual(candidate["props"]["options"], expected)
+                    self.assertTrue(candidate["props"]["enableColor"])
+                    expected_default = ["a"] if component in ("SelectMulti", "CheckboxGroup") else "a"
+                    self.assertEqual(candidate["props"]["defaultValue"], expected_default)
+                    self.assertEqual(context, before)
+                    context["currentSchema"]["fields"][0] = candidate
+                    normalized = PROPOSAL.normalize_host_context(context)
+                    caps = normalized["capabilities"]
+                    definition = CONTRACT.execution_definition(component, "enableColor",
+                        caps["components"][component]["properties"]["enableColor"], caps["propertyRules"])
+                    for operation in ("set", "clear", "reset"):
+                        disabled = deepcopy(candidate)
+                        action = self.ready(compile_proposal(context, property_ir(
+                            change("颜色", False, operation=operation))))[0]
+                        after = rules.after(disabled, "enableColor", operation,
+                            {"value": action["payload"]["value"]} if operation == "set" else {}, definition)
+                        rules.simulate(disabled, "enableColor", after)
+                        self.assertFalse(disabled["props"]["options"]["isColor"])
+                        self.assertFalse(disabled["props"]["enableColor"])
+                        self.assertTrue(all(item["color"] is None for item in disabled["props"]["options"]["dataSource"]))
+
+    def test_saved_parent_relation_uses_production_profile(self):
+        relation = {"parentFieldName": "parent_choice", "parentFieldLabel": "父选择",
+                    "parentComponentId": "parent",
+                    "relations": [{"parentOptionValue": "parent-a", "parentOptionLabel": "父甲",
+                                   "childOptionValues": ["a"]}]}
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for state in ("saved", "disabledName", "sourceFieldId"):
+                with self.subTest(component=component, state=state):
+                    context = saved_dropdown_context(component)
+                    field = context["currentSchema"]["fields"][0]
+                    node_policy = context["nodePolicies"]["existing"]
+                    field["saved"] = node_policy["saved"] = False
+                    if state == "sourceFieldId":
+                        field["props"][state] = "persisted-choice"
+                    else:
+                        node_policy[state] = True
+                    parent = deepcopy(field)
+                    parent.update(id="parent", saved=False)
+                    parent["props"].update(name="parent_choice", label="父选择",
+                        options={"dataSource": [
+                            {"primaryKey": "parent-pk-a", "value": "parent-a", "label": "父甲", "disabled": False, "activeKey": False, "color": "#112233"},
+                            {"primaryKey": "parent-pk-b", "value": "parent-b", "label": "父乙", "disabled": False, "activeKey": False, "color": "#445566"}],
+                            "isColor": False, "nextValueSeed": 9})
+                    context["currentSchema"]["fields"].append(parent)
+                    context["nodePolicies"]["parent"] = policy(component)
+                    actions = self.ready(compile_proposal(context, property_ir(
+                        change("关联父字段", relation))))
+                    self.assertEqual(actions[0]["payload"]["property"], "relatedParentField")
+                    field["props"]["options"]["relatedParentField"] = deepcopy(relation)
+                    for operation in ("clear", "reset"):
+                        cleared = self.ready(compile_proposal(context, property_ir(
+                            change("关联父字段", operation=operation))))
+                        self.assertEqual(cleared[0]["payload"]["operation"], operation)
+
+    def test_saved_choice_properties_retain_explicit_locks_and_authorization(self):
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for prop, value in (("options", [{"primaryKey": "pk-a", "label": "新甲"}]), ("enableColor", True)):
+                with self.subTest(component=component, prop=prop):
+                    for lock in ("lockedProperties", "readOnlyProperties"):
+                        context = saved_dropdown_context(component)
+                        context["nodePolicies"]["existing"][lock] = [prop]
+                        self.refused(compile_proposal(context, property_ir(change(prop, value))), "PROPERTY_READ_ONLY")
+                    context = saved_dropdown_context(component)
+                    context["nodePolicies"]["existing"]["canModify"] = False
+                    self.refused(compile_proposal(context, property_ir(change(prop, value))), "NODE_READ_ONLY")
+                    context = saved_dropdown_context(component)
+                    restrict(context, {"components": {component: {"properties": {prop: None}}}})
+                    self.refused(compile_proposal(context, property_ir(change(prop, value))), "UNSUPPORTED_PROPERTY")
+                    self.ready(compile_proposal(saved_dropdown_context(component), property_ir(change(prop, value))))
+        context = saved_dropdown_context()
+        malformed = [{"primaryKey": "pk-a", "value": "changed"}]
+        self.refused(compile_proposal(context, property_ir(change("options", malformed))), "INVALID_VALUE")
+        for patch in ([{"primaryKey": "unknown", "label": "未知"}],
+                      [{"primaryKey": "pk-a", "disabled": True}]):
+            result = compile_proposal(context, property_ir(change("options", patch)))
+            self.refused(result)
+        self.refused(compile_proposal(context, raw_ir("form.update_component_options", {
+            "nodeId": "existing", "options": [{"label": "替换", "value": "replacement"}],
+        })), "SAVED_PROPERTY_LOCKED")
+        self.refused(compile_proposal(context, raw_ir("form.update_component", {
+            "nodeId": "existing", "changes": {"options": {"dataSource": []}},
+        })), "SAVED_PROPERTY_LOCKED")
+        context["currentSchema"]["fields"][0]["props"]["options"]["dataSource"][0].pop("color")
+        result = compile_proposal(context, property_ir(change("enableColor", True)))
+        self.assertEqual(result["status"], "needs_clarification", result)
+        self.assertEqual(result["diagnostics"][0]["code"], "OPTION_COLORS_REQUIRED")
+        patch = change("options", [{"primaryKey": "pk-a", "color": "#abcdef"}])
+        patch["slots"]["selected"] = False
+        result = compile_proposal(context, property_ir(patch, change("enableColor", True)))
+        self.assertEqual(result["status"], "needs_clarification", result)
+        self.assertEqual(result["diagnostics"][0]["code"], "SELECTION_DEPENDENCY")
+
     def test_complete_select_single_batch_uses_real_target_and_option_identities(self):
         context = host()
+        context["currentSchema"]["props"] = {"extraType": "icon"}
         field = context["currentSchema"]["fields"][0]
-        field.update(componentName="SelectSingle", id="target-select", saved=False)
+        field.update(componentName="SelectSingle", id="target-select", saved=True)
         field["props"].update({
             "label": "测试下拉单选", "enableCustomTitle": False, "customTitle": "",
             "extra": "", "extraType": "icon", "required": False, "requiredMessage": "",
@@ -281,7 +527,7 @@ class CapabilityProfileTests(unittest.TestCase):
         })
         context["selection"] = {"nodeId": "scene-select"}
         context["nodePolicies"] = {
-            "target-select": policy("SelectSingle"), "scene-select": policy("SelectSingle"),
+            "target-select": {**policy("SelectSingle"), "saved": True}, "scene-select": policy("SelectSingle"),
         }
         options = field["props"]["options"]["dataSource"]
         patches = [

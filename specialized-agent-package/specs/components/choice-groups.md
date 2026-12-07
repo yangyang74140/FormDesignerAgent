@@ -4,7 +4,7 @@
 
 ## 2026-12-02 Radio.Group 本地宿主接入
 
-经用户授权，指定设计器已接入 `Radio.Group` 基础 Flow 创建及20条非暂缓 PC Flow 属性（公共15条、排列方向、选项补丁、单选默认值、颜色、静态关联父字段）。同日后续批量接入也已补齐 `CheckboxGroup`：21条非暂缓属性、49条实际存储操作；单选框47条操作，两组均有真实目录、节点授权和专用处理器，不再是“整个组件目录未接入”。以下2026-11-30来源记录仅保留历史时点。保存锁、唯一身份、before、依赖、最终候选和原子应用不放宽。选项／颜色／父关系保存后禁改；已有 options 仅语义补丁，原始普通修改不重建选项，删除被父关系引用的字段拒绝。父关系使用本表真实唯一字段及业务值，无接口依赖；颜色不随机生成或迁移历史数组。接口暂缓仍保留；新增按[受控创建矩阵](./README.md#2026-12-02-受控创建矩阵)独立校验，不以已有属性授权补权。
+经用户授权，指定设计器已接入 `Radio.Group` 基础 Flow 创建及20条非暂缓 PC Flow 属性（公共15条、排列方向、选项补丁、单选默认值、颜色、静态关联父字段）。同日后续批量接入也已补齐 `CheckboxGroup`：21条非暂缓属性、49条实际存储操作；单选框47条操作，两组均有真实目录、节点授权和专用处理器，不再是“整个组件目录未接入”。以下2026-11-30来源记录仅保留历史时点。2026-12-07 用户确认自定义选项、颜色、关联父字段保存或入库后仍可按既有语义修改；本地不再对此三项施加 saved／disabledName／sourceFieldId 锁。唯一身份、before、依赖、最终候选和原子应用不放宽；显式节点属性锁、本轮能力与处理器授权仍生效。已有 options 仅语义补丁，原始普通修改不重建选项，删除被父关系引用的字段拒绝。父关系使用本表真实唯一字段及业务值，无接口依赖；颜色不随机生成或迁移历史数组。接口暂缓仍保留；新增按[受控创建矩阵](./README.md#2026-12-02-受控创建矩阵)独立校验，不以已有属性授权补权。
 
 真实 context→Python→Store、预览／应用／幂等／撤销及不保存回归见[接入记录](../../../doc/ai-chat-property-edit-integration.md#2026-12-02-radiogroup-宿主授权接入)。需加载更新宿主并发最新 context；未部署，当前完整类型检查和构建受既有聊天包 loading 子入口缺失阻断，不把单项通过当作可发布构建。
 
@@ -31,7 +31,7 @@
 | 属性／标准中文名 | 单选框 | 复选框 |
 | --- | --- | --- |
 | `direction`／排列方向 | `horizontal` 横向排列、`vertical` 纵向排列；默认 horizontal | 相同 |
-| `options`／自定义选项 | 按真实 primaryKey 修改文字、启用状态、颜色；保存锁及专用 schema/handler | 相同 |
+| `options`／自定义选项 | 按真实 primaryKey 修改文字、启用状态、颜色；保存后仍须专用 schema/handler | 相同 |
 | `defaultValue`／默认值 | 真实业务 value 字符串，空串表示无默认项 | 唯一字符串 value 数组，空数组表示无默认项 |
 | `enableColor`／颜色 | 专用处理器成组同步 `options.isColor/enableColor`，默认 false | 相同；meta 顶层虽未直接给值，默认复杂选项 isColor=false，Renderer 回退 false |
 | `supportReverseSelect`／支持反选 | 无此属性 | 布尔，默认 true；false 时用户交互只能追加选择，不能取消 |
@@ -48,10 +48,10 @@
 - options 快照支持真实数组或 `dataSource` 对象，保持原形态、顺序、`primaryKey/value`、未知键、`nextValueSeed` 和关系数据。补丁只引用已存在的唯一 primaryKey，不新增／删除／换业务 value；全对象形态仅在宿主明确提供对应有界 schema 时使用，并复验原有身份和关系。历史 `customOption/options.options` 虽被 Renderer 读取，本地属性处理器缺少安全快照时明确拒绝，不自动迁移。
 - 设置默认值仅接受真实业务 value，不以标签、序号或猜测 ID 代替。选中项同步 `activeKey=true` 和 `disabled=false`，其余项清激活；仅当快照原有 `defaultValueConfig` 时同步 custom/undefined。单选最多一项；多选不重复；不能停用默认项或把所有选项停用。
 - 单选 clear/reset 删除局部 defaultValue，并清空激活项；复选 clear/reset 写 `[]`，并清空激活项。unset 不适用；set/copy 新值只在 payload.value，clear/reset 不带 value。
-- `enableColor` 需要 handler/schema 并受选项保存锁约束。标准 `dataSource` 对象开启时保留已有合法色值；缺色返回 `OPTION_COLORS_REQUIRED` 澄清，不复制设计器随机配色行为。可先用同批 options 补丁给出明确色值，颜色动作依赖该补丁；用户缺选依赖时阻止。关闭同步两个开关且逐项 color=null。历史数组迁移缺专用处理器时拒绝。
+- `enableColor` 需要 handler/schema，保存后仍可按语义修改。标准 `dataSource` 对象开启时保留已有合法色值；缺色返回 `OPTION_COLORS_REQUIRED` 澄清，不复制设计器随机配色行为。可先用同批 options 补丁给出明确色值，颜色动作依赖该补丁；用户缺选依赖时阻止。关闭同步两个开关且逐项 color=null。历史数组迁移缺专用处理器时拒绝。
 - 默认值、颜色和关联父字段均依赖同批 options。最终候选、勾选依赖、before 与 sourceSnapshot 都由公开编译链校验。复制默认值仍需目标真实 value 与来源读取权限；知识说明不需要读取当前值许可。
 
-已保存选项配置保留 `saved/disabledName` 锁。新增保留基础槽位并允许各组件显式有界 props：单选框附加 options，复选框附加 direction、supportReverseSelect、options，两个分组不使用 placeholder。颜色、默认值及父关系未开放为新增 props，不在新增后追加修改新节点绕行；完整键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)。通用原始动作的能力不能冒充完整语义处理器的保存锁或引用检查。
+自定义选项、颜色和关联父字段在字段保存或入库后仍可按语义修改；本轮宿主授权、节点显式属性锁和专用校验仍生效。新增保留基础槽位并允许各组件显式有界 props：单选框附加 options，复选框附加 direction、supportReverseSelect、options，两个分组不使用 placeholder。颜色、默认值及父关系未开放为新增 props，不在新增后追加修改新节点绕行；完整键见[创建矩阵](./README.md#2026-12-02-受控创建矩阵)。通用原始动作的能力不能冒充完整语义处理器的保存锁或引用检查。
 
 ## 四种端与布局组合
 

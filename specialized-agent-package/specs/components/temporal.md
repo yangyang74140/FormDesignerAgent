@@ -44,7 +44,7 @@ disabledDays 使用 `{enabled:boolean,days:["0"到"6"]}` 或 null；days 为允�
 
 `timeFormat` 是PC编辑／查看与移动时间helper优先读取的历史运行时键，面板、setter及真实AI格式handler均只写 format。它不转成新的独立可写属性；非空且与最终 format 不一致时，相关格式／默认值／范围请求返回 `TIME_FORMAT_SHADOWED` 澄清，避免生成已被遮蔽的配置。无关描述修改不触发此保护；二者相同或历史键为空时走正常路径。
 
-16个公共面板项逐项适用于时间，复用公共定义：label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage。公共 defaults、access 联动、表单 extraType 覆盖及中文名按[属性规范](../properties.md)处理。name 为受保护身份；access 权威态与 required 兼容键属于一个语义操作。TimePicker 当前真实目录缺少自定义标题两项及只读显示，Agent 知识登记不会补授权。
+16个公共面板项逐项适用于时间，复用公共定义：label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage。公共 defaults、access 联动、描述显示方式的局部配置与有效值读取、中文名按[属性规范](../properties.md)处理；表单 extraType 不构成描述显示方式的配置门禁。name 为受保护身份；access 权威态与 required 兼容键属于一个语义操作。TimePicker 当前真实目录缺少自定义标题两项及只读显示，Agent 知识登记不会补授权。
 
 ## 四模式事实与操作边界
 

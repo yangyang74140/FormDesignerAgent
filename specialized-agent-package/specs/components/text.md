@@ -13,7 +13,7 @@
 | label | label：非空字符串，最多 50 字符 | 模板为“单行文本”；clear 拒绝，reset 需要明确默认值 |
 | enableCustomTitle、customTitle | 同名布尔／字符串，标题最多 50 字符 | 模板 false／空串；customTitle 依赖最终 enableCustomTitle=true；重置文字为空串 |
 | name、id、identifiers | 字段与节点身份，不作为可修改属性 | 新增 name 按字段命名规则生成；禁止用属性 change 改名、删身份或写点路径 |
-| extra、extraType | description：字符串最多 200 字符；descriptionDisplay：text/icon | 默认空串／icon；说明可清空；表单显式 extraType 可能覆盖字段显示方式，宿主据此锁定 |
+| extra、extraType | description：字符串最多 200 字符；descriptionDisplay：text/icon | 默认空串／icon；说明可清空；描述显示方式不因表单级 extraType、保存或入库限制配置，不要求先改全局；查询仍区分局部存储与实际有效来源 |
 | required、requiredMessage | required：布尔；requiredMessage：字符串 | 权威权限为 access.required，默认 false；提示依赖 required；宿主语义目录提示最多 200 字符，面板未单独设限 |
 | edit、display、disableManualEdit | 布尔，映射 access.editable/visible/forbidManualInput | 默认 true/true/false；权限 helper 原子联动并同步兼容 required；不是 disabled/readOnly 的别名 |
 | hideTitle | titleHidden：布尔 | 默认 false；Flow 标题隐藏，不表示字段不可见 |

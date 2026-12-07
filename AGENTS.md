@@ -29,6 +29,8 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 2026-12-02 用户明确要求批量打通33类已有组件的新增与属性配置；创建与已有属性授权独立，以受控本地规则和真实宿主目录取交集，不合成授权。新增可使用显式有界静态 props，不能夹带节点／选项身份、远程来源或公式；旧槽位与 props 的重复语义须明确拒绝，不隐式覆盖。辅助组件按真实类别处理，不强造普通字段 name／required／options；普通字段核心信息和真实选项的完整性澄清保持。新增扩展不扩大原始修改／转换、Grid／移动属性操作，也不解除接口配置暂缓；原 Input、Input.TextArea、NumberPicker 的已确认收口保留。逐类现状以包内组件目录及本轮验证为准，不把33类名称视为全部属性无条件可写。
 - 2026-12-02 用户明确选择富文本默认值开放安全静态HTML：常见格式按显式标签／属性／CSS／链接协议白名单校验，危险或未知内容整批拒绝、不strip改写原值；Agent与宿主使用同一 `_shared/safe_html.py` 合同，set/copy/reset及clear不得绕行宽松路径。公式暂缓独立保留，新增仍不开放模型直接传复杂默认；不顺带重构Renderer。
 - 2026-12-04 用户进一步确认：每轮不再传全量组件、属性操作、处理器及静态协议授权。唯一 `form_context.v2` 用 `profileRef` 引用包内从真实设计器导出的四模式能力基线，可附仅收窄的稀疏 restrictions；缺项继承已核验基线，未知引用／动态扩权拒绝，不兼容v1或完整目录。每轮 `snapshotScope=full` 与完整最新 `currentSchema` 必须保留所有画布节点、属性、选项、顺序及未保存改动，另保留动态节点策略、resolvedProperties、target/revision等；不得用历史会话或已保存快照替代。Agent先分析需求，再加载相关本地规则，编译始终使用独立完整快照。构建期通过根目录 `sync_component_contracts.py` 校验并同步执行定义与真实能力profile，详见包README及属性规范；不扩写能力，不更改最终提案／确认／Apply协议。
+- 2026-12-07 用户确认：四类选项组件（`SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup`）的自定义选项（options）、颜色（enableColor）与关联父字段（relatedParentField）均可在字段保存或入库后按既有语义修改；不因 saved、disabledName 或 sourceFieldId 拒绝。保留本轮宿主能力／操作授权、节点显式 lockedProperties/readOnlyProperties、处理器、选项身份和值结构、候选及整批校验；原始整包 options 更新不能绕过语义路径。用户进一步要求同步修复指定设计器的目录、上下文锁投影及 Apply 保存策略，正式导出执行定义和四模式 profile 后再同步 Agent；不靠删除请求锁或伪改指纹绕过宿主，不宣称已部署。
+- 2026-12-07 用户确认：描述显示方式（descriptionDisplay／extraType）不设 Agent 或指定设计器的专属配置限制；已有字段修改与新增配置均不因表单级 extraType、保存或入库状态而拒绝、澄清或要求先改全局设置。字段局部配置与实际展示优先级分离，不擅自改全局、不宣称宿主展示已生效；通用宿主授权、合法值、节点显式只读及端／布局等校验保持，不扩写组件能力或篡改真实能力指纹。
 - 跨项目修改前，先读取目标项目自己的 `AGENTS.md` 与相关规约；本文件不替代其他项目的约束。
 
 ## 2. 根目录文件导航

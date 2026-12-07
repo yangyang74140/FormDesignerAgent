@@ -91,7 +91,8 @@ class ChoiceRelationConversionTests(unittest.TestCase):
             with self.subTest(component=component):
                 rules = COMPONENTS.get_component_rules(component)
                 self.assertEqual(rules.canonical_property("关联父字段"), "relatedParentField")
-                self.assertTrue(rules.properties["relatedParentField"].saved_lock)
+                self.assertFalse(rules.properties["relatedParentField"].saved_lock)
+                self.assertTrue(rules.properties["relatedParentField"].editable_after_save)
                 self.assertTrue(rules.properties["relatedParentField"].handler_required)
                 context = relation_host(component)
                 metadata = MODEL.model_host_context(context)["capabilities"]["components"][component]["properties"]["relatedParentField"]
@@ -158,16 +159,20 @@ class ChoiceRelationConversionTests(unittest.TestCase):
         context["currentSchema"]["fields"][0]["props"]["options"]["dataSource"][0]["value"] = "different-child"
         self.rejected(compile_relation([request], context), "RELATION_OPTION_NOT_FOUND")
 
-    def test_handler_catalog_and_saved_lock_are_required_even_for_clear(self):
+    def test_handler_required_after_save_and_missing_authorization_still_reject(self):
         for operation in ("set", "clear", "reset"):
             context = relation_host()
             definition = context["capabilities"]["components"]["SelectSingle"]["properties"]["relatedParentField"]
             definition.pop("handlerId")
             self.rejected(compile_relation([change("关联父字段", relation(), operation)], context), "MISSING_COMPOUND_HANDLER")
-        for flag in ("saved", "disabledName"):
-            context = relation_host()
-            context["nodePolicies"]["a"][flag] = True
-            self.rejected(compile_relation([change("关联父字段", relation())], context), "SAVED_PROPERTY_LOCKED")
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for state in ("saved", "disabledName", "sourceFieldId"):
+                context = relation_host(component)
+                if state == "sourceFieldId":
+                    context["currentSchema"]["fields"][0]["props"][state] = "stored-choice"
+                else:
+                    context["nodePolicies"]["a"][state] = True
+                self.ready(compile_relation([change("关联父字段", relation())], context))
         context = relation_host()
         context["capabilities"]["components"]["SelectSingle"]["properties"].pop("relatedParentField")
         self.rejected(compile_relation([change("关联父字段", relation())], context))

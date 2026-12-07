@@ -83,6 +83,26 @@ class DropdownConversionTests(unittest.TestCase):
             rules.simulate(node, prop, after)
         return node["props"]
 
+    def test_saved_single_dropdown_options_and_colors_remain_editable(self):
+        for prop, value in (("options", [{"primaryKey": "pk-a", "label": "新选项", "color": "#abcdef"}]),
+                            ("enableColor", True)):
+            with self.subTest(property=prop):
+                context = dropdown_host()
+                context["nodePolicies"]["a"]["saved"] = True
+                before = deepcopy(context)
+                result = PROPOSAL.compile_form_proposal({"plan_items": [
+                    {"capability": "proposal.begin", "slots": {"result_kind": "property_changes"}},
+                    change(prop, value),
+                ]}, context)["output"]["form_proposal"]
+                applied = self.applied(context, result)
+                if prop == "options":
+                    self.assertEqual(applied["options"]["dataSource"][0]["label"], "新选项")
+                    self.assertEqual(applied["options"]["dataSource"][0]["color"], "#abcdef")
+                else:
+                    self.assertTrue(applied["options"]["isColor"])
+                    self.assertTrue(applied["enableColor"])
+                self.assertEqual(context, before)
+
     def test_independent_panel_inventory_and_registered_semantics(self):
         self.assertEqual(len(SHARED_PANEL), 16)
         for component, panel, count in (("SelectSingle", SINGLE_PANEL, 22), ("SelectMulti", MULTI_PANEL, 26)):
@@ -190,7 +210,8 @@ class DropdownConversionTests(unittest.TestCase):
             for patch in ([{"primaryKey": "pk-a", "value": "changed"}], [{"primaryKey": "new", "label": "新增"}], [{"primaryKey": "pk-a"}], [{"primaryKey": "pk-a", "label": "  "}], [{"primaryKey": "pk-a", "disabled": True}]):
                 self.rejected(run([change("options", patch)], context))
             context["nodePolicies"]["a"]["saved"] = True
-            self.rejected(run([change("options", [{"primaryKey": "pk-a", "label": "修改"}])], context), "SAVED_PROPERTY_LOCKED")
+            result = run([change("options", [{"primaryKey": "pk-a", "label": "修改"}])], context)
+            self.ready(result)
             self.assertEqual(run([change("可搜索", True)], context)["status"], "ready")
 
     def test_selection_limit_group_and_final_default_dependencies(self):
