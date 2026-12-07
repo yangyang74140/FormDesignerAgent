@@ -105,7 +105,8 @@ def _parse_answer(slot, text, components, *, field=None):
 
 
 def inline_field_options(question_id, components):
-    return [{"id": f"{question_id}:custom:component:{component}",
+    # The chat renderer treats leaf IDs as opaque and only accepts identifier-safe tokens.
+    return [{"id": f"{question_id}:custom:component:{component.replace('_', '__').replace('.', '_d')}",
              "label": COMPONENT_LABELS[component], "selectable": True}
             for component in components]
 

@@ -237,7 +237,7 @@ begin 支持 `result_kind=form_fields` 或 `form_changes`，`mode` 必须显式�
 
 前置步骤使用 `clarification_kind`（field_addition/property/scenario/target/other，输出为 clarificationKind）区分字段新增、属性修改、场景、定位及其他澄清，不用关键词路由。字段草稿隐含 field_addition。普通澄清缺分类，或已确认 field_addition 却缺 field_draft 时，检查完整最新 currentSchema、snapshotScope=full 与有效的 form_context.v2 profileRef；静态动作版本从 profile 恢复并受 restrictions 收窄，不要求网络顶层 supportedActionVersions。缺失或无效的宿主能力按实际合同错误拒绝，不向业务用户追问技术参数。上下文有效时仅调用一次相同 Native Capability 生成器，带原请求与修复要求重新分类并生成结构化候选；修复不能把未定需求猜成 ready/no_change。仍缺结构化字段草稿或分类则 form_field_guidance_repair_failed，模型/编译失败保留原失败，不进入空 options 等待。已明确属性/目标澄清、场景三个加其他、ready 需求维持原路径。修复只在有检查点的前置步骤执行；等待和选择后编译都不调用模型。
 
-每组最多20个冻结候选，每轮显示最多5个推荐；不足3个如实展示，自定义不算推荐。label 非空、不重复、至多16字且不能以选择/设置/配置开头。相同补丁不重复推荐。开放槽位总有显式“自定义”入口。外层流程大标题固定为“问题澄清”，内部题组说明使用“选择字段／自定义字段”，小标题如“第1个字段选什么？”“字段必填吗？”。用户题面只讲业务，不重复完整建议，不展示模型 prefill/reason、JSON、内部槽位键或字段数组；内部题组说明不替换外层流程标题。
+每组最多20个冻结候选。新增字段语义题每轮最多显示3个业务推荐，超过3个时按草稿身份稳定抽取，同一等待重放时维持候选与顺序。其他题每轮最多5个推荐，候选不足时如实展示，自定义不算推荐。label 非空、不重复、至多16字且不能以选择/设置/配置开头。相同补丁不重复推荐。开放槽位总有显式“自定义”入口。外层流程大标题固定为“问题澄清”，内部题组说明使用“选择字段／自定义字段”，小标题如“第1个字段选什么？”“字段必填吗？”。用户题面只讲业务，不重复完整建议，不展示模型 prefill/reason、JSON、内部槽位键或字段数组；内部题组说明不替换外层流程标题。
 
 字段名称已明确、只有组件类型待选时，必须使用 control，不用 semantics 重问名称。纯 control 题组的内部标题为“选择字段类型”，每题按字段名显示“采购事项用什么类型？”“采购物品用什么类型？”等；名称与原字段顺序保持。该组 key 为 `field-<24hex>:v<1..4>:types`，每题 ID 为 `<组key>:g<原组下标>`，仍用原生平铺单选和原推荐映射，只写 component_name。混合组保持 `:inline`；无同字段 semantics 歧义的 control 题也带名称，名称仍未定则保留通用短问题。名称是否明确由模型按原需求与已确认信息分类，编译器不从名称关键词推断类型或授权。
 
@@ -245,13 +245,13 @@ begin 支持 `result_kind=form_fields` 或 `form_changes`，`mode` 必须显式�
 
 已有画布只收到「新增一个字段」时，需求分析可以没有组件范围。基础 `semantics` 草稿可使用本轮宿主授权新增的候选类型，其余操作仍检查原需求范围。提交同题自定义后，需要 `name` 的新增字段按最终标题生成 `拼音首字母_四位随机字符`，无法取得拼音时取规范化组件名。使用随包 Unihan 普通话首选读音逐字转换，后缀使用小写字母或数字，同一问题和答案重放时保持一致。宿主命名规则、保留名、画布及批内重名均须校验。通过整批校验后直接生成待应用提案。需要真实选项或答案有歧义时，只补问缺失内容。
 
-语义未定／混合同题组身份为 `field-<24hex>:v<1..4>:inline`，题 ID 为 `<组key>:g<原组下标>`；增加后缀以避免复用旧 key 却改变候选含义。semantics 题使用 SDK 既有 `options_mode=tree`、`selection_mode=single`、`allow_free_text=true`：推荐叶子为 `<题ID>:oN`，可选保留项为 `:keep`，最后一项为 `{id:"<题ID>:custom",label:"自定义",selectable:false,children:[...]}`。children 只包含冻结类型叶子 `{id:"<题ID>:custom:component:<组件键>",label:"<标准中文名>",selectable:true}`。其他类别仍为普通平铺题；不增加条件题、表单或任意 payload 参数。
+语义未定／混合同题组身份为 `field-<24hex>:v<1..4>:inline`，题 ID 为 `<组key>:g<原组下标>`。选项编码变更使用新的草稿身份。semantics 题使用 SDK 既有 `options_mode=tree`、`selection_mode=single`、`allow_free_text=true`。推荐叶子为 `<题ID>:oN`，可选保留项为 `:keep`，最后一项为 `{id:"<题ID>:custom",label:"自定义",selectable:false,children:[...]}`。children 只包含冻结类型叶子 `{id:"<题ID>:custom:component:<类型标识>",label:"<标准中文名>",selectable:true}`。类型标识使用字母、数字和下划线，由 Agent 查表还原组件键。其他类别仍为普通平铺题。
 
 ai-chat 严格识别上述原生身份及树结构后，把 custom 分支显示为可展开的业务入口，类型只使用该题叶子。确定时该题沿用原生 `kind=text/text`，text 是内部编码的精确三键对象 `{schema:"form_field.custom.v1",title:"邮箱",typeOptionId:"<本题冻结类型ID>"}`；用户无需填写或看到此编码，历史也只显示标题与中文类型。后端只在 semantics 首组识别该结构，校验 schema、字段集合及本题冻结类型 ID；未知键、旧版本、跨题类型或只交 custom／类型 ID 均拒绝。推荐仍用原生 selected；answers 不重不漏覆盖当前组，不提交选项对象或增加 resolve 字段。普通文字仍是受控业务回答。input_enabled=false 或末轮禁文本时不能提交自定义，推荐继续可用。旧 `:custom:form:r` 布局仅用于既有历史展示；当前 Agent 不再生成该标题／类型组。补问使用新确定性 key，最终提案确认和应用独立。
 
 编译器输出非 ready 的 `proposal.fieldGuidance`，包含上述草稿、由内容及宿主快照计算的 draftId、version=1 和 hostFingerprint。平台检查点保存完整候选 patch，不向 SDK options 添加 payload/slot_key。每题及选项 ID 带 draftId、当前版本及组序号，推荐选项映射回冻结 patch；任何未知、旧版 ID 或缺失分组失败关闭。等待步骤产物 fieldSelection 只在内部保存最终字段值与身份版本，最终步骤复验当前宿主指纹并直接结构化编译，不产生第二份最终字段清单。
 
-复核题按字段顺序用中文列出名称、组件标准名、已确认的基础信息和全部扩展配置，询问是否按以上内容生成提案，并提示后续仍需确认应用，不展示原始字段数组。操作独立于槽位推荐：confirm 显示“按以上内容生成提案”；back 显示“返回修改”，恢复本轮回答前的字段和确认状态；regenerate 显示“换一组推荐”，在冻结池中移动5项并保留已确认值，不能调用模型重新解释答案。每次重新展示版本递增，最多四次；原生所有请求显式 max_rounds=128，为分步自定义、模糊回答补问及选项移除确认预留自由文本预算。请求 key 确定性生成，重入从相同前置检查点重放；不使用全局会话状态、随机 key 或自行创建 Run。失败码 form_field_guidance_invalid，最终内部身份错误为 form_field_guidance_stale。缺少原生分组接口保持非执行状态，取消不保留 fieldGuidance。选择推荐不是 Apply 授权。
+复核题按字段顺序用中文列出名称、组件标准名、已确认的基础信息和全部扩展配置，询问是否按以上内容生成提案，并提示后续仍需确认应用，不展示原始字段数组。操作独立于槽位推荐：confirm 显示“按以上内容生成提案”；back 显示“返回修改”，恢复本轮回答前的字段和确认状态；regenerate 显示“换一组推荐”，在冻结池中移动一页并保留已确认值，不能调用模型重新解释答案。每次重新展示版本递增，最多四次；原生所有请求显式 max_rounds=128，为分步自定义、模糊回答补问及选项移除确认预留自由文本预算。请求 key 确定性生成，重入从相同前置检查点重放；不使用全局会话状态、随机 key 或自行创建 Run。失败码 form_field_guidance_invalid，最终内部身份错误为 form_field_guidance_stale。缺少原生分组接口保持非执行状态，取消不保留 fieldGuidance。选择推荐不是 Apply 授权。
 
 ## 错误与应用
 

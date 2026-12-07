@@ -149,7 +149,7 @@ def freeze_draft(value, host):
         raise ValueError("仅为歧义槽位提供分组，最多20组")
     draft = deepcopy(value)
     draft.update(hostFingerprint=_digest(normalized), version=1)
-    draft["draftId"] = "field-" + _digest(draft)
+    draft["draftId"] = "field-" + _digest(["inline-field-options-v2", draft])
     _validate_fields(fields)
     seen = set()
     claimed = {}
@@ -217,16 +217,21 @@ def _group_key(draft, version):
     return f'{draft["draftId"]}:v{version}:{kind}'
 
 
-def _questions(draft, fields, confirmed, version, offset, components):
+def _questions(draft, fields, confirmed, version, page, components):
     questions, mappings = [], {}
     prefix = _group_key(draft, version)
     unnamed = {group["field"] for group in draft["groups"] if group["slot"] == "semantics"}
     for index, group in enumerate(draft["groups"]):
         question_id = f"{prefix}:g{index}"
         candidates = group["options"]
+        page_size = 3 if group["slot"] == "semantics" else 5
+        if group["slot"] == "semantics" and len(candidates) > page_size:
+            # Keep a random-looking sample stable when the same wait is replayed.
+            candidates = sorted(candidates, key=lambda candidate: _digest([draft["draftId"], index, candidate]))
+        offset = page * page_size
         rotated = candidates[offset % len(candidates):] + candidates[:offset % len(candidates)] if candidates else []
         options, mapping = [], {}
-        for number, candidate in enumerate(rotated[:5]):
+        for number, candidate in enumerate(rotated[:page_size]):
             option_id = f"{question_id}:o{number}"
             options.append({"id": option_id, "label": candidate["label"]})
             mapping[option_id] = candidate["patch"]
@@ -275,9 +280,9 @@ async def collect_field_guidance(context, data):
         components = available_components(host)
         compile_draft(draft, draft["fields"], context)
         fields, confirmed, history = deepcopy(draft["fields"]), set(), []
-        offset = 0
+        page = 0
         for version in range(1, 5):
-            questions, mappings = _questions(draft, fields, confirmed, version, offset, components)
+            questions, mappings = _questions(draft, fields, confirmed, version, page, components)
             prefix = _group_key(draft, version)
             answer = await facade.request_group(key=prefix, questions=questions, max_rounds=CLARIFICATION_ROUNDS)
             if _value(answer, "kind") == "cancelled":
@@ -350,7 +355,7 @@ async def collect_field_guidance(context, data):
             if selected == prefix + ":back":
                 fields, confirmed = history.pop()
             elif selected == prefix + ":regenerate":
-                offset += 5
+                page += 1
             else:
                 raise ValueError("操作不属于当前草稿版本")
         raise ValueError("已达到字段引导修改次数限制，请重新发起需求；未生成或应用变更")

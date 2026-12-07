@@ -267,12 +267,15 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_untyped_append_with_empty_scope_enters_inline_clarification(self):
         host = compact_host()
+        restrict(host, {"components": {"Upload": {"create": None}}})
+        recommendations = [{"label": label, "patch": {"label": label}}
+                           for label in ("学号", "联系电话", "电子邮箱", "家庭地址", "紧急联系人", "班级")]
         draft = {"capability": "proposal.needs_clarification", "slots": {
             "request_intent": "field_change", "clarification_kind": "field_addition",
             "question": "新增什么字段？", "field_draft": {
                 "prefill": "新增一个字段", "begin": {"result_kind": "form_fields", "mode": "append"},
                 "fields": [{"client_ref": "field_1", "name": "field_1", "label": "联系人", "component_name": "Input"}],
-                "groups": [{"field": 0, "slot": "semantics", "reason": "用途未定", "options": []}],
+                "groups": [{"field": 0, "slot": "semantics", "reason": "用途未定", "options": recommendations}],
             },
         }}
 
@@ -302,10 +305,19 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
 
         async def answer_inline(**kwargs):
             question, = kwargs["questions"]
-            custom = question["options"][-1]
-            choice = next(option for option in custom["children"] if option["id"].endswith(":component:NumberPicker"))
+            *suggestions, custom = question["options"]
+            self.assertEqual(len(suggestions), 3)
+            self.assertTrue({option["label"] for option in suggestions} <= {item["label"] for item in recommendations})
+            self.assertEqual(custom["label"], "自定义")
+            self.assertFalse(custom["selectable"])
+            self.assertEqual((question["options_mode"], question["selection_mode"]), ("tree", "single"))
+            types = {option["label"]: option["id"] for option in custom["children"]}
+            self.assertNotIn("附件", types)
+            self.assertTrue(types["多行文本"].endswith(":component:Input_dTextArea"))
+            for type_id in types.values():
+                self.assertRegex(type_id.rsplit(":", 1)[1], r"^[A-Za-z][A-Za-z0-9_]*$")
             return {"kind": "group", "answers": {question["id"]: {"kind": "text", "text": json.dumps({
-                "schema": "form_field.custom.v1", "title": "采购数量", "typeOptionId": choice["id"],
+                "schema": "form_field.custom.v1", "title": "合同说明", "typeOptionId": types["富文本"],
             })}}}
 
         context.inputs = result["output"]
@@ -314,11 +326,18 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(collected["status"], "completed", collected)
         field, = collected["output"]["fieldSelection"]["fields"]
         self.assertEqual(field["client_ref"], "field_1")
-        self.assertEqual(field["label"], "采购数量")
-        self.assertEqual(field["component_name"], "NumberPicker")
-        self.assertRegex(field["name"], r"^cgsl_[a-z0-9]{4}$")
+        self.assertEqual(field["label"], "合同说明")
+        self.assertEqual(field["component_name"], "RichText")
+        self.assertRegex(field["name"], r"^htsm_[a-z0-9]{4}$")
         context.clarification.request_group.assert_awaited_once()
         context.clarification.request.assert_not_awaited()
+        context.inputs = collected["output"]
+        final = await self.agent.generate_confirmed_proposal(context)
+        proposal = final["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready")
+        action, = proposal["actions"]
+        self.assertEqual((action["action"], action["payload"]["componentName"]), ("form.add_component", "RichText"))
+        self.assertEqual(action["payload"]["props"]["label"], "合同说明")
 
     async def test_analysis_then_local_rule_loading_then_final_compilation(self):
         host = compact_host()

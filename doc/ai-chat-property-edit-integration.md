@@ -347,7 +347,9 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 真实平台 SDK 使用 `clarification.request/request_group`，支持 id/label/description 及 options_mode=tree 的 children/selectable；不支持自定义 payload/slot_key、条件表单、按钮布局、更新草稿事件或原生回退参数。本实现不向 SDK 增加参数：每题对应一个歧义槽位，Agent 内部检查点保存 patch。必须整组显式提交，不能仅提交第一题或把点击一个选项当作整组回答。用户题面不拼接 prefill/reason、内部槽位键或字段 JSON；外层流程大标题始终保留“问题澄清”。
 
-2026-12-03 按用户要求改为同题填写：点击“自定义”立即在当前题下展开“字段标题”输入框和“字段类型”下拉框，一次确定当前整组，不再提交后另发标题／类型组。新业务组 key 为 `field-<24hex>:v<1..4>:inline`，题 ID 为 `<组key>:g<原组号>`。semantics 题声明 tree/single，其末项 `:custom` 为不可原生选择的父节点，children 为 `:custom:component:<组件键>` 的可选冻结类型叶子；推荐仍为 `:oN`，保留值为 `:keep`。仅严格匹配身份与树结构的题显示同题表单；同组其他平铺配置题保持原行为。类型仅来自本题真实授权，无默认值；标题为空或类型未选不能确定。旧 `:custom:form:r` 的两题配对布局仅供既有记录，Agent 当前不再发该第二轮表单。完整合同见[字段槽位草稿](../specialized-agent-package/specs/actions.md#字段槽位草稿)。
+点击“自定义”即在当前题下展开“字段标题”输入框和“字段类型”单选下拉框，一次确定当前整组。业务组 key 为 `field-<24hex>:v<1..4>:inline`，题 ID 为 `<组key>:g<原组号>`。semantics 题声明 tree/single，最多显示3条业务推荐，末项 `:custom` 为不可原生选择的父节点。其 children 为 `:custom:component:<类型标识>` 的可选冻结类型叶子。类型标识只含字母、数字、下划线，前端必须原样回传，Agent 在当前题查表恢复实际组件键，例如 `Input.TextArea`。推荐仍为 `:oN`，保留值为 `:keep`。类型仅来自本题真实授权，无默认值。标题为空或类型未选时不能提交。旧 `:custom:form:r` 的两题配对布局仅供既有记录。完整合同见[字段槽位草稿](../specialized-agent-package/specs/actions.md#字段槽位草稿)。
+
+线上 `interrupt.waiting` 可在澄清外层返回 `allow_free_text=false` 和 `input_enabled=false`，同时在 `group.questions[]` 的子题返回 `input_enabled=true` 并省略 `allow_free_text`。ai-chat 对分组题优先读取该题的输入权限。题级 `input_enabled=true` 在未提供 `allow_free_text` 时足以识别文本入口。显式禁用和末轮限制仍生效。
 
 已明确名称但只需选类型时，Agent 使用纯 control 组，key 为 `field-<24hex>:v<1..4>:types`；ai-chat 依该冻结身份把内部题组标题显示为“选择字段类型”，外层仍为“问题澄清”。每题由 Agent 提供真实名称，如“采购事项用什么类型？”“采购物品用什么类型？”，不再仅显示第1／第2个字段。该组仍为平铺题，不展开语义自定义的标题／类型双控件；所有名称、顺序与其他已确认配置保留。混合组的已知名称类型题也带字段名；模型按需求确定 control/semantics，前端不解析文案猜类别。
 
