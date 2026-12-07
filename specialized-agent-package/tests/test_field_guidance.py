@@ -12,6 +12,7 @@ import test_output_preview
 
 slots = load_compiler_module("field_guidance")
 guidance = load_compiler_module("guidance")
+field_names = load_compiler_module("field_names")
 
 
 def field_ir():
@@ -117,8 +118,39 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
             return answer_inline(kw["questions"], "家属联系人")
         context.clarification.request_group.side_effect = answer
         result = await guidance.collect_guidance(context)
-        self.assertEqual(result["output"]["fieldSelection"]["fields"][0]["label"], "家属联系人")
+        field = result["output"]["fieldSelection"]["fields"][0]
+        self.assertEqual(field["label"], "家属联系人")
+        self.assertRegex(field["name"], r"^jslxr_[a-z0-9]{4}$")
         context.clarification.request_group.assert_awaited_once()
+        context.clarification.request.assert_not_awaited()
+
+    async def test_inline_component_fallback_and_stable_replay(self):
+        context = self.context()
+        context.clarification.request_group.side_effect = lambda **kw: answer_inline(
+            kw["questions"], "API")
+        first = await guidance.collect_guidance(context)
+        second = await guidance.collect_guidance(context)
+        self.assertEqual(first["status"], "completed", first)
+        self.assertEqual(first, second)
+        field = first["output"]["fieldSelection"]["fields"][0]
+        self.assertRegex(field["name"], r"^input_[a-z0-9]{4}$")
+        context.clarification.request.assert_not_awaited()
+
+    def test_component_fallback_normalizes_component_key(self):
+        name = field_names.generate_field_name("API", "Input.TextArea", {}, set(), answer_key="example")
+        self.assertRegex(name, r"^input_textarea_[a-z0-9]{4}$")
+
+    def test_generated_name_avoids_reserved_and_used_names(self):
+        host = {"fieldNameRules": {"maxLength": 8, "reserved": []}}
+        key = {"answer_key": "same-answer"}
+        first = field_names.generate_field_name("采购数量", "NumberPicker", host, set(), **key)
+        host["fieldNameRules"]["reserved"].append(first)
+        names = set()
+        second = field_names.generate_field_name("采购数量", "NumberPicker", host, names, **key)
+        third = field_names.generate_field_name("采购数量", "NumberPicker", host, names, **key)
+        self.assertEqual(len({first, second, third}), 3)
+        for name in (first, second, third):
+            self.assertRegex(name, r"^cgs_[a-z0-9]{4}$")
 
     async def test_regeneration_preserves_confirmed_and_back_restores_previous(self):
         context = self.context()
@@ -276,4 +308,7 @@ class RegisteredFieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context.inputs["form_proposal"]["status"], "ready")
         self.assertEqual(len(context.inputs["form_proposal"]["actions"]), 2)
         self.assertEqual(context.inputs["form_proposal"]["actions"][0]["payload"]["props"]["label"], "家属联系人")
+        self.assertRegex(context.inputs["form_proposal"]["actions"][0]["payload"]["props"]["name"],
+                         r"^jslxr_[a-z0-9]{4}$")
         context.clarification.request_group.assert_awaited_once()
+        context.clarification.request.assert_not_awaited()

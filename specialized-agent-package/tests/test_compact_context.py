@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from compiler_package import load_compiler_module
 
@@ -264,6 +264,61 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
         cls.agent = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = cls.agent
         spec.loader.exec_module(cls.agent)
+
+    async def test_untyped_append_with_empty_scope_enters_inline_clarification(self):
+        host = compact_host()
+        draft = {"capability": "proposal.needs_clarification", "slots": {
+            "request_intent": "field_change", "clarification_kind": "field_addition",
+            "question": "新增什么字段？", "field_draft": {
+                "prefill": "新增一个字段", "begin": {"result_kind": "form_fields", "mode": "append"},
+                "fields": [{"client_ref": "field_1", "name": "field_1", "label": "联系人", "component_name": "Input"}],
+                "groups": [{"field": 0, "slot": "semantics", "reason": "用途未定", "options": []}],
+            },
+        }}
+
+        async def generate(**kwargs):
+            if kwargs["output_type"] == "internal":
+                return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
+                    "components": [], "properties": [], "node_ids": [],
+                }}, None)
+            visible = kwargs["input_data"]["host_context"]
+            self.assertEqual(visible["capabilities"]["components"], {})
+            self.assertIn("Input", visible["fieldClarificationComponents"])
+            direct = {"plan_items": [
+                {"capability": "proposal.begin", "slots": {"result_kind": "form_fields", "mode": "append"}},
+                {"capability": "form.field.define", "slots": draft["slots"]["field_draft"]["fields"][0]},
+            ]}
+            self.assertEqual(kwargs["compiler"](direct, None)["error_code"], "form_requirement_scope_mismatch")
+            return kwargs["compiler"]({"plan_items": [draft]}, None)
+
+        context = SimpleNamespace(inputs="在当前画布上，新增一个字段", context=host,
+                                  native_capability=SimpleNamespace(generate=generate))
+        result = await self.agent.prepare_form_requirement(context)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["proposal"]
+        self.assertEqual(proposal["status"], "needs_clarification", proposal)
+        self.assertIn("fieldGuidance", proposal)
+        self.assertNotIn("actions", proposal)
+
+        async def answer_inline(**kwargs):
+            question, = kwargs["questions"]
+            custom = question["options"][-1]
+            choice = next(option for option in custom["children"] if option["id"].endswith(":component:NumberPicker"))
+            return {"kind": "group", "answers": {question["id"]: {"kind": "text", "text": json.dumps({
+                "schema": "form_field.custom.v1", "title": "采购数量", "typeOptionId": choice["id"],
+            })}}}
+
+        context.inputs = result["output"]
+        context.clarification = SimpleNamespace(request_group=AsyncMock(side_effect=answer_inline), request=AsyncMock())
+        collected = await self.agent.collect_guidance(context)
+        self.assertEqual(collected["status"], "completed", collected)
+        field, = collected["output"]["fieldSelection"]["fields"]
+        self.assertEqual(field["client_ref"], "field_1")
+        self.assertEqual(field["label"], "采购数量")
+        self.assertEqual(field["component_name"], "NumberPicker")
+        self.assertRegex(field["name"], r"^cgsl_[a-z0-9]{4}$")
+        context.clarification.request_group.assert_awaited_once()
+        context.clarification.request.assert_not_awaited()
 
     async def test_analysis_then_local_rule_loading_then_final_compilation(self):
         host = compact_host()

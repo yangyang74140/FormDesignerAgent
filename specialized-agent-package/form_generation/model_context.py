@@ -144,4 +144,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
         filtered[name] = visible
     result["capabilities"]["components"] = filtered
     result["unavailableRequirements"] = unavailable
+    if not scope.get("knowledge_only") and schema.get("fields"):
+        from .field_clarification import available_components
+        result["fieldClarificationComponents"] = available_components(context)
     return result

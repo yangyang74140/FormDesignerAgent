@@ -6,7 +6,7 @@ import json
 
 from .completion import FormInformationRequired
 from .creation import (FieldConfigurationError, creation_definitions, field_value_error,
-                       locally_creatable, validate_creation_definition, validate_field_shape)
+                       locally_creatable, requires_name, validate_creation_definition, validate_field_shape)
 from .components import get_component_rules
 from .field_clarification import available_components
 from .field_questions import (CLARIFICATION_ROUNDS, collect_custom_values, group_question,
@@ -46,6 +46,8 @@ def _patch(fields, group, patch):
         raise field_value_error(field, group.get("property", slot), "回答包含当前问题之外的配置，不能省略或覆盖。")
     unset = patch.get("unset", [])
     removable = {"required", "placeholder", "options"} if slot in {"semantics", "control"} else keys - {"properties"}
+    if slot == "semantics" and isinstance(patch.get("component_name"), str) and not requires_name(patch["component_name"]):
+        removable.add("name")
     if (not isinstance(unset, list) or any(not isinstance(k, str) for k in unset)
             or len(set(unset)) != len(unset) or set(unset) - removable or set(unset) & set(patch)):
         raise ValueError("unset 必须显式列出当前槽位可清除的属性，且不能同时设置")
@@ -55,7 +57,6 @@ def _patch(fields, group, patch):
     if slot == "semantics":
         if not set(values) & {"label", "name"}:
             raise ValueError("语义候选必须包含字段名称")
-        from .creation import requires_name
         core = {"label", "component_name"} | ({"name"} if requires_name(values.get("component_name", fields[group["field"]].get("component_name"))) else set())
         if (set(values) - {"label", "name"} or unset) and not core <= set(values):
             raise ValueError("完整语义候选必须同时给出 label/name/component_name")
@@ -325,6 +326,10 @@ async def collect_field_guidance(context, data):
                     raise ValueError("同一字段的分组回答存在重叠修改，不能覆盖用户约束")
                 writes.setdefault(group["field"], set()).update(keys)
             compile_draft(draft, candidate, context)
+            if form_values:
+                # Submitting the inline form already confirms the whole group.
+                data["fieldSelection"] = {"draftId": draft["draftId"], "version": version, "fields": candidate}
+                return {"status": "completed", "output": data}
             history.append((deepcopy(fields), set(confirmed)))
             fields, confirmed = candidate, confirmed | set(pending)
             control = await facade.request(

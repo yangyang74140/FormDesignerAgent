@@ -4,8 +4,9 @@ from copy import deepcopy
 import json
 
 from .components import COMPONENT_LABELS, OPTION_COMPONENTS
-from .creation import property_label
+from .creation import property_label, requires_name
 from .field_clarification import _parse, _question, available_components
+from .field_names import generate_field_name
 
 MAX_ANSWER_ATTEMPTS = 3
 CLARIFICATION_ROUNDS = 128
@@ -221,9 +222,8 @@ async def collect_custom_values(facade, prefix, groups, fields, custom, host, *,
                 if field["component_name"] != fields[groups[index]["field"]]["component_name"]}
     complete.update(index for index in custom if groups[index]["slot"] == "semantics" and (
         not groups[index]["options"] or any(set(option["patch"]) - {"label", "name"} for option in groups[index]["options"])))
-    for index in complete & form_values.keys():
-        patches[index].update(name=fields[groups[index]["field"]]["name"],
-                              component_name=form_values[index]["component_name"])
+    for index in sorted(complete & form_values.keys()):
+        patches[index]["component_name"] = form_values[index]["component_name"]
     if complete - form_values.keys():
         entries = {index: (dict(fields[groups[index]["field"]], label=values[index]), "component_name")
                    for index in sorted(complete - form_values.keys())}
@@ -250,7 +250,7 @@ async def collect_custom_values(facade, prefix, groups, fields, custom, host, *,
             continue
         field = candidate_fields[group["field"]]
         if field["component_name"] in OPTION_COMPONENTS:
-            if index in complete and group["field"] not in option_groups:
+            if index in complete and not field.get("options") and group["field"] not in option_groups:
                 option_entries[index] = (field, "options")
             elif not field.get("options"):
                 raise ValueError("新组件还需要选项，请通过字段名称自定义入口一并确认组件和选项。")
@@ -268,7 +268,7 @@ async def collect_custom_values(facade, prefix, groups, fields, custom, host, *,
             if _value(answer, "kind") != "selected" or selected not in {question_id + ":remove", question_id + ":keep"}:
                 raise ValueError("请确认是否保留原组件和选项。")
             if selected == question_id + ":remove":
-                patch["unset"] = ["options"]
+                patch.setdefault("unset", []).append("options")
             else:
                 patch["component_name"] = fields[group["field"]]["component_name"]
     if option_entries:
@@ -277,4 +277,17 @@ async def collect_custom_values(facade, prefix, groups, fields, custom, host, *,
             return None
         for index, options in answers.items():
             patches[index]["options"] = options
+    if form_values:
+        from .proposal import _existing_field_names
+
+        used_names = _existing_field_names(host) | {field["name"] for field in fields if field.get("name")}
+        for index in sorted(form_values):
+            field = fields[groups[index]["field"]]
+            patch = patches[index]
+            component = patch.get("component_name", field["component_name"])
+            if requires_name(component):
+                patch["name"] = generate_field_name(
+                    patch["label"], component, host, used_names, answer_key=f"{prefix}:g{index}")
+            elif "name" in field:
+                patch.setdefault("unset", []).append("name")
     return patches

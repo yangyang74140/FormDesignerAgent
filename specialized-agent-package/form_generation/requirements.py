@@ -84,6 +84,7 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             "用户可能只说目标结果，没有说面板名称。也要列出实现该结果所涉及的属性，例如只允许某类文件或指定生效的文件后缀都涉及上传格式。具体值和依赖由后续规则处理。",
             "保留所有明确要求，未知组件或属性也原样列入范围供后续拒绝，不因未支持而省略。不要把规则范围选择当作属性授权或用户确认。",
             "新建选择需求涉及的实际组件；存在组件歧义时包含合理候选，不默认给所有请求加载全部组件。已有修改根据真实节点类型选择，不按标题猜类型。",
+            "已有画布上只要求新增字段但未说明标题和类型时，可以留空组件范围。后续仅在字段澄清草稿中使用本轮可新增的基础组件作为候选，不能直接生成新增动作。",
             "现有字段标题/必填/选项等也列入properties。复制源的组件与来源属性也列入properties。复制源、关联父字段、时间/编号引用源、相对位置锚点、待删除/移动/转换节点均列入node_ids；不要只保留当前选中节点。",
             "仅询问有哪些组件或属性的规则、含义时使用 knowledge_only=true；说明范围不授权读取当前值。",
             "生成或新建表单、生成待确认的字段配置方案、增删改字段、读取当前值、撤销，以及这些任务所需的澄清，均使用 knowledge_only=false。只生成提案、不立即应用，不等于知识说明。结合原始需求与澄清回答，不遗漏前面约束。",
@@ -165,14 +166,36 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
             require_component(payload.get("componentName") or payload.get("targetComponentName"))
             require_node(target_node_id(payload, context))
         draft = slots.get("field_draft", {})
-        if isinstance(draft, dict):
-            for field in draft.get("fields", []):
+        if isinstance(draft, dict) and draft:
+            fields, groups = draft.get("fields", []), draft.get("groups", [])
+            from .field_clarification import available_components
+
+            basic_slots = {"client_ref", "label", "name", "component_name", "required", "placeholder", "options", "unset"}
+            semantics = {group.get("field") for group in groups
+                         if isinstance(group, dict) and group.get("slot") == "semantics" and type(group.get("field")) is int}
+            specialized = {group.get("field") for group in groups
+                           if isinstance(group, dict) and group.get("property") and type(group.get("field")) is int}
+            specialized.update(index for index, field in enumerate(fields)
+                               if isinstance(field, dict) and set(field) - basic_slots)
+            basic_candidates = set(available_components(context)) if (
+                capability == "proposal.needs_clarification" and slots.get("clarification_kind") in {None, "field_addition"}
+            ) else set()
+
+            def require_draft_component(field, index):
+                component = field.get("component_name")
+                if (index in semantics and index not in specialized and isinstance(component, str)
+                        and component in basic_candidates and set(field) <= basic_slots):
+                    return
+                require_component(component)
+
+            for index, field in enumerate(fields):
                 if isinstance(field, dict):
-                    require_component(field.get("component_name"))
-            for group in draft.get("groups", []):
+                    require_draft_component(field, index)
+            for group in groups:
                 for option in group.get("options", []) if isinstance(group, dict) else []:
                     if isinstance(option, dict) and isinstance(option.get("patch"), dict):
-                        require_component(option["patch"].get("component_name"))
+                        index = group.get("field")
+                        require_draft_component(option["patch"], index if group.get("slot") == "semantics" and type(index) is int else None)
         requirements = slots.get("field_requirements", {})
         if isinstance(requirements, dict):
             for field in requirements.get("fields", []):
