@@ -199,9 +199,25 @@ class CompactContextTests(unittest.TestCase):
         visible = MODEL.model_host_context(host, scope)
         self.assertEqual(list(visible["capabilities"]["components"]), ["Input"])
         self.assertEqual(list(visible["capabilities"]["components"]["Input"]["properties"]), ["label"])
+        self.assertNotIn("properties", visible["capabilities"]["components"]["Input"]["create"])
         self.assertNotIn("creationPropsSchema", json.dumps(visible))
         self.assertLess(size(visible), size(PROPOSAL.normalize_host_context(host)) // 5)
         visible["currentSchema"]["fields"][0]["props"].clear()
+        self.assertEqual(host, before)
+
+    def test_creation_rule_projection_is_scoped_without_changing_authorization(self):
+        host = compact_host()
+        before = deepcopy(host)
+        scope = REQUIREMENTS.resolve_scope({"components": ["Input"], "properties": [
+            {"component_name": "Input", "property": "uniqueMessage"}], "node_ids": []}, host)
+        visible = MODEL.model_host_context(host, scope)
+        properties = visible["capabilities"]["components"]["Input"]["create"]["properties"]
+        self.assertEqual(set(properties), {"uniqueMessage", "isUnique"})
+        self.assertEqual(properties["uniqueMessage"]["valueSchema"]["type"], "string")
+        knowledge = MODEL.model_host_context(host, {**scope, "knowledge_only": True})
+        self.assertNotIn("properties", knowledge["capabilities"]["components"]["Input"]["create"])
+        full = MODEL.model_host_context(host)
+        self.assertIn("description", full["capabilities"]["components"]["Input"]["create"]["properties"])
         self.assertEqual(host, before)
 
     def test_requirement_index_has_no_property_rule_catalog(self):

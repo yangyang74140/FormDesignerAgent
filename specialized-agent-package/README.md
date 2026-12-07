@@ -229,7 +229,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
-{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:bfc2c075a05a001376d341cbefbf34dc97a6c9bd83ed19c3d61de66655410645"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
+{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
 ```
 
 实际请求另含真实target/revision/requestId/selection及节点策略、resolvedProperties等。上例仅展示输入形状，不授权省略并发或节点保护信息。完整画布每轮重新获取，含全部未保存编辑；只有发给模型的内部视图按需投影，编译快照不裁剪。
@@ -238,7 +238,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 profileRef同时绑定四模式能力和属性规则集合。37类/698条真实执行定义（204份去重合同）仍由 `execution_contracts.py` 保存；中文名／说明继续由 `PropertyRule` 同源维护。普通规则知识不自动授权，只有匹配profile才恢复真实静态基线；节点权限、操作开关和PC Flow门禁独立保留。不兼容v1／完整目录，不允许请求覆盖静态版本、Schema或处理器；引用不匹配明确拒绝，需构建期同步，运行时不读取其他项目。
 
-`generate_form_proposal()` 内部先用轻量组件/节点索引分析完整需求范围，再由Python读取相关本地规则，向第二次Native Capability调用提供选定组件/属性的值结构、当前值与约束；生成现有受控IR。分析包含复制/引用来源和位置锚点，不用关键词或只按selection裁剪；缺少、非法范围不回退全量注入。第二次能力声明只展开本轮组件，模型上下文不重复附创建Schema。编译器始终使用独立完整宿主快照，依然整批校验、失败关闭，最终输出/确认卡/Apply协议不变。
+`generate_form_proposal()` 内部先用轻量组件/节点索引分析完整需求范围，再由Python读取相关本地规则，向第二次Native Capability调用提供选定组件/属性的值结构、当前值与约束；生成现有受控IR。分析包含复制/引用来源和位置锚点，不用关键词或只按selection裁剪；缺少、非法范围不回退全量注入。第二次能力声明只展开本轮组件；模型上下文中的新增语义属性也按本轮属性范围及依赖裁剪，不因 profile 新增创建授权就附带该组件全部新增属性规则。未指定范围的本地完整规则视图保持不变，模型视图不改变编译器的完整创建授权。编译器始终使用独立完整宿主快照，依然整批校验、失败关闭，最终输出/确认卡/Apply协议不变。
 
 宿主稳定导出（在设计器项目执行）：
 
@@ -338,7 +338,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 ready、有效契约、匹配 kind、注册组件与当前业务白名单必须同时满足。无效、未知或字段/属性错配 kind 不渲染，也不尝试另一种卡片兜底；kind 不授予执行资格。旧展示 kind、显式 component、result.actions 和旧字段/属性列表均不进入本次单一契约解析，不维护双格式历史分支。
 
-步骤返回的顶层 `diagnostics` 保留平台原有诊断，并追加 `FORM_HOST_CONTEXT_TRACE`：`stage=handler/compiler`、入参类型、提取后的上下文类型、白名单内的协议键名，以及 `requestId/target/currentSchema/capabilities/supportedActionVersions` 的存在标记。compiler 记录 `compile_source=handler_snapshot`。不记录字段值、任意业务键名、Schema 内容、用户输入、业务 ID 或令牌，也不把诊断加入 `output` 或业务事件。可从 `pipeline.step.completed` 的 `diagnostics` 或 `specialized_builder.context.snapshot.output_pipeline_result.step_results[].diagnostics` 检查；事件透传以目标平台实际行为为准。handler 诊断同时记录 `native_result_type`，用于确认原生生成 helper 的实际返回类型。完整提案、业务事件和 handler 诊断同时缺失时，先检查是否运行了包含结果对象兼容修复的版本，再检查平台透传；新版本不再输出独立 component，不能用它的缺失判断异常。handler 完整、compiler 标记缺失时，快照绑定仍可正常编译。每轮缺失上下文仍返回澄清，不用默认画布绕过检查。
+步骤返回的顶层 `diagnostics` 保留平台原有诊断，并追加 `FORM_HOST_CONTEXT_TRACE`：`stage=handler/compiler`、入参类型、提取后的上下文类型、白名单内的协议键名，以及 `requestId/target/currentSchema/capabilities/supportedActionVersions` 在原始上下文中的键存在标记。`capability_resolution` 单独记录 `missing`、`resolved`、`empty_or_legacy` 或实际校验错误码；键存在不代表授权生效。compiler 记录 `compile_source=handler_snapshot`。不记录字段值、任意业务键名、Schema 内容、用户输入、业务 ID 或令牌，也不把诊断加入 `output` 或业务事件。可从 `pipeline.step.completed` 的 `diagnostics` 或 `specialized_builder.context.snapshot.output_pipeline_result.step_results[].diagnostics` 检查；事件透传以目标平台实际行为为准。handler 诊断同时记录 `native_result_type`，用于确认原生生成 helper 的实际返回类型。完整提案、业务事件和 handler 诊断同时缺失时，先检查是否运行了包含结果对象兼容修复的版本，再检查平台透传；新版本不再输出独立 component，不能用它的缺失判断异常。handler 完整、compiler 标记缺失时，快照绑定仍可正常编译。每轮缺失上下文仍返回澄清，不用默认画布绕过检查。
 
 字段行和属性行都是唯一 actions 草稿的 UI 投影，不单独持有执行副本。选项标签用于展示，真实 value 与其他配置在 payload 中保留；用户编辑写回 payload，不能由卡片文案反推操作。/invoke 幂等键只防重复创建 Run，不能替代 Apply 幂等。标准步骤与业务事件透传、状态/历史持久化、SSE 断线补发及三端应用仍须在目标平台验证，本地检查不等于线上部署。
 

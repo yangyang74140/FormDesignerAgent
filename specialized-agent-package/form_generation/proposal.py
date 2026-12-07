@@ -261,6 +261,17 @@ def host_context_diagnostic(context: Any, stage: str) -> dict[str, Any]:
         "request_id", "schema_version", "current_form_schema", "current_page_schema", "form_schema",
     }
     keys = sorted(key for key in source if isinstance(key, str) and key in known_keys) if isinstance(source, Mapping) else []
+    capabilities = source.get("capabilities") if isinstance(source, Mapping) else None
+    resolved_capabilities = normalized.get("capabilities")
+    profile_diagnostic = getattr(resolved_capabilities, "diagnostic", None)
+    if not isinstance(source, Mapping) or "capabilities" not in source:
+        capability_resolution = "missing"
+    elif profile_diagnostic:
+        capability_resolution = profile_diagnostic[0]
+    elif isinstance(capabilities, Mapping) and capabilities.get("contextVersion") == "form_context.v2":
+        capability_resolution = "resolved"
+    else:
+        capability_resolution = "empty_or_legacy"
     return {
         "code": "FORM_HOST_CONTEXT_TRACE",
         "stage": stage,
@@ -268,9 +279,10 @@ def host_context_diagnostic(context: Any, stage: str) -> dict[str, Any]:
         "context_type": type(source).__name__,
         "keys": keys,
         "present": {
-            key: bool(normalized.get(key))
+            key: key in source if isinstance(source, Mapping) else False
             for key in ("requestId", "target", "currentSchema", "capabilities", "supportedActionVersions")
         },
+        "capability_resolution": capability_resolution,
     }
 
 

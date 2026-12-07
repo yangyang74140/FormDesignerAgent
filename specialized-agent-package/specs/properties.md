@@ -90,7 +90,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 唯一网络输入为 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`；旧v1及完整components/propertyRules/propertyCatalog等静态目录全部拒绝。每轮 `snapshotScope:"full"` 和完整最新 `currentSchema.fields` 必需，包括所有节点、属性、选项、顺序及未保存改动。真实requestId/target/revision/selection、顶层nodePolicies和resolvedProperties继续发送；Agent不从历史提案猜测已修改内容。`snapshotScope`是宿主声明，不替代宿主实时取完整Store及最终Apply并发复验。
 
-包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:bfc2c075a05a001376d341cbefbf34dc97a6c9bd83ed19c3d61de66655410645`，按当前canvas选模式，不依据画布节点猜授权。
+包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed`，按当前canvas选模式，不依据画布节点猜授权。
 
 稳定导出形状：`{format:"designer-capability-profile.v1",profileVersion:"designer-capabilities.v1",propertyRulesRef,profileRef,modes}`。profileRef是按下述规范JSON对 `{profileVersion,propertyRulesRef,modes}` 计算的sha256，绑定全部四模式及底层执行集合；不含schema/node/request/revision。未知或不匹配返回 `CAPABILITY_PROFILE_MISMATCH`，快照声明缺失返回 `FULL_SNAPSHOT_REQUIRED`；旧格式及网络顶层静态版本／命名覆盖返回 `CONTEXT_CONTRACT_UNSUPPORTED`。不接受远端profile下载或任意override，构建期同步命令见包README。
 
@@ -102,7 +102,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 编译器只解析目标实际请求的属性，要求其规范键在已解析profile与本轮收窄后的授权中、operations为该本地定义允许的子集且实际handlerId在内部授权handlers中。公共propertyRules范围与逐属性范围取交集；propertyEditing启用、操作范围及逐动作声明必须同时满足。节点策略、保存锁、引用、设备布局、before/revision及最终候选继续独立复验；普通本地定义绝不自动生成授权。属性执行集合不一致返回 `PROPERTY_DEFINITION_MISMATCH`，操作/内部授权形状非法返回 `INVALID_PROPERTY_GRANT`，缺处理器仍明确拒绝。知识说明不要求宿主读写profile，不因此获得当前值读取或写入能力。
 
-网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。
+网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。按需模型视图的新增属性规则同样受本轮属性范围及依赖约束；完整创建授权只在编译快照中保留，不因宿主新增授权而把全部新增属性注入已限定的模型视图。
 
 ### JSON 输入失败诊断（1.2.51）
 

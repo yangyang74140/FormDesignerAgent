@@ -178,8 +178,9 @@ class CreationPropertiesTests(unittest.TestCase):
         self.assertFalse(field_schema["additionalProperties"])
         self.assertIn("rows", field_schema["properties"])
         self.assertNotIn("label", field_schema["properties"])
-        preview = metadata.model_host_context(host.context)
-        self.assertIn("rows", preview["capabilities"]["components"]["Input.TextArea"]["create"]["properties"])
+        preview = metadata.model_host_context(host.context, {"components": ["Input.TextArea"],
+            "properties": [{"component_name": "Input.TextArea", "property": "rows"}], "node_ids": []})
+        self.assertEqual(list(preview["capabilities"]["components"]["Input.TextArea"]["create"]["properties"]), ["rows"])
         with self.assertRaisesRegex(ValueError, "申请说明.*字段类型"):
             guidance._validate_fields([{**field(), "component_name": {"invalid": "type"}}])
 

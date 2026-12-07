@@ -117,7 +117,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
             if creation_enabled(context) and isinstance(definitions, Mapping):
                 creation_props = {}
                 for prop, definition in definitions.items():
-                    if not locally_creatable(name, prop):
+                    if prop not in requested.get(name, set()) or not locally_creatable(name, prop):
                         continue
                     try:
                         schema = validate_creation_definition(name, prop, definition, context)

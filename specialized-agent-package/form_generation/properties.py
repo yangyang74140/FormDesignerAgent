@@ -17,6 +17,7 @@ import re
 from typing import Any, Mapping
 
 from .host import CapabilityUnavailable, require_component
+from .capability_profile import ResolvedCapabilities
 from .persistence import binding_state
 from .modes import canonical_canvas, require_flow, validate_scope
 from .drafts import set_action_draft
@@ -111,7 +112,11 @@ def _input_json_diagnostic(items: Any, context: Any) -> dict[str, Any] | None:
     else:
         source, failure = "property_request", _json_issue(items)
         if failure is None:
-            source, failure = "host_context", _json_issue(context)
+            if isinstance(context.get("capabilities"), ResolvedCapabilities):
+                untrusted_context = {key: value for key, value in context.items() if key != "capabilities"}
+                source, failure = "host_context", _json_issue(untrusted_context)
+            else:
+                source, failure = "host_context", _json_issue(context)
         if failure is None:
             return None
     reasons = {
