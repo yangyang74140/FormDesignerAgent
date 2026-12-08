@@ -100,6 +100,42 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(props["options"], [{"label": "选项甲", "value": "a"}, {"label": "选项乙", "value": "b"}])
                 self.assertFalse(step.clarification.request.await_args.kwargs["allow_free_text"])
 
+    async def test_conversion_catalog_survives_mixed_compilation_and_confirmation(self):
+        for kind in ("form_actions", "form_changes"):
+            for with_addition in (False, True):
+                with self.subTest(kind=kind, with_addition=with_addition):
+                    context = conversion_context("CheckboxGroup")
+                    context["currentSchema"]["fields"][0]["props"].update(
+                        label="爱好", defaultValue=[], options=[
+                            {"primaryKey": "sing", "label": "唱歌", "value": "唱歌"},
+                            {"primaryKey": "dance", "label": "跳舞", "value": "跳舞"},
+                        ])
+                    before = deepcopy(context)
+                    options = [{"label": value, "value": value} for value in ("唱歌", "跳舞", "运动")]
+                    ir = conversion_ir("SelectMulti", {"options": options, "supportReverseSelect": True})
+                    ir["plan_items"][0]["slots"]["result_kind"] = kind
+                    if with_addition:
+                        ir["plan_items"].append({"capability": "form.add_component", "slots": {"payload": {
+                            "clientRef": "extra", "componentName": "Input",
+                            "props": {"label": "备注", "name": "extra"}, "target": {"kind": "root"}}}})
+                    initial = compile_proposal(context, ir)
+                    self.assertEqual(initial["status"], "needs_clarification", initial)
+                    self.assertNotIn("actions", initial)
+                    result, _ = await self.finish(
+                        context, ir, {"kind": "selected", "selected_option_id": "continue"})
+                    self.assertEqual(result["status"], "ready", result)
+                    catalog = load_compiler_module("proposal").normalize_host_context(context)["capabilities"]["catalogVersion"]
+                    self.assertEqual(result.get("catalogVersion"), catalog)
+                    self.assertEqual(result["actionVersion"], "form_change_actions.v1")
+                    self.assertEqual(result["presentation"]["kind"], "shared.form-change-confirm")
+                    self.assertEqual([action["action"] for action in result["actions"]],
+                                     ["form.convert_component"] + (["form.add_component"] if with_addition else []))
+                    props = result["actions"][0]["payload"]["props"]
+                    self.assertEqual(props["options"], options)
+                    self.assertEqual(props["defaultValue"], [])
+                    self.assertTrue(props["supportReverseSelect"])
+                    self.assertEqual(context, before)
+
     async def test_missing_options_are_completed_then_conversion_is_confirmed(self):
         ir, context = conversion_ir("Radio.Group"), conversion_context()
         initial = compile_proposal(context, ir)

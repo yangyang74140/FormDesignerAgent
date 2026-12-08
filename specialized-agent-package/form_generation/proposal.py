@@ -932,6 +932,8 @@ def _compile_changes(base, slots, items, context):
     if raw:
         temp = deepcopy(base)
         _compile_form_actions(temp, {**slots, "mode": "append"}, raw, context)
+        if "catalogVersion" in temp:
+            base["catalogVersion"] = temp["catalogVersion"]
         for item, action in zip(raw, temp["actions"]):
             compiled[id(item)] = action
     if fields:

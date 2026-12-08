@@ -65,6 +65,10 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 下拉复选的 `selectionLimit` 使用 Agent 同源 `selection-limit` 展示描述，在 ai-chat 现有差异表中显示“是否开启／最多选择数量／提示内容”三行，不修改样式。执行仍是一条成组属性动作，actionId、勾选、payload、before、依赖和宿主能力合同不变；不以展示扩展开放三个底层叶子。缺失、null 与非法空对象不混同，具体规则见[下拉规范](./specs/components/dropdown.md#最多选择数)。Agent 与 ai-chat 须分别加载匹配的更新产物，源码和测试不代表已安装或部署；设计器原有成组执行逻辑无需调整。
 
+## 2026-12-08 组件转换提案目录版本保留
+
+修复 `form_changes` 汇总原始动作时遗漏 `catalogVersion`：单条转换已验证目录并生成版本，但此前汇总仅复制 actions，导致澄清确认后的 ready 提案无法通过 ai-chat 契约校验。现在最终提案保留已编译动作的真实目录版本，覆盖纯转换和转换加新增；不改变动作版本、属性迁移、授权或最终应用确认。ai-chat 对 ready 但契约无效的提案显示生成失败，实时事件及历史恢复保持一致。两端须分别更新构建，源码修复不代表已发布。
+
 ## 2026-12-07 选项属性保存后编辑
 
 四类选项组件 `SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup` 的“自定义选项”（options）、“颜色”（enableColor）和“关联父字段”（relatedParentField），保存或入库后仍可通过原有语义属性路径修改，不再因 saved、disabledName 或 sourceFieldId 拒绝。仅解除这三项语义操作的字段状态锁；不扩大选项增删、业务值／身份修改、原始 options 写入或其他属性权限。宿主授权、节点显式锁、处理器、before／revision、动作依赖及整批候选校验保持。详见[选项族](./specs/components/choice.md)与[下拉组件](./specs/components/dropdown.md#操作与候选状态)。前序版本仅调整 Agent 本地规则；宿主仍可能把旧保存策略导出为节点显式锁，不能仅靠 Agent 例外覆盖。两端须同步真实执行合同并独立验证宿主应用，源码接入不代表部署。
