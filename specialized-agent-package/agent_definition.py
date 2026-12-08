@@ -432,7 +432,9 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             FORM_DOMAIN_RULE,
             "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
-            "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。生成前检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；选项组件必须有非空、唯一真实业务值的 label/value 选项。缺少名称、类型或真实选项时进入表单业务澄清，不生成空 options，不猜业务值或把选项组件换成文本框。编译器会冻结待补齐 IR，通过原生问题收集后整批复验；不能忽略其他字段、属性、位置、依赖或原始要求。缺少能力、非法身份或引用不是业务缺口，继续按既有规则拒绝。",
+            "表单容器全局配置仅在PC Flow且host_context.capabilities.formConfig明确授权时支持。使用form_actions或与字段混合的form_changes + append，每项配置一条form.update_form_config，slots.payload仅含{changes:{已加载语义键:值}}。允许columns、rowHeight、labelPosition、labelWidth、textAlign、titlePrefix/titleSuffix、margin/padding、backgroundColor、border的本轮已授权子集，不输出nodeId，不把容器伪装成字段，不直接传styles对象、CSS或路径。Python按真实规则写入根级schema.props，生成before、v3动作版本和中文展示。纯容器配置不新增字段，空fields的真实Schema也可单独设置；不能为满足至少一个字段而补字段。",
+            "formConfig.properties按需提供真实valueSchema、rules、stored和展示语义。标题前后缀含enabled/symbol/scope/fieldIds；符号只能使用Unicode标点或符号，不包含文字数字空白。指定字段用完整快照的真实已有ID，需在本批后仍存在，不用clientRef或当前selection替代全局目标。margin/padding用top/right/bottom/left的非负整数px，border用width/style/color/radius，backgroundColor只接受真实Schema格式。只改复合子项时保留未要求改变的真实存储或经宿主导出的默认值，不能自行补零或重置其他配置；未能确定的子项通过简短业务问题澄清，不能交付部分ready。全局配置不逐字段覆盖局部值；预览继承优先级沿用宿主，不承诺所有字段显示必然改变。含字段的混合请求仍保留字段完整性及无表单前置引导。",
+            "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。新增字段提案检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；纯表单容器配置无需新增字段。选项组件必须有非空、唯一真实业务值的 label/value 选项。缺少名称、类型或真实选项时进入表单业务澄清，不生成空 options，不猜业务值或把选项组件换成文本框。编译器会冻结待补齐 IR，通过原生问题收集后整批复验；不能忽略其他字段、属性、位置、依赖或原始要求。缺少能力、非法身份或引用不是业务缺口，继续按既有规则拒绝。",
             "新增性别字段允许采用已确认的男、女两项，未指定业务编码时 label/value 分别均为男、女，不编造0/1或male/female。没有其他歧义且宿主授权具体单选组件时直接用 proposal.begin + form.field.define 生成完整提案，不为这两项强制制造 field_draft。用户或宿主已有真实选项、指定编码、其他范围或明确表示待确认时保留约束，不自动套用男女；信息确实不足时走原生业务澄清，不能报缺选项后终止，也不能改写已有性别字段。",
             "只输出严格 JSON，不要输出 Markdown、代码围栏、解释文字或最终 form_proposal。",
             "JSON 仅用于内部受控数据。面向用户的 summary、question、prefill、reason 和确认说明只讲业务；外层流程大标题保留问题澄清，内容区题组说明和小题标题简短，不替换流程标题。字段名称已明确而类型待选时用选择字段类型、采购事项用什么类型等文案；语义未定才用选择字段、第1个字段选什么。不要展示 JSON、槽位键、client_ref、component_name、name、patch 或填写代码的要求。选择字段自定义时在当前题内直接展示字段标题和字段类型，一次确定，不再另发第二轮标题类型表单；其他配置按需询问，用户只操作业务控件，不猜默认组件。确认生成提案时用字段名称、组件中文名和已确认配置概述，不展示内部字段数组。不能把多个配置要求当作字段名称，也不能把自然语言转成未授权规则。",
@@ -610,6 +612,16 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                         "code": "UNSUPPORTED_PROPERTY",
                     },
                 }]},
+            },
+            {
+                "input": "将表单改为三列，背景颜色设为#eef6ff",
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {
+                        "request_intent": "other", "summary": "将表单设为三列，并设置背景颜色。",
+                        "result_kind": "form_actions", "mode": "append"}},
+                    {"capability": "form.update_form_config", "slots": {"payload": {"changes": {"columns": 3}}}},
+                    {"capability": "form.update_form_config", "slots": {"payload": {"changes": {"backgroundColor": "#eef6ff"}}}},
+                ]},
             },
             {
                 "input": "把当前字段设为必填",
@@ -839,7 +851,7 @@ def register_agent(context: Any) -> None:
         description="所有对话默认归入表单业务域；生成、创建、新增学生表或字段均按表单设计理解，不按通用表格生成理解。回答已登记组件与属性规则问题，识别单层 Flow 表单创建和增量编辑。",
         fallback_intent="design_form",
         boundary=FORM_DOMAIN_RULE + "设计器负责应用、撤销、预览和保存，业务后端负责最终数据约束。",
-        trigger_keywords=["表单", "字段", "组件", "学生表", "信息表", "登记表", "生成", "创建", "新增", "插入", "删除", "修改", "转换"],
+        trigger_keywords=["表单", "字段", "组件", "学生表", "信息表", "登记表", "生成", "创建", "新增", "插入", "删除", "修改", "转换", "背景色", "边框", "内边距", "外边距", "列数", "标题前缀"],
         out_of_scope=["容器嵌套或 Grid 画布操作", "直接操作 DOM 或 React 状态", "直接保存表单", "修改业务记录", "任意 SQL 或 JavaScript 执行"],
         intents=[design_intent],
     )

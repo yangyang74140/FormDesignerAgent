@@ -40,7 +40,12 @@ def action_capabilities() -> list[dict[str, Any]]:
     return [
         {
             "capability": name,
-            "semantics": f"生成 {name} 增量动作；payload 只能引用宿主真实节点或本批 clientRef。",
+            "semantics": (
+                "设置表单容器根级配置；payload仅含changes且只含一项已加载的formConfig语义属性，复合值完整表达。"
+                "不带nodeId、不写任意CSS或属性路径，不由模型填写before。"
+                if name == "form.update_form_config" else
+                f"生成 {name} 增量动作；payload 只能引用宿主真实节点或本批 clientRef。"
+            ),
             "slots_schema": {
                 "type": "object", "required": ["payload"],
                 "properties": {"payload": {"type": "object"}, "action_id": {"type": "string"}},

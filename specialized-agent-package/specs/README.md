@@ -17,6 +17,7 @@
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |
 | 新增字段扩展配置、属性澄清及定位诊断 | [新增语义属性](./actions.md#新增组件语义属性2026-12-03) | `creation.py`、`field_property_questions.py`、字段编译与澄清入口 |
 | 组件转换、同名属性迁移与转换前业务确认 | [转换迁移与澄清](./actions.md#转换属性迁移与问题澄清) | `conversion.py`、`conversion_guidance.py` |
+| 表单容器属性、背景及边框 | [表单容器配置](./properties.md#表单容器配置1271) | `form_config.py`、`requirements.py`、`model_context.py`、原始／混合动作编译 |
 
 ## 2026-12-02 创建与属性批量接入
 

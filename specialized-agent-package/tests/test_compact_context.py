@@ -364,6 +364,43 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
 
+    async def test_container_generation_uses_scoped_rules_and_full_independent_snapshot(self):
+        host = compact_host()
+        host["currentSchema"]["props"] = {"columns": 2, "styles": {"paddingTop": 0, "paddingLeft": 24}}
+        before = deepcopy(host)
+        calls = []
+        scope = {"components": [], "properties": [], "node_ids": [],
+                 "form_properties": ["列数", "内边距"]}
+
+        async def generate(**kwargs):
+            calls.append(kwargs)
+            if kwargs["output_type"] == "internal":
+                self.assertIn("formPropertyIndex", kwargs["input_data"]["host_index"])
+                self.assertNotIn("valueSchema", json.dumps(kwargs["input_data"]))
+                return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": scope}, None)
+            visible = kwargs["input_data"]["host_context"]
+            rules = visible["capabilities"]["formConfig"]["properties"]
+            self.assertEqual(set(rules), {"columns", "padding"})
+            self.assertEqual(rules["padding"]["currentValue"], {"top": 0, "right": 16, "bottom": 16, "left": 24})
+            visible["currentSchema"]["props"]["columns"] = 4
+            return kwargs["compiler"]({"plan_items": [
+                {"capability": "proposal.begin", "slots": {
+                    "summary": "调整列数及上内边距", "result_kind": "form_actions", "mode": "append"}},
+                {"capability": "form.update_form_config", "slots": {"payload": {"changes": {"columns": 3}}}},
+                {"capability": "form.update_form_config", "slots": {"payload": {"changes": {
+                    "padding": {"top": 12, "right": 16, "bottom": 16, "left": 24}}}}},
+            ]}, None)
+
+        result = await self.agent.generate_form_proposal(SimpleNamespace(
+            inputs="表单改为三列，上内边距改为12px，其它保持不变", context=host,
+            native_capability=SimpleNamespace(generate=generate)), publish=False)
+        self.assertEqual(len(calls), 2)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actionVersion"], "form_change_actions.v3")
+        self.assertEqual(proposal["actions"][0]["preconditions"]["before"], {"exists": True, "value": 2})
+        self.assertEqual(host, before)
+
     async def test_attachment_aliases_load_value_guidance_and_compile_dependent_changes(self):
         for deny_button in (False, True):
             with self.subTest(deny_button=deny_button):

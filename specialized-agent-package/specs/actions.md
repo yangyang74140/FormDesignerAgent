@@ -148,12 +148,14 @@
 
 | action | 既有 payload | 能力与限制 |
 | --- | --- | --- |
-| `form.update_form_config` | 非空 `changes` | 现有基础检查仅要求映射非空；具体属性及执行语义由宿主验证 |
+| `form.update_form_config` | `changes` 中且仅一项已授权表单语义配置 | 1.2.71 起仅 PC Flow、`form_container_properties.v1` 原子能力及 `form_change_actions.v3`；按真实规则校验值、原始 before 和最终引用，不接受任意映射，详见[容器配置](./properties.md#表单容器配置1271) |
 | `form.set_validation` | 目标引用；`validator` 或 `validatorName` | 受控引用不得悬空；指定校验器必须在宿主目录注册 |
 | `form.upsert_linkage` | 目标引用；`dataSourceId` 或 `dataSource` | 指定数据源必须注册；不得假定服务存在 |
 | `form.set_formula` | 目标引用；`formula`，可含 function/functionName | 不允许直接自引用；指定函数必须注册 |
 
 受控引用键为 fieldId、nodeId、fieldRef、clientRef、sourceFieldId、targetFieldId，不按任意字符串猜引用。2026-12-01 新17类属性组件通过同名定义 `DEFERRED_EXTENSION_ACTIONS` 声明对应目标的公式／关联配置拒绝；通用扩展检查真实 nodeId、fieldId、useSelection、targetFieldId、fieldRef／clientRef 所定位组件，不能借旧动作绕过本地接口暂缓。旧组件未声明此局部限制时保留既有入口。以上三种扩展动作的既有基础校验并非完整严格 payload schema；缺少资源名称不表示执行器接受该语义。必须由真实支持处理器完成完整候选、引用和规则校验，否则不开放能力。
+
+表单容器动作无 nodeId，目标由提案固定 schemaId/baseRevision 决定。仅含容器配置或与字段混合时继续使用 `form_actions`／`form_changes + append`、`form_change_proposal.v1` 和 `shared.form-change-confirm`，包含容器动作的批次统一协商 v3；没有容器动作时不升级。v3 不替代组件创建／属性编辑独立授权，混合新增语义仍须通过 v2 对应的真实创建规则。容器属性各项以三列中文差异只读展示，可独立勾选，不提供值编辑控件，复合项不可拆叶子提交；同项重复、未知键、非法值或无效最终范围整批拒绝。`preconditions.before={exists,value?}` 由编译器从完整快照读取，原状态不放进 payload；display 不参与执行。宿主须依据最终草稿重新校验与原子应用，容器卡原值提交不免除复验。
 
 ## 属性与撤销动作
 

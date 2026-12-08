@@ -26,6 +26,16 @@
 
 指定设计器的 `selection-limit.v1` 已原子写入 maxCountEnable/maxTagCount/maxCountMessage；本次不修改设计器、静态能力profile／指纹或任何执行协议。Agent 与 ai-chat 需分别构建并加载更新产物；历史提案不自动补展示元数据，本地源码接入不代表部署或实际运行时数量校验已验收。
 
+## 2026-12-08 表单容器根级配置
+
+Agent 1.2.71 接入 PC Flow 的11项真实容器语义，范围及精确存储见[属性规范](../specialized-agent-package/specs/properties.md#表单容器配置1271)。设计器补简单背景、边框面板及渲染；属性与样式最终写根级 `schema.props`／`props.styles`，不改写字段局部配置或建立虚构容器节点。真实执行定义、默认值及 `formConfig` 原子授权通过正式四模式 profile 导出，只有 PC Flow 开放；不逐轮传全目录或第二份配置快照。
+
+复用 `form.update_form_config`，payload 只含 `changes` 的一项完整语义值，含该动作的提案使用 `form_change_proposal.v1`、`form_change_actions.v3`、真实 catalogVersion 和 `shared.form-change-confirm`。与字段／属性混批仍需相应独立授权。同项重复、未知属性、非法值、标题范围缺失／引用本批删除或替换节点时整批拒绝；pure config 可修改空字段的真实 Schema，不创建字段。
+
+ai-chat 将这些动作投影到“表单容器”分组，每项独占一行，按“配置项／变更前／变更后”三列表格展示，只允许按 actionId 勾选，不提供容器值编辑控件。`display.properties` 使用已有 version=1.0 元数据，复合 `valueFormat={kind:"object",fields:[{key,label,valueType,options?,storageKey?}]}`；valueType 为 string／number／boolean／string-array。before 的 flat 样式对象按 storageKey 中文投影，缺项显示未设置；目标值按 key 投影，fieldIds 用真实字段中文名称展示，不让用户填写 JSON 或身份。元数据只用于中文差异，不承担执行校验或复制第二份变更值；容器动作按原值提交，混合批次其它动作保留各自确认规则。
+
+原状态仅在 action.preconditions.before，单值为原始存储，前后缀为完整原对象，边距／边框为已存在样式叶子映射。用户确认提交唯一 `{proposal:最终草稿}`，宿主再次验证固定目标、revision、before、v3、真实规则、字段引用与最终候选，然后一次提交、一步撤销；保存另行处理。三端需使用匹配产物，源码、受控模型回归及宿主测试不代替真实平台模型、浏览器和部署验收。
+
 ## 2026-12-07 描述显示方式配置门禁移除
 
 按用户决定，Agent 1.2.66 对已有字段的 descriptionDisplay 修改及新增字段同项配置，不再因表单级 props.extraType、字段保存或入库而拒绝、澄清或要求先改全局。仅在本轮宿主真实授权的组件和操作中写入平铺 text／问号 icon；显式节点只读、合法值、PC Flow已有属性范围、before／revision 和最终草稿复验保持。Agent 提示及知识说明同步去除专属拒绝；不修改已核验能力profile／指纹，不擅自修改表单级属性。查询仍报告真实局部值与有效来源，此修改不宣称宿主显示优先级、实际Apply或部署已经改变；消费端和宿主如另有独立门禁须按各自规约单独核验。

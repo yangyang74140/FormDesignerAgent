@@ -99,12 +99,27 @@ def render_profiles(source, contracts=None):
     modes = source["modes"]
     if not isinstance(modes, dict) or set(modes) != {"pc/flow", "pc/grid", "mobile/flow", "mobile/grid"}:
         raise ValueError("Profile must export all four real modes")
-    for mode in modes.values():
+    for mode_name, mode in modes.items():
         if not isinstance(mode, dict) or set(mode) != {"capabilities", "supportedActionVersions", "supportedProposalVersions"}:
             raise ValueError("Incomplete capability profile mode")
         caps = mode["capabilities"]
         if not isinstance(caps, dict) or any(key in caps for key in ("contextVersion", "nodePolicies", "propertyCatalog")):
             raise ValueError("Profile must contain only canonical static capabilities")
+        form_config = caps.get("formConfig")
+        if form_config is not None:
+            if (mode_name != "pc/flow" or not isinstance(form_config, dict)
+                    or form_config.get("version") != "form_container_properties.v1"
+                    or form_config.get("atomic") is not True
+                    or not isinstance(form_config.get("properties"), dict) or not form_config["properties"]
+                    or "form.update_form_config" not in caps.get("actions", [])
+                    or "form_change_actions.v3" not in caps.get("supportedActionVersions", [])):
+                raise ValueError("Form container configuration requires the real PC Flow v3 contract")
+            for definition in form_config["properties"].values():
+                if (not isinstance(definition, dict) or definition.get("operations") != ["set"]
+                        or not isinstance(definition.get("valueSchema"), dict) or not definition["valueSchema"]
+                        or not isinstance(definition.get("handlerId"), str)
+                        or not isinstance(definition.get("storageKeys"), list) or not definition["storageKeys"]):
+                    raise ValueError("Incomplete form container execution definition")
         rules = caps.get("propertyRules", {})
         if rules.get("definitionRef") != source["propertyRulesRef"]:
             raise ValueError("Mode property rule reference mismatch")

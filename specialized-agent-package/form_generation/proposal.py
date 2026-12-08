@@ -25,6 +25,11 @@ from .creation import (FieldConfigurationError, creation_version, field_properti
                        field_value_error, semantic_creation_in, validate_creation_properties,
                        validate_creation_action_versions)
 from .context_contract import validate_context_contract
+from .form_config import (
+    ACTION as FORM_CONFIG_ACTION, VERSION as FORM_CONFIG_VERSION,
+    display_metadata as form_config_display, snapshot as form_config_snapshot,
+    require_version as require_form_config_version, validate_candidate as validate_form_config_candidate,
+)
 
 FORM_AGENT_PROTOCOL = "form-agent.v1"
 FORM_PROPOSAL_CONTRACT = "form_agent_proposal.v1"
@@ -406,7 +411,10 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     intent = slots.get("request_intent")
     if intent is not None and intent not in ("form_creation", "field_change", "other"):
         raise ValueError("request_intent 不合法")
-    needs_form = has_no_form(context) and (
+    only_form_config = state == "begin" and all(
+        item is state_item or item.get("capability") == FORM_CONFIG_ACTION for item in items
+    ) and any(item.get("capability") == FORM_CONFIG_ACTION for item in items)
+    needs_form = has_no_form(context) and not only_form_config and (
         intent == "field_change"
         or (state == "begin" and (slots.get("mode") == "append" or slots.get("result_kind") in ("form_actions", "form_changes", "property_changes")))
         or (state == "needs_clarification" and (slots.get("clarification_kind") in ("field_addition", "property") or "field_draft" in slots))
@@ -778,10 +786,13 @@ def _compile_form_actions(
     if not change_enabled(context):
         raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主未声明统一变更协议、展示组件及动作版本。")
     version = CHANGE_VERSION
+    has_form_config = any(item["capability"] == FORM_CONFIG_ACTION for item in action_items)
     semantic_creation = semantic_creation_in(action_items, context)
     if semantic_creation:
         version = creation_version(context, "append")
         base["catalogVersion"] = context["capabilities"]["catalogVersion"]
+    if has_form_config:
+        version = FORM_CONFIG_VERSION
     _require_change_target(base)
     actions = []
     batch_refs: set[str] = set()
@@ -820,6 +831,11 @@ def _compile_form_actions(
         node = existing_nodes.get(payload.get("nodeId") or payload.get("fieldId"), {})
         actions.append({"actionId": action_id, "action": action, "payload": payload, "dependsOn": dependencies,
                         "display": component_action_display(action, payload, node)})
+        if action == FORM_CONFIG_ACTION:
+            prop = next(iter(payload["changes"]))
+            actions[-1]["preconditions"] = {"before": form_config_snapshot(prop, context)}
+            actions[-1]["display"]["properties"] = {prop: form_config_display(prop, context)}
+            base["catalogVersion"] = context.get("capabilities", {}).get("catalogVersion")
         if action == "form.convert_component":
             from .conversion import CONVERSION_EFFECT
             actions[-1]["display"]["effects"] = [CONVERSION_EFFECT]
@@ -833,10 +849,17 @@ def _compile_form_actions(
         raise ValueError("增量动作必须使用 append，不能替换已有表单")
     _validate_action_sequence(actions, context)
     if semantic_creation:
-        validate_creation_action_versions(actions, context, "append")
+        validate_creation_action_versions(
+            [action for action in actions if action["action"] != FORM_CONFIG_ACTION], context, "append")
+    if has_form_config:
+        require_form_config_version(context, actions)
+        validate_form_config_candidate(actions, context)
     set_action_draft(
         base, actions, mode="append", action_version=version,
-        kind=CHANGE_KIND, title=_proposal_title(slots, context),
+        kind=CHANGE_KIND, title=(
+            _text(slots.get("title"), "表单容器设置" if all(action["action"] == FORM_CONFIG_ACTION for action in actions) else "表单变更")
+            if has_form_config else _proposal_title(slots, context)
+        ),
     )
     _reject_overlaps(actions)
     base["contractVersion"] = CHANGE_CONTRACT
@@ -870,7 +893,7 @@ def _reject_overlaps(actions):
         node = payload.get("nodeId") or payload.get("fieldId")
         if node:
             by_node.setdefault(node, []).append(action)
-        elif action["action"] != "form.add_component":
+        elif action["action"] not in {"form.add_component", FORM_CONFIG_ACTION}:
             global_actions.append(action)
     if global_actions and len(actions) > 1:
         raise CapabilityUnavailable("CHANGE_OVERLAP", "无法证明表单级或跨字段动作与本批其他动作互不影响，请拆分需求。")
@@ -954,9 +977,17 @@ def _compile_changes(base, slots, items, context):
         for action in actions:
             if action["action"] == "form.add_component":
                 validate_action(action["action"], action["payload"], context, set(), semantic_creation=True)
-        validate_creation_action_versions(actions, context, "append")
+        validate_creation_action_versions(
+            [action for action in actions if action["action"] != FORM_CONFIG_ACTION], context, "append")
+    if any(action["action"] == FORM_CONFIG_ACTION for action in actions):
+        require_form_config_version(context, actions)
+        validate_form_config_candidate(actions, context)
+        version = FORM_CONFIG_VERSION
+        base["catalogVersion"] = context["capabilities"]["catalogVersion"]
     set_action_draft(base, actions, mode="append", action_version=version,
-                     kind=CHANGE_KIND, title=_proposal_title(slots, context))
+                     kind=CHANGE_KIND, title=(
+                         _text(slots.get("title"), "表单容器设置" if all(action["action"] == FORM_CONFIG_ACTION for action in actions) else "表单变更")
+                         if version == FORM_CONFIG_VERSION else _proposal_title(slots, context)))
     base["contractVersion"] = CHANGE_CONTRACT
     return base
 

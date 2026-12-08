@@ -13,6 +13,7 @@ from .modes import CapabilityUnavailable, canonical_canvas, require_flow, valida
 
 def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
     from .proposal import normalize_host_context
+    from .form_config import property_index
     context = normalize_host_context(context)
     catalog = component_catalog(context.get("capabilities"))
     nodes = []
@@ -25,6 +26,7 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
         nodes.append({"nodeId": node_id, "componentName": component,
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
+            "formPropertyIndex": property_index(),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
                 "hostDeclared": name in catalog and catalog[name].get("supported") is not False,
                 **({"propertyIndex": get_component_rules(name).property_name_index()}
@@ -68,6 +70,7 @@ def _property_view(component: str, prop: str, metadata: Mapping[str, Any], conte
 
 def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
     from .proposal import normalize_host_context
+    from .form_config import model_view, property_index
     context = normalize_host_context(context)
     if scope is None:
         catalog = component_catalog(context.get("capabilities"))
@@ -76,6 +79,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
             for name, metadata in catalog.items() if name in PROPERTY_COMPONENTS
             for prop in metadata.get("properties", {})],
             "node_ids": list(node_index(context.get("currentSchema", {}))),
+            "form_properties": list(property_index()) if context.get("capabilities", {}).get("formConfig") else [],
         }
     result = {key: deepcopy(context[key]) for key in (
         "requestId", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
@@ -150,6 +154,15 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
                     unavailable.append({"componentName": name, "property": prop, "reason": str(error)})
         filtered[name] = visible
     result["capabilities"]["components"] = filtered
+    form_properties, form_unavailable = model_view(context, list(scope.get("form_properties", [])))
+    if form_properties:
+        config = caps["formConfig"]
+        result["capabilities"]["formConfig"] = {
+            "version": config["version"], "atomic": config["atomic"], "properties": form_properties,
+        }
+        if "rules" in config:
+            result["capabilities"]["formConfig"]["rules"] = deepcopy(config["rules"])
+    unavailable.extend(form_unavailable)
     result["unavailableRequirements"] = unavailable
     if not scope.get("knowledge_only") and schema.get("fields"):
         from .field_clarification import available_components

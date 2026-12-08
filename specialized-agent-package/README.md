@@ -155,6 +155,14 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 ## 宿主上下文
 
+### 表单容器全局配置（1.2.71）
+
+PC Flow 通过 `form.update_form_config` 支持真实容器面板的11项语义：列数、行高、字段标题位置、字段标题宽度、标题对齐方式、标题前缀、标题后缀、外边距、内边距、背景颜色、边框。属性最终写入 Schema 根级 `props`；边距、背景及边框合并到 `props.styles`，保留无关配置及所有字段。全局配置不改写字段局部属性，实际展示优先级仍由设计器决定；不开放任意 CSS、属性路径、表单描述、移动端或 Grid 配置。
+
+真实执行定义、默认值和 `formConfig={version:"form_container_properties.v1",atomic:true,properties,rules}` 纳入设计器导出的四模式 profile，只在 PC Flow 授权，网络仍仅传 `form_context.v2` 引用与仅收窄限制。第一阶段只提供名称索引，`form_properties` 指定本次规则范围；第二阶段按需投影规则及真实当前值，独立完整快照编译不裁剪。复合子项补全只能使用已有存储和真实导出默认值，缺业务信息先澄清，不省略要求。
+
+每个动作只允许 `payload={changes:{一个语义键:完整值}}`。含容器配置的统一变更使用 `form_change_actions.v3` 和真实 `catalogVersion`，允许字段／属性混批，仍校验相应独立授权；一批同项重复拒绝。`preconditions.before` 保留单值或复合原始存储状态，中文元数据在 `display.properties`，不增加新执行清单。容器确认卡逐项以“配置项／变更前／变更后”三列只读展示，支持勾选，容器值不提供编辑控件。纯配置允许修改空字段的真实 Schema，不自动新增字段；混合字段需求仍遵守无实例引导。宿主须重新验证最终完整草稿、标题范围引用、revision/before 和最终候选，再原子更新、一步撤销，保存独立。三端源码和插件发布、实际模型、浏览器及部署分别验收。
+
 每次 Run 应在顶层 `context` 提供：
 
 - `requestId`：本次业务请求关联 ID。
@@ -271,7 +279,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
-{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:2ca3c29bf578041fade270a9dc83974def90005c893bd22a400d0f0de1201419"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
+{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:fdd98c48b34dbe4903f1efe36056afafccf758cd8e4bc01169b8c780961f5f91"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
 ```
 
 实际请求另含真实target/revision/requestId/selection及节点策略、resolvedProperties等。上例仅展示输入形状，不授权省略并发或节点保护信息。完整画布每轮重新获取，含全部未保存编辑；只有发给模型的内部视图按需投影，编译快照不裁剪。

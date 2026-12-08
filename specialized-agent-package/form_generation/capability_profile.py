@@ -48,12 +48,17 @@ def narrow_capabilities(baseline: Mapping[str, Any], restrictions: Any) -> dict[
                         len(child_path) == 3 and child_path[:2] == ("capabilities", "components")
                         or len(child_path) == 4 and child_path[:2] == ("capabilities", "components") and key in {"create", "writableProps"}
                         or len(child_path) == 5 and child_path[:2] == ("capabilities", "components") and path[-1] == "properties"
+                        or len(child_path) == 4 and child_path[:3] == ("capabilities", "formConfig", "properties")
                         or len(child_path) == 2 and path == ("supportedActionVersions",)
                     )
                     if not removable:
                         _reject("此能力字段不能删除；删除校验范围可能扩大权限。")
                     del result[key]
-                elif child_path in {("capabilities", "fieldNameRules"), ("capabilities", "optionRules"), ("capabilities", "unsupportedIntents")}:
+                elif (child_path in {("capabilities", "fieldNameRules"), ("capabilities", "optionRules"), ("capabilities", "unsupportedIntents")}
+                      or child_path[:2] == ("capabilities", "formConfig") and (
+                          child_path == ("capabilities", "formConfig", "rules")
+                          or len(child_path) == 5 and child_path[2] == "properties"
+                          and key in {"valueSchema", "storageKeys", "handlerId", "label", "defaultValue"})):
                     if not _same_static_value(original[key], value):
                         _reject("不能以收窄覆盖命名约束或不支持清单。")
                 else:

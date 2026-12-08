@@ -15,6 +15,9 @@ _SCOPE_SCHEMA = {"type": "object", "additionalProperties": False,
             "type": "object", "additionalProperties": False, "required": ["component_name", "property"],
             "properties": {"component_name": {"type": "string", "minLength": 1}, "property": {"type": "string", "minLength": 1}}}},
         "node_ids": {"type": "array", "maxItems": 128, "uniqueItems": True, "items": {"type": "string", "minLength": 1}},
+        "form_properties": {"type": "array", "maxItems": 64, "uniqueItems": True,
+                            "items": {"type": "string", "minLength": 1},
+                            "description": "表单容器根级配置的语义键或面板中文名，不是字段组件属性。"},
         "knowledge_only": {"type": "boolean", "description": "仅询问组件或属性的规则与含义时为true。生成表单提案、修改字段、读取当前值、撤销均为false，即使只生成待确认提案也不是知识说明。"},
     }}
 
@@ -29,6 +32,18 @@ def resolve_scope(value: Any, context: Mapping[str, Any]) -> dict[str, Any]:
     nodes = node_index(context.get("currentSchema", {}))
     if set(scope["node_ids"]) - set(nodes):
         raise ValueError("需求分析引用了不存在的节点，不能猜测身份。")
+    if "form_properties" in scope:
+        from .form_config import canonical_property
+        scope["form_properties"] = sorted({canonical_property(prop) for prop in scope["form_properties"]})
+        form_props = context.get("currentSchema", {}).get("props", {})
+        if isinstance(form_props, Mapping):
+            scope_nodes = set(scope["node_ids"])
+            for prop in set(scope["form_properties"]) & {"titlePrefix", "titleSuffix"}:
+                current = form_props.get(prop)
+                ids = current.get("fieldIds", []) if isinstance(current, Mapping) else []
+                if isinstance(ids, list):
+                    scope_nodes.update(node_id for node_id in ids if isinstance(node_id, str) and node_id in nodes)
+            scope["node_ids"] = sorted(scope_nodes)
     names = set(scope["components"])
     names.update(nodes[node_id].get("componentName") for node_id in scope["node_ids"])
     requested = set()
@@ -81,6 +96,7 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             "默认表单业务域，生成学生表指表单，不分析SQL、Excel或输出格式。",
             "只输出{capability,slots}；components使用索引中的组件键，properties使用组件键和用户所指的属性中文名或已知语义键；node_ids只用真实索引身份。",
             "已有字段先从真实节点确定组件类型，再用该组件的 propertyIndex 匹配需求。propertyIndex 的键是语义键，值依次是面板名和识别别名；匹配后在 properties 中填写语义键。索引只用于识别，不代表授权。",
+            "表单容器的列数、行高、全局标题设置、背景、边框和布局间距等通过host_index.formPropertyIndex识别，填入form_properties；不放进字段properties，不伪造容器nodeId，不展开改写所有字段。全局与字段局部配置分开识别，明确要求均保留；未知表单配置也原样列入form_properties供后续拒绝。标题前后缀只对指定字段生效时，真实范围节点一并填node_ids。",
             "用户可能只说目标结果，没有说面板名称。也要列出实现该结果所涉及的属性，例如只允许某类文件或指定生效的文件后缀都涉及上传格式。具体值和依赖由后续规则处理。",
             "保留所有明确要求，未知组件或属性也原样列入范围供后续拒绝，不因未支持而省略。不要把规则范围选择当作属性授权或用户确认。",
             "新建选择需求涉及的实际组件；存在组件歧义时包含合理候选，不默认给所有请求加载全部组件。已有修改根据真实节点类型选择，不按标题猜类型。",
@@ -97,6 +113,9 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             {"input": "把姓名设为必填", "output": {"capability": _CAPABILITY, "slots": {
                 "components": ["Input"], "properties": [{"component_name": "Input", "property": "必填"}],
                 "node_ids": ["索引中姓名字段的真实nodeId"], "knowledge_only": False}}},
+            {"input": "将表单改成三列，所有标题前加★", "output": {"capability": _CAPABILITY, "slots": {
+                "components": [], "properties": [], "node_ids": [],
+                "form_properties": ["columns", "titlePrefix"], "knowledge_only": False}}},
             {"input": "把合同文件的上传大小上限设为200MB，只允许Word文件，按钮文案改为上传合同",
              "output": {"capability": _CAPABILITY, "slots": {
                  "components": ["Upload"], "properties": [
@@ -159,12 +178,24 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
                     references(child)
 
         references(slots)
+        if capability == "form.update_form_config":
+            from .form_config import canonical_property
+            changes = slots.get("payload", {}).get("changes", {})
+            if isinstance(changes, dict) and any(
+                    canonical_property(prop) not in scope.get("form_properties", []) for prop in changes):
+                raise ValueError("最终表单配置请求超出需求分析已加载的表单属性规则范围。")
+            if isinstance(changes, dict):
+                for prop, value in changes.items():
+                    if canonical_property(prop) in {"titlePrefix", "titleSuffix"} and isinstance(value, dict):
+                        for node_id in value.get("fieldIds", []) if isinstance(value.get("fieldIds"), list) else []:
+                            require_node(node_id)
         if capability == "form.field.define":
             require_component(slots.get("component_name"))
         if capability.startswith("form.") and isinstance(slots.get("payload"), dict):
             payload = slots["payload"]
             require_component(payload.get("componentName") or payload.get("targetComponentName"))
-            require_node(target_node_id(payload, context))
+            if capability != "form.update_form_config":
+                require_node(target_node_id(payload, context))
         draft = slots.get("field_draft", {})
         if isinstance(draft, dict) and draft:
             fields, groups = draft.get("fields", []), draft.get("groups", [])

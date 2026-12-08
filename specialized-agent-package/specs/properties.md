@@ -84,6 +84,7 @@
 | `temporal-bound` | valueType=time，labels.disabled/fixed/field/dynamic/current，解释固定、字段和填写时边界；不执行计算 |
 | `choice-options` | fields 为 key/label/valueType（string/boolean/nullable-string），labels.item/items/isColor/nextValueSeed/enabled/disabled，解释选项数组、dataSource 容器或补丁，保留真实身份与业务值 |
 | `choice-default` | multiple 为布尔；用真实选项唯一 value 查找中文文字，区分单选与多选 |
+| `object` | fields 为 key/label/valueType（string/number/boolean/string-array），可带 options、storageKey；after 按 key 读取，before 的原始样式对象按 storageKey 读取，缺项显示未设置。用于容器复合配置的只读中文差异，元数据不授权 |
 
 ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用旧中文摘要。默认选项优先使用同节点同组件的宿主快照，无快照时只读同字段 options 动作的 before；此前选项身份补丁仅影响变更后文字。不能唯一匹配、未知字段、非法结构时整体保留该值，不根据 label/primaryKey 猜业务 value。clear/unset/reset 的操作文案独立保留，不误当成选项值。快照晚到可补入，取得后按本提案冻结，避免画布变化污染 before。
 
@@ -124,6 +125,30 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 属性编译保留 `unsupported/INVALID_INPUT`，但不再把不同失败统称为“不是有限 JSON”。`diagnostics` 的第一项与 `summary` 同源，增加 `diagnosticVersion=property-json.v1`、`source`（`property_request` 为内部 IR 项目数组，`host_context` 为归一化宿主上下文）、`path`、`reason`、`actualType`。深度／数量超限另含实际 `depth/count` 和 `limit`，根容器类型错误另含 `expectedType`。`reason` 区分 `invalid_root_type/max_depth_exceeded/max_items_exceeded/non_finite_number/unsupported_type/non_string_key/forbidden_key`。仅报告按原校验顺序发现的第一处失败，不把尚未检查的数据描述为已通过。
 
 路径从 `$` 开始，数组保留下标；仅显示本地固定协议、组件和语义键。任意业务键、节点 ID、非法键均用 `<key#N>` 代替（N 为该对象中从1起的成员位置），路径超过400字符保留首尾，中段省略。值、类型自定义名称、对象 repr、令牌及整份 IR／快照均不进入诊断。字段已有的业务提案目标仍按原契约保留，不属于新增诊断采集。该诊断沿既有提案和业务事件返回，不添加平台事件、日志或执行动作；失败无可应用草稿。不能由 `INVALID_INPUT` 推断快照缺失、宿主未授权或插件版本过旧，仍须按实际来源及路径核验。本包增加可观测性，不声称已修复线上尚未捕获的具体异常；JSON 预算、能力和保存锁不变。
+
+## 表单容器配置（1.2.71）
+
+本节与字段组件属性独立；只对 PC Flow 的 Schema 根级 `props` 生效，不构造节点，不给 `form.apply_property_change` 虚构 nodeId。真实定义由指定设计器导出为 `capabilities.formConfig`，纳入完整 profileRef；网络不得传第二份目录或状态。`version="form_container_properties.v1"`、`atomic=true`，逐项包含 `label/valueSchema/storageKeys/operations/handlerId/defaultValue`（有真实默认时），`rules` 描述端布局、原始快照、标题范围及保存其它配置。operations 首期仅 set；恢复、清空等仅在可表达为真实合法设置值时使用，不开放通用删除或任意 CSS。
+
+| 语义键 | 标准名称／完整设置值 | 根级存储 |
+| --- | --- | --- |
+| columns | 列数：1、2、3、4 | props.columns |
+| rowHeight | 行高：默认 16px／紧凑 12px／宽松 20px；真实含义为行间距 | props.rowHeight |
+| labelPosition | 字段标题位置：上下 top／左右 left | props.labelPosition |
+| labelWidth | 字段标题宽度：非负安全整数 px | props.labelWidth |
+| textAlign | 标题对齐方式：left／right | props.textAlign |
+| titlePrefix／titleSuffix | 标题前缀／后缀：enabled、symbol、scope（global／fields）、fieldIds | props 同名完整对象 |
+| margin／padding | 外边距／内边距：top、right、bottom、left，非负安全整数 px | props.styles.marginTop／paddingTop 等四方向叶子 |
+| backgroundColor | 背景颜色：#RGB／#RRGGBB／#RRGGBBAA／transparent | props.styles.backgroundColor |
+| border | 边框：width、style（none／solid／dashed／dotted）、color、radius；尺寸为非负安全整数 px，颜色同上 | props.styles.borderWidth／borderStyle／borderColor／borderRadius |
+
+标题符号按 Unicode 码点仅允许 P（标点）和 S（符号），启用时非空；禁用允许空串，但非空仍须校验。fieldIds 不接受 clientRef、猜测或重复身份，均须来自真实已有节点并在最终候选存活；启用 fields 范围至少选择一项。同批删除或替换相关字段不能留下引用。全局设置不逐字段重写标签或覆盖字段配置，局部值与有效展示优先级保持真实设计器行为。
+
+每个 `form.update_form_config` 动作只含 `payload.changes` 的一个规范语义键，复合对象必须完整且无额外字段。before 对基础／背景为原始单值，对前后缀为原始完整对象，对 margin/padding/border 为已有样式叶子组成的 flat 对象；没有任何受影响键时 exists=false。0、空串、false 不能视为不存在，不用默认有效值伪造 before。样式执行按登记映射逐项合并，不替换整包 styles，保留无关叶子。模型视图可用真实导出默认值补出 currentValue，执行 before 仍保留原始存在性。
+
+需求分析的可选 `form_properties` 通过表单名称索引识别，不占字段组件 properties；模型仅获得本轮请求规则，scope 检查不许通过原始动作绕过。未知属性及关闭授权不静默过滤。静态 valueSchema/defaultValue/storageKeys/handlerId/rules 不能通过 restrictions 改写，operations 只能收窄或移除该属性授权。运行期仅使用本轮完整最新 Schema，不读取其他项目文件。
+
+批次要求统一变更契约、v3、真实 catalogVersion 及各动作独立授权。保持 actions 唯一草稿，容器确认按“配置项／变更前／变更后”三列逐项只读展示，支持 actionId 勾选，不提供容器值编辑控件；复合差异用 `display.properties[语义键].valueFormat.kind=object` 的中文子项，fieldIds 用真实字段中文名称展示，不要求业务用户填写 JSON／节点 ID。容器动作原值提交；混合批次其它动作按各自规则处理。宿主始终重新检查最终草稿的 before、revision、授权、引用及候选，整批原子应用、一步撤销，保存另行执行；仅源码接入不证明部署。
 
 ## 宿主目录与策略
 

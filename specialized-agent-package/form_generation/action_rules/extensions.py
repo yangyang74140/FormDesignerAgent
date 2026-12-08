@@ -8,8 +8,8 @@ from ..host import CapabilityUnavailable, target_node_id
 
 
 def validate_config(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
-    if not isinstance(payload.get("changes"), Mapping) or not payload["changes"]:
-        raise ValueError("表单配置动作必须包含 changes")
+    from ..form_config import validate_payload
+    validate_payload(payload, context)
 
 
 def _validate_extension(action: str, payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
