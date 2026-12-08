@@ -1,15 +1,17 @@
 """Hard gates for persisted identities and indivisible replacement proposals."""
 from copy import deepcopy
+from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock
 
-from compiler_package import load_compiler_module
+from compiler_package import load_compiler_module, load_fixture_compiler_module
 from test_form_proposal import compile_items, host_context
 from test_properties import host as property_host, change, run
 
 binding_state = load_compiler_module("persistence").binding_state
 
 
-class ComponentReplacementTests(unittest.TestCase):
+class ComponentReplacementTests(unittest.IsolatedAsyncioTestCase):
     def context(self):
         context = host_context()
         node = context.context["currentSchema"]["fields"][1]
@@ -39,10 +41,16 @@ class ComponentReplacementTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"][0]["code"], code, result)
         self.assertNotIn("actions", result)
 
-    def test_compiles_one_detached_action_with_all_requested_properties(self):
+    async def test_compiles_one_detached_action_with_all_requested_properties(self):
         context = self.context()
         before = deepcopy(context.context)
         result = compile_items(self.items(), context)
+        self.assertEqual(result["status"], "needs_clarification", result)
+        self.assertNotIn("actions", result)
+        context.inputs = {"proposal": result}
+        context.clarification = SimpleNamespace(request=AsyncMock(return_value={
+            "kind": "selected", "selected_option_id": "continue"}))
+        result = (await load_fixture_compiler_module("guidance").collect_guidance(context))["output"]["proposal"]
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(context.context, before)
         self.assertEqual(len(result["actions"]), 1)

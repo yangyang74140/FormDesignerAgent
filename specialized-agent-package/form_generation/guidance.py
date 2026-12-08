@@ -84,6 +84,9 @@ async def collect_guidance(context):
     if not isinstance(data, dict) or not isinstance(data.get("proposal"), dict):
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
     proposal = data["proposal"]
+    if proposal.get("status") == "needs_clarification" and "conversionGuidance" in proposal:
+        from .conversion_guidance import collect_conversion_guidance
+        return await collect_conversion_guidance(context, data)
     if proposal.get("status") == "needs_clarification" and "formCompletion" in proposal:
         from .completion import collect_completion
         return await collect_completion(context, data)

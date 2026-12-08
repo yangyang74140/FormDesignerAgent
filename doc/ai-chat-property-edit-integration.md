@@ -62,7 +62,9 @@ Agent全量686项、SDK主回归46项及末次版本子集回归31项、设计�
 
 三端源码在本机 `FormDesignerAgent`、`form-refactor/ts-ui-ai-form-frontend-refactor` 和 `form-refactor/ai-chat` 接入，完整载荷与边界见[替换契约](../specialized-agent-package/specs/actions.md#组件原子替换与入库硬校验2026-12-03)。没有新增平台事件、远程工具或保存接口；每轮真实 context 提供 bindingState、canConvert、目录版本及 `componentConversion={contractVersion:"component_replacement.v1",atomic:true}`，宿主复验真实绑定和保存基线。sourceFieldId 及任一入库锁优先于未保存标记，原始与语义存储写入共同受保护。
 
-替换仅一条 `form.convert_component`，受控 props 保留一份目标值；ai-chat 从同一动作投影类型差异、全部属性及删除重建影响，整体勾选与确认，不自动调用 Apply。宿主 `component-conversion.ts` 复用真实工厂、创建和语义处理器，保持 root 位置、新节点身份及未入库业务 name，原始专有配置／默认值不自动迁移。字段／公式／联动引用未接入重写时拒绝。缺真实选项先业务澄清，来源与公式等暂缓配置不解除。
+替换仅一条 `form.convert_component`，受控 props 保留一份目标值；ai-chat 从同一动作投影类型差异、全部属性及删除重建影响，整体勾选与确认，不自动调用 Apply。宿主 `component-conversion.ts` 复用真实工厂、创建和语义处理器，保持 root 位置、新节点身份及未入库业务 name。后续 Agent 迁移规则已扩为同名语义属性与兼容静态默认值，排除 name 和身份绑定；目标未登记的专有配置不自动迁移。字段／公式／联动引用未接入重写时拒绝。缺真实选项先业务澄清，来源与公式等暂缓配置不解除。
+
+Agent 新增 `conversion_guidance.py`：涉及四类单／多选组件时先原生引导确认，转多行文本未定行数时问 3／4／6／稍后手动更新；其他不兼容属性逐项业务补齐，可选配置可延期。无动作的 `conversionGuidance` 保留整批冻结 IR、快照指纹及决定，暂停可恢复，不交给普通确认卡当作可执行动作；全部重编译通过才渲染原有 `shared.form-change-confirm`，仍须用户独立确认应用。消费端使用现有原生问答呈现“问题澄清”，不要求填写 JSON；延期项不在最终 props 中，effects 明确待手动更新，宿主工厂仍可能初始化自身默认值。本轮仅修改 Agent，未重新验证外部设计器／ai-chat 对新增迁移组合和问答的实际消费，不能据历史联调记录宣称已经安装或部署。
 
 `createPropertyProposalController` 的现有 request 快照、revision、目录、最终候选、幂等及 Store 历史事务继续生效；转换节点更新 draftFieldIds 和选中态，失败不提交，应用后未保存，可整体一步撤销。保守禁止已入库／未知字段的删除与新增／转换同批，不把普通删除授权当成替换授权；独立删除仍按已有规则。跨轮正常删除不是后续自动重建授权，Agent 不能拆批规避。
 

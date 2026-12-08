@@ -16,6 +16,7 @@
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |
 | 新增字段扩展配置、属性澄清及定位诊断 | [新增语义属性](./actions.md#新增组件语义属性2026-12-03) | `creation.py`、`field_property_questions.py`、字段编译与澄清入口 |
+| 组件转换、同名属性迁移与转换前业务确认 | [转换迁移与澄清](./actions.md#转换属性迁移与问题澄清) | `conversion.py`、`conversion_guidance.py` |
 
 ## 2026-12-02 创建与属性批量接入
 
@@ -38,6 +39,7 @@ form_generation/
 ├── host.py              # 宿主目录和节点身份读取
 ├── persistence.py       # 真实入库证据、替换资格与原始存储写入保护
 ├── conversion.py        # 单动作原子替换授权、迁移及目标属性整批验证
+├── conversion_guidance.py # 整批转换冻结、原生引导确认、属性补齐与延期
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
 ├── capability_profile.py # 已核验静态能力引用、仅收窄限制与完整快照契约
 ├── context_contract.py  # 内部已解析授权与包内执行定义解析

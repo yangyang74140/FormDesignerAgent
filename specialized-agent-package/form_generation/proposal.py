@@ -326,11 +326,14 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
 
 
 def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_confirmed: bool = False,
-                          preserve_unspecified_properties: bool = False) -> dict[str, Any]:
+                          preserve_unspecified_properties: bool = False, _conversion_decisions=None) -> dict[str, Any]:
     """Compile IR, explaining unavailable capabilities without executable actions."""
     try:
-        return _compile_form_proposal(ir_payload, step_context, form_creation_confirmed=form_creation_confirmed,
-                                      preserve_unspecified_properties=preserve_unspecified_properties)
+        result = _compile_form_proposal(ir_payload, step_context, form_creation_confirmed=form_creation_confirmed,
+                                        preserve_unspecified_properties=preserve_unspecified_properties,
+                                        conversion_decisions=_conversion_decisions)
+        from .conversion_guidance import require_conversion_guidance
+        return require_conversion_guidance(ir_payload, step_context, result, _conversion_decisions)
     except FormInformationRequired as error:
         return freeze_completion(ir_payload, normalize_host_context(step_context), error,
                                  form_creation_confirmed=form_creation_confirmed,
@@ -338,6 +341,10 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
     except CapabilityUnavailable as error:
         from .conversion import ConversionInformationRequired
         clarification = isinstance(error, ConversionInformationRequired)
+        if clarification and error.property_name and error.node_id:
+            from .conversion_guidance import freeze_conversion
+            return freeze_conversion(ir_payload, normalize_host_context(step_context), error=error,
+                                     decisions=_conversion_decisions)
         result = _compile_form_proposal({"plan_items": [{
             "capability": "proposal.needs_clarification" if clarification else "proposal.unsupported",
             "slots": {"summary": str(error), "code": error.code, **({"question": str(error)} if clarification else {})},
@@ -350,8 +357,10 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
 
 
 def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_confirmed: bool = False,
-                           preserve_unspecified_properties: bool = False) -> dict[str, Any]:
+                           preserve_unspecified_properties: bool = False, conversion_decisions=None) -> dict[str, Any]:
     context = normalize_host_context(step_context)
+    if conversion_decisions is not None:
+        context["_conversion_decisions"] = conversion_decisions
     items = ir_payload.get("plan_items") if isinstance(ir_payload, Mapping) else None
     if not isinstance(items, list):
         items = [ir_payload]

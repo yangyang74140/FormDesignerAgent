@@ -5,17 +5,85 @@ import re
 
 from .components import FIELD_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from .completion import normalize_field_options
+from .components.validation import Rejected
+from .context_contract import execution_definition
 from .host import CapabilityUnavailable, require_component, target_node_id, validate_writable_props, writable_props
 from .persistence import binding_state, require_replaceable
-from .modes import require_flow
+from .modes import require_flow, validate_scope
 
 CONVERSION_CONTRACT = "component_replacement.v1"
-MIGRATED_PROPERTIES = ("label", "placeholder", "description", "required")
-CONVERSION_EFFECT = "确认后删除旧组件并在原位置重建；节点身份改变，原组件专有配置及默认值不自动迁移；应用后尚未保存，可整体撤销。"
+CONVERSION_EXCLUDED_PROPERTIES = frozenset({"name", "id", "identifiers", "sourceFieldId", "componentName", "disabledName"})
+CONVERSION_QUESTIONS = {"Input.TextArea": {"rows": (3, 4, 6)}}
+CONVERSION_EFFECT = "确认后删除旧组件并在原位置重建；节点身份改变，同名属性按目标规则迁移，数据库字段名称及绑定不作为迁移配置；目标不支持的专有配置不迁移；应用后尚未保存，可整体撤销。"
 
 
 class ConversionInformationRequired(CapabilityUnavailable):
     """A business value can be supplied without relaxing capability checks."""
+
+    def __init__(self, code, message, *, property_name=None):
+        super().__init__(code, message)
+        self.property_name = property_name
+        self.node_id = None
+
+
+def conversion_definition(component, prop, context):
+    caps = context["capabilities"]
+    grant = require_component(component, caps).get("properties", {}).get(prop)
+    if not isinstance(grant, Mapping) or grant.get("supported") is False or grant.get("writable") is False:
+        raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"目标组件不支持或未授权迁移、设置“{prop}”。")
+    if "set" not in grant.get("operations", []):
+        raise CapabilityUnavailable("OPERATION_UNSUPPORTED", f"目标组件未授权设置“{prop}”。")
+    definition = execution_definition(component, prop, grant, caps.get("propertyRules", {}))
+    validate_scope(definition, context, f"{component}.{prop}")
+    return definition
+
+
+def conversion_properties(node, component, explicit, context):
+    """Read semantic snapshots, never copy a raw props object or field identity."""
+    from .components.definitions._shared.choice import MULTI_COMPONENTS, read_options
+
+    source = get_component_rules(node["componentName"])
+    target = get_component_rules(component)
+    deferred = context.get("_conversion_decisions", {}).get("deferred", {}).get(node["id"], [])
+    props, migrated = deepcopy(explicit), set()
+    for prop in source.properties:
+        if prop in CONVERSION_EXCLUDED_PROPERTIES or prop not in target.properties or prop in props or prop in deferred:
+            continue
+        before = source.snapshot(node, prop)
+        if prop == "required" and not before["exists"] and "required" in node.get("props", {}):
+            before = {"exists": True, "value": node["props"]["required"]}
+        if prop == "defaultValue" and node["componentName"] in OPTION_COMPONENTS:
+            if node.get("props", {}).get("defaultValueConfig") == "formula":
+                raise CapabilityUnavailable("UNSUPPORTED_DEFAULT_MODE", "默认值公式暂不支持迁移，不能作为静态默认项转换。")
+            if not before["exists"] and "options" in node.get("props", {}):
+                _, options = read_options(node)
+                active = [item.get("value") for item in options if item.get("activeKey") is True]
+                if node["componentName"] not in MULTI_COMPONENTS and len(active) > 1:
+                    raise CapabilityUnavailable("INVALID_DEFAULT_OPTION", "原单选字段存在多个默认项，不能安全转换。")
+                if active:
+                    before = {"exists": True, "value": active if node["componentName"] in MULTI_COMPONENTS else active[0]}
+        if not before["exists"]:
+            continue
+        value = before["value"]
+        if prop == "options":
+            raw, options = read_options(node)
+            if (isinstance(raw, dict) and set(raw) - {"dataSource", "isColor", "nextValueSeed"}
+                    or any(set(item) - {"label", "value", "primaryKey", "activeKey", "disabled", "color"}
+                           or item.get("disabled") is True or item.get("color") not in (None, "")
+                           for item in options)):
+                raise CapabilityUnavailable(
+                    "CONVERSION_OPTION_METADATA_UNSUPPORTED",
+                    "原选项含停用、颜色、层级、关联或未知配置，当前替换的平面选项合同不能完整保留，尚不能安全转换。",
+                )
+            if any(key in item and type(item[key]) is not bool
+                   for item in options for key in ("activeKey", "disabled")):
+                raise CapabilityUnavailable("INVALID_OPTIONS", "原选项的默认或停用状态无效，不能安全转换。")
+            value = [{key: deepcopy(item.get(key)) for key in ("label", "value")} for item in options]
+        else:
+            value = target.normalize_copy(prop, value)
+        props[prop] = deepcopy(value)
+        migrated.add(prop)
+    return props, migrated
 
 
 def assert_no_replacement_references(node: Mapping[str, Any], context: Mapping[str, Any]) -> None:
@@ -99,24 +167,27 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
         if canonical in props:
             raise CapabilityUnavailable("PROPERTY_CONFLICT", "同一目标属性不能用多个别名重复配置。")
         props[canonical] = deepcopy(value)
-    allowed = writable_props(component, caps, creation=True, context=context)
+    writable_props(component, caps, creation=True, context=context)
     metadata = require_component(component, caps)
     definitions = metadata.get("properties", {})
-    source_rules = get_component_rules(node["componentName"])
-    for prop in MIGRATED_PROPERTIES:
-        if prop not in props and prop in rules.properties and prop in source_rules.properties:
-            before = source_rules.snapshot(node, prop)
-            if before["exists"] and (prop in allowed or prop in definitions):
-                props[prop] = deepcopy(before["value"])
+    props, migrated = conversion_properties(node, component, props, context)
+    for prop in props:
+        if prop not in {"label", "placeholder", "required", "options"} and prop not in definitions:
+            raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"目标组件不支持或未授权迁移、设置“{prop}”。")
     if not isinstance(props.get("label"), str) or not props["label"].strip():
-        raise ConversionInformationRequired("CONVERSION_LABEL_REQUIRED", "请提供目标组件的字段标题。")
+        raise ConversionInformationRequired("CONVERSION_LABEL_REQUIRED", "请提供目标组件的字段标题。", property_name="label")
     candidate = {"id": node_id, "componentName": component,
                  "props": {"name": node.get("props", {}).get("name")}}
     basic = {key: value for key, value in props.items() if key in {"label", "placeholder", "required", "options"}}
     if component in OPTION_COMPONENTS:
+        validate_writable_props(component, {"options": basic.get("options")}, caps, creation=True, context=context)
         if "options" not in basic:
-            raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", "请提供目标组件的真实选项名称和保存值，再确认替换。")
-        basic["options"] = normalize_field_options({"options": basic["options"]}, context)
+            raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", "请提供目标组件的真实选项名称和保存值，再确认替换。", property_name="options")
+        from .completion import FormInformationRequired
+        try:
+            basic["options"] = normalize_field_options({"options": basic["options"]}, context)
+        except FormInformationRequired as error:
+            raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", str(error), property_name="options") from error
         props["options"] = basic["options"]
     elif "options" in basic:
         raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", "目标组件不支持平面选项。")
@@ -130,9 +201,41 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
             rules.validate(candidate, prop, value, definitions.get(prop, {}))
             rules.simulate(candidate, prop, {"exists": True, "value": value})
     advanced = {key: value for key, value in props.items() if key not in basic}
+    for prop in list(advanced):
+        definition = conversion_definition(component, prop, context)
+        equivalent_default = (prop in migrated and "default" in definition
+                              and type(advanced[prop]) is type(definition["default"])
+                              and advanced[prop] == definition["default"])
+        prerequisite = rules.properties.get(prop).prerequisite if prop in rules.properties else None
+        if prerequisite and props.get(prerequisite) is not True and not (prop == "requiredMessage" and not advanced[prop]):
+            if equivalent_default:
+                props.pop(prop)
+                advanced.pop(prop)
+                continue
+            conversion_definition(component, prerequisite, context)
+            from .creation import property_label
+            raise ConversionInformationRequired(
+                "CONVERSION_PROPERTY_CONDITION_REQUIRED",
+                f"保留{property_label(component, prop)}需要开启{property_label(component, prerequisite)}。",
+                property_name=prerequisite,
+            )
+        try:
+            rules.validate(candidate, prop, advanced[prop], definition)
+        except Rejected as error:
+            if equivalent_default and error.code == "INVALID_VALUE":
+                props.pop(prop)
+                advanced.pop(prop)
+                continue
+            if prop in migrated and error.code in {"INVALID_VALUE", "INVALID_DEFAULT", "INVALID_DEFAULT_OPTION"}:
+                raise ConversionInformationRequired(
+                    "CONVERSION_PROPERTY_REQUIRED", "原配置不能直接用于目标组件，请确认此项配置。",
+                    property_name=prop,
+                ) from error
+            raise
     expected_basic = {prop: rules.snapshot(candidate, prop) for prop in basic if prop != "options"}
     if advanced:
         synthetic = deepcopy(dict(context))
+        synthetic.pop("_conversion_decisions", None)
         synthetic["capabilities"].pop("propertyCatalog", None)
         synthetic["capabilities"]["components"] = {component: deepcopy(metadata)}
         synthetic["currentSchema"]["fields"] = [
@@ -149,8 +252,9 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
         result = compile_property_request(items, synthetic, {"proposalId": "replacement-validation"})
         if result["status"] not in ("ready", "no_change"):
             error = result["diagnostics"][0]
-            exception = ConversionInformationRequired if result["status"] == "needs_clarification" else CapabilityUnavailable
-            raise exception(error["code"], error["message"])
+            if result["status"] == "needs_clarification":
+                raise ConversionInformationRequired(error["code"], error["message"])
+            raise CapabilityUnavailable(error["code"], error["message"])
         for action in result.get("actions", []):
             change = action["payload"]
             rules.simulate(candidate, change["property"], {"exists": True, "value": change["value"]})

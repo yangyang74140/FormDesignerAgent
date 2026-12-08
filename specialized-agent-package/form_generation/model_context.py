@@ -94,7 +94,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
         for node in schema.get("fields", [])]
     caps = context.get("capabilities", {})
     result["capabilities"] = {key: deepcopy(caps[key]) for key in (
-        "contextVersion", "catalogVersion", "supportedProposalContracts", "supportedActionVersions", "supportedPresentationKinds", "actions", "propertyEditing", "componentCreation", "unsupportedIntents",
+        "contextVersion", "catalogVersion", "supportedProposalContracts", "supportedActionVersions", "supportedPresentationKinds", "actions", "propertyEditing", "componentCreation", "componentConversion", "unsupportedIntents",
         "validators", "validationCatalog", "remoteValidators", "functions", "formulaFunctions", "functionCatalog", "dataSources", "dataSourceCatalog", "queries") if key in caps}
     result["resolvedProperties"] = {key: deepcopy(value) for key, value in context.get("resolvedProperties", {}).items() if key in nodes}
     result["nodePolicies"] = {key: deepcopy(value) for key, value in context.get("nodePolicies", {}).items() if key in nodes}

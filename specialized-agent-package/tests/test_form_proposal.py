@@ -186,7 +186,9 @@ class FormProposalCompilerTests(unittest.TestCase):
                 "props": {"options": [{"label": "类型一", "value": "类型一"}]},
             }}},
         ])
-        self.assertEqual(ready["status"], "ready")
+        self.assertEqual(ready["status"], "needs_clarification")
+        self.assertEqual(ready["clarificationKind"], "component_conversion")
+        assert_non_executable(self, ready)
         rejected = compile_items([
                 {"capability": "proposal.begin", "slots": {"summary": "转换已保存字段", "result_kind": "form_actions"}},
                 {"capability": "form.convert_component", "slots": {"payload": {

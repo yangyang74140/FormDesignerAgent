@@ -269,7 +269,7 @@ async def prepare_confirmed_requirement(step_context: Any) -> Any:
     output.pop("confirmed_requirement_analysis", None)
     output["proposal"] = result["output"]["form_proposal"]
     output["diagnostics"] = result.get("diagnostics", [])
-    if "formCompletion" in output["proposal"]:
+    if "formCompletion" in output["proposal"] or "conversionGuidance" in output["proposal"]:
         output["completionPending"] = True
     return {"status": "completed", "output": output}
 
@@ -279,8 +279,12 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
     if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
     if data.get("completionPending"):
-        from .form_generation.completion import collect_completion
-        collected = await collect_completion(step_context, data)
+        if "conversionGuidance" in data["proposal"]:
+            from .form_generation.conversion_guidance import collect_conversion_guidance
+            collected = await collect_conversion_guidance(step_context, data)
+        else:
+            from .form_generation.completion import collect_completion
+            collected = await collect_completion(step_context, data)
         if not _completed(collected):
             return collected
         data = collected["output"]
@@ -341,6 +345,13 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
         return result
     proposal = result["output"]["form_proposal"]
     diagnostics = result["diagnostics"]
+    if proposal.get("status") == "needs_clarification" and "conversionGuidance" in proposal:
+        from .form_generation.conversion_guidance import collect_conversion_guidance
+        collected = await collect_conversion_guidance(step_context, {"proposal": proposal, "diagnostics": diagnostics,
+                                                                     "original_input": original_input})
+        if not _completed(collected):
+            return collected
+        proposal = collected["output"]["proposal"]
     if proposal.get("status") == "needs_clarification" and "formCompletion" in proposal:
         from .form_generation.completion import collect_completion
         collected = await collect_completion(step_context, {"proposal": proposal, "diagnostics": diagnostics,
@@ -489,7 +500,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "本轮上下文包括 resolvedProperties、history 和 nodePolicies；按属性视图中的有效 savedLock 遵守保存状态限制，editableAfterSave=true 的属性不因已保存而预先拒绝；节点显式锁、设备和布局限制仍不能绕过。最终动作只在宿主声明支持的协议版本下生成。" ,
             "当前组件绑定发送时 selection.nodeId；无选择且目标依赖当前组件时必须澄清。",
             "首期不生成容器、槽位或 Grid 目标；最终只返回 actions 草稿，presentation 只声明注册 kind 和标题，用户确认后才由宿主应用，不直接替换画布或保存。",
-            "字段类型转换使用单条 form.convert_component，payload={nodeId,componentName,props}；props 使用目标组件语义属性名，options 为用户真实 label/value 数组，不能写 name、ID、sourceFieldId 或复制旧 props。入库状态以宿主真实绑定为准，有 sourceFieldId 或任一入库锁时禁止转换，也禁止用删除加新增绕过；未知状态不猜。仅 componentConversion 明确声明 component_replacement.v1、atomic=true 且节点 canConvert=true 时生成替换。标题、占位提示、描述和已存储必填按兼容规则迁移，其他专有配置及默认值不自动迁移；缺真实选项先业务澄清，全部目标属性通过整批校验后才交付不可拆分的替换确认，确认前不改画布。类型不变走普通属性修改。",
+            "字段类型转换使用单条 form.convert_component，payload={nodeId,componentName,props}；props 使用目标组件语义属性名，不能写 name、ID、sourceFieldId 或复制旧 props。入库状态以宿主真实绑定为准，有 sourceFieldId 或任一入库锁时禁止转换，也禁止用删除加新增绕过；未知状态不猜。仅 componentConversion 明确声明 component_replacement.v1、atomic=true 且节点 canConvert=true 时生成替换。除数据库字段名称name和受保护身份外，同名语义属性由Python读取真实快照并按目标规则迁移，包括兼容的静态默认值；不猜值、不把完整旧props传入模型IR。选项为真实label/value，单选和多选类转换必须经原生问题澄清确认，模型不得自行声明已确认或跳过引导。转多行文本未定行数时由Python询问3、4、6及稍后手动更新；其他迁移歧义继续业务补齐，仅可选配置可明确延期，核心标题、类型及真实选项不能跳过。全部目标属性通过整批校验后交付不可拆分的替换提案，仍须用户另行确认应用；类型不变走普通属性修改。",
             "规则和公式只能引用真实字段或本批 clientRef，不得生成 SQL、eval、JavaScript 或未注册函数。",
             "executionResult 为 applied 前只能说已生成提案；applied 也不能声称已保存。conflict 时必须刷新上下文。",
             "不要虚构组件、属性、事件、函数、接口、人员 ID、地区编码或数据库字段。",

@@ -136,6 +136,9 @@ def validate_convert(payload: dict[str, Any], context: Mapping[str, Any], nodes:
     from ..components.validation import Rejected
     try:
         validate_conversion(payload, context, nodes)
+    except ConversionInformationRequired as error:
+        error.node_id = target_node_id(payload, context)
+        raise
     except Rejected as error:
         exception = ConversionInformationRequired if error.clarify else CapabilityUnavailable
         raise exception(error.code, error.message) from error
