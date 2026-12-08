@@ -96,8 +96,13 @@ def assert_action_draft(test, proposal, kind=None, property_actions=False):
         else:
             test.assertTrue({"selectedByDefault"} <= set(action["display"]) <= {"selectedByDefault", "properties"})
             if "properties" in action["display"]:
-                test.assertIn(action["action"], {"form.update_component", "form.update_component_options"})
-                keys = action["payload"].get("changes", {}) if action["action"] == "form.update_component" else {"options"}
+                test.assertIn(action["action"], {"form.add_component", "form.update_component", "form.update_component_options"})
+                if action["action"] == "form.add_component":
+                    keys = action["payload"]["props"]
+                elif action["action"] == "form.update_component":
+                    keys = action["payload"]["changes"]
+                else:
+                    keys = {"options"}
                 test.assertTrue(set(action["display"]["properties"]) <= set(keys))
                 for metadata in action["display"]["properties"].values():
                     test.assertEqual(metadata["version"], "1.0")

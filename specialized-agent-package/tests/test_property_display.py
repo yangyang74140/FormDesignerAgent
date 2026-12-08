@@ -71,6 +71,58 @@ class PropertyDisplayTests(unittest.TestCase):
             descriptor = COMPONENTS.get_component_rules(component).display_metadata("defaultValue")["valueFormat"]
             self.assertIs(descriptor["multiple"], component in {"CheckboxGroup", "SelectMulti"})
 
+    def test_date_compound_metadata_preserves_executable_values_and_dependencies(self):
+        from test_date_conversion import compile_changes
+        values = {
+            "format": "YYYY-MM-DD HH:mm",
+            "defaultValue": {"mode": "custom", "value": "2026-12-09 09:30"},
+            "disabledDays": {"enabled": True, "days": ["1", "2", "3", "4", "5"]},
+            "minTimeCondition": {"enabled": True, "source": "fixed", "fixedValue": "2026-12-01 00:00"},
+            "maxTimeCondition": {"enabled": True, "source": "fixed", "fixedValue": "2026-12-31 23:59"},
+        }
+        result = compile_changes([change(prop, value) for prop, value in values.items()])
+        self.assertEqual(result["status"], "ready", result)
+        actions = {action["payload"]["property"]: action for action in result["actions"]}
+        for prop, kind in (("defaultValue", "modeled-default"), ("disabledDays", "weekdays"),
+                           ("minTimeCondition", "temporal-bound"), ("maxTimeCondition", "temporal-bound")):
+            action = actions[prop]
+            descriptor = action["display"]["property"]["valueFormat"]
+            self.assertEqual(descriptor["kind"], kind)
+            self.assertEqual(action["payload"]["value"], values[prop])
+            self.assertIn(actions["format"]["actionId"], action["dependsOn"])
+            self.assertNotIn("after", action["display"]["property"])
+        default = actions["defaultValue"]["display"]["property"]["valueFormat"]
+        self.assertEqual(default["valueType"], "date")
+        self.assertIn({"value": "systemDate", "label": "系统日期"}, default["modes"])
+        bound = actions["minTimeCondition"]["display"]["property"]["valueFormat"]
+        self.assertEqual(bound["valueType"], "date")
+        self.assertEqual(len(bound["anchors"]), 6)
+        self.assertEqual(len(bound["units"]), 5)
+        weekdays = actions["disabledDays"]["display"]["property"]["valueFormat"]
+        self.assertEqual(weekdays["options"][0], {"value": "1", "label": "周一"})
+        self.assertEqual(weekdays["options"][-1], {"value": "0", "label": "周日"})
+        self.assertNotIn("valueFormat", COMPONENTS.get_component_rules("TimePicker").display_metadata("format"))
+
+    def test_creation_emits_the_same_rule_metadata_for_flat_semantic_props(self):
+        from test_field_creation_properties import context, field, items
+        from test_form_proposal import compile_items
+        from test_change_contract import compile_work
+
+        host_context = context()
+        value = field("DatePicker", format="YYYY")
+        result = compile_items(items(value), host_context)
+        self.assertEqual(result["status"], "ready", result)
+        action = result["actions"][0]
+        self.assertEqual(action["display"]["properties"]["format"],
+                         COMPONENTS.get_component_rules("DatePicker").display_metadata("format"))
+        raw = compile_work([{"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": "raw_date", "componentName": "DatePicker", "target": {"kind": "root"},
+            "props": {"label": "日期", "name": "raw_date", "format": "YYYY"},
+        }}}], host_context.context)
+        self.assertEqual(raw["status"], "ready", raw)
+        self.assertEqual(raw["actions"][0]["display"]["properties"]["format"],
+                         action["display"]["properties"]["format"])
+
     def test_existing_field_actions_reuse_the_same_metadata_without_expanding_writes(self):
         from test_change_contract import compile_work, context
 

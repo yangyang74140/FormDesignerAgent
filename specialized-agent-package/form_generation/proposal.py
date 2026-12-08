@@ -44,7 +44,8 @@ _FIELD_CAPABILITY = "form.field.define"
 _FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
-def proposal_capabilities(context: Mapping[str, Any] | None = None, *, components: list[str] | None = None) -> list[dict[str, Any]]:
+def proposal_capabilities(context: Mapping[str, Any] | None = None, *, components: list[str] | None = None,
+                          properties: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
     """Return controlled IR, narrowing generation to the current host catalog."""
     context = normalize_host_context(context) if context is not None else None
     available = component_names(context.get("capabilities")) if context is not None else set(CREATION_COMPONENTS)
@@ -116,7 +117,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
                     "name": {"type": "string"},
                     "required": {"type": "boolean"},
                     "placeholder": {"type": "string"},
-                    "properties": field_properties_schema(context),
+                    "properties": field_properties_schema(context, components=components, properties=properties),
                     "options": {
                         "type": "array",
                         "items": {
@@ -233,7 +234,9 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
     for entry in capabilities:
         if entry["capability"] in _STATE_CAPABILITIES:
             schema = entry["slots_schema"]
-            schema["properties"]["field_requirements"] = requirements_schema(context)
+            if context is None or has_no_form(context):
+                schema["properties"]["field_requirements"] = requirements_schema(
+                    context, components=components, properties=properties)
             schema["properties"]["request_intent"] = {
                 "type": "string", "enum": ["form_creation", "field_change", "other"],
                 "description": "根据原始需求分类：生成表单、增删改字段或其他；不能因画布为空将字段操作改判为生成表单。",
@@ -590,6 +593,9 @@ def _compile_form_fields(
                 "props": deepcopy(field["props"]),
                 "target": {"kind": "root", "index": position},
             },
+            "display": component_action_display("form.add_component", {
+                "componentName": field["componentName"], "props": field["props"],
+            }, field),
         })
 
     if any(item.get("slots", {}).get("properties") for item in field_items):

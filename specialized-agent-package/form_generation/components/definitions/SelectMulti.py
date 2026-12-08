@@ -5,7 +5,7 @@ from typing import Any, Mapping
 
 from ..common import PropertyRule, boolean, number
 from ._shared import choice
-from ._shared.display_formats import choice_default
+from ._shared.display_formats import choice_default, selection_limit
 from ..validation import reject, validate_schema
 from ._shared.choice import effects, matches, read_options, validate_compound
 
@@ -20,7 +20,7 @@ PROPERTIES = {
     "selectionLimit": PropertyRule(
         handler_required=True, reset=None, has_reset=True,
         unvalidated_operations=("clear", "reset"), label="最多选择数",
-        aliases=("选择数量限制",),
+        aliases=("选择数量限制",), value_format=selection_limit(),
         description="对应校验面板的最多选择数开关、数量和提示内容，成组设置 {count:1至1000整数,message?:最多200字字符串}；clear/reset 为 null，关闭并删除数量和提示；最终默认选项数不能超过限制；它是校验上限，不控制输入框标签折叠数量；真实宿主只开放此复合入口",
     ),
     "selectAll": boolean(

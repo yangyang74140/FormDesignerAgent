@@ -5,8 +5,10 @@ from copy import deepcopy
 import hashlib
 import json
 
+ANALYZE_STEP = "form_requirement_analysis"
 PREPARE_STEP = "form_requirement_preparation"
 GUIDANCE_STEP = "form_requirement_confirmation"
+CONFIRMED_ANALYZE_STEP = "form_confirmed_requirement_analysis"
 VALIDATE_STEP = "form_proposal_revalidation"
 GUIDANCE_CONTRACT = "form_requirement_context.v1"
 FORM_CREATION_KIND = "form_creation_required"

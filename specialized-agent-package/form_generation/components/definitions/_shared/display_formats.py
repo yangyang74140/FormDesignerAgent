@@ -27,10 +27,35 @@ def numeric_range() -> dict[str, Any]:
     }}
 
 
+def selection_limit() -> dict[str, Any]:
+    return {"kind": "selection-limit", "labels": {
+        "enabledField": "是否开启", "count": "最多选择数量", "message": "提示内容",
+        "enabled": "开启", "disabled": "关闭",
+    }}
+
+
 def temporal_bound(value_type: str) -> dict[str, Any]:
-    return {"kind": "temporal-bound", "valueType": value_type, "labels": {
+    descriptor = {"kind": "temporal-bound", "valueType": value_type, "labels": {
         "disabled": "关闭", "fixed": "固定值", "field": "字段值", "dynamic": "动态值", "current": "填写时",
     }}
+    if value_type == "date":
+        descriptor["labels"].update(before="填写前", after="填写后")
+        descriptor["anchors"] = [{"value": value, "label": label} for value, label in (
+            ("today", "当天"), ("currentWeek", "当周"), ("currentMonth", "当月"),
+            ("nextMonth", "下月"), ("currentQuarter", "当季"), ("currentYear", "当年"),
+        )]
+        descriptor["units"] = [{"value": value, "label": label} for value, label in (
+            ("day", "天"), ("week", "周"), ("month", "月"), ("quarter", "季"), ("year", "年"),
+        )]
+    return descriptor
+
+
+def weekdays() -> dict[str, Any]:
+    return {"kind": "weekdays", "labels": {"enabled": "开启", "disabled": "关闭"},
+            "options": [{"value": value, "label": label} for value, label in (
+                ("1", "周一"), ("2", "周二"), ("3", "周三"), ("4", "周四"),
+                ("5", "周五"), ("6", "周六"), ("0", "周日"),
+            )]}
 
 
 def choice_options() -> dict[str, Any]:

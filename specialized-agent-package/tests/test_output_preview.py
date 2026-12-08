@@ -50,7 +50,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         cls.analysis = patch.object(cls.agent, "analyze_requirements", fixture_analysis)
         cls.analysis.start()
         cls.addClassCleanup(cls.analysis.stop)
-        for name in ("generate_form_proposal", "prepare_form_requirement", "collect_guidance", "generate_confirmed_proposal"):
+        for name in ("analyze_form_requirement", "prepare_form_requirement", "collect_guidance",
+                     "analyze_confirmed_requirement", "prepare_confirmed_requirement",
+                     "generate_form_proposal", "generate_confirmed_proposal"):
             original = getattr(cls.agent, name)
             patched = patch.object(cls.agent, name, fixture_agent_entry(original, package_name + ".form_generation"))
             patched.start()
@@ -84,7 +86,13 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())
         steps = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
-        self.assertEqual(list(steps), [self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP, self.agent.VALIDATE_STEP, self.agent.FORM_PROPOSAL_STEP])
+        self.assertEqual(list(steps), [self.agent.ANALYZE_STEP, self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP,
+                                       self.agent.CONFIRMED_ANALYZE_STEP, self.agent.VALIDATE_STEP, self.agent.FORM_PROPOSAL_STEP])
+        self.assertEqual(steps[self.agent.ANALYZE_STEP]["input_from"], "original_input")
+        self.assertEqual(steps[self.agent.ANALYZE_STEP]["output_type"], "internal")
+        self.assertEqual(steps[self.agent.PREPARE_STEP]["input_from"], "previous_step")
+        self.assertEqual(steps[self.agent.CONFIRMED_ANALYZE_STEP]["output_type"], "internal")
+        self.assertEqual(steps[self.agent.CONFIRMED_ANALYZE_STEP]["input_from"], "previous_step")
         self.assertEqual(steps[self.agent.PREPARE_STEP]["output_visibility"], "internal")
         self.assertEqual(steps[self.agent.GUIDANCE_STEP]["input_from"], "previous_step")
         self.assertEqual(steps[self.agent.GUIDANCE_STEP]["output_visibility"], "internal")
@@ -101,7 +109,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         pipeline = pipelines[self.agent.FORM_PROPOSAL_PIPELINE]
         self.assertEqual(pipeline["artifact_kind"], "form_proposal")
         self.assertEqual(pipeline["final_contract"], self.agent.FORM_PROPOSAL_CONTRACT)
-        self.assertEqual(pipeline["steps"], [self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP, self.agent.VALIDATE_STEP, self.agent.FORM_PROPOSAL_STEP])
+        self.assertEqual(pipeline["steps"], list(steps))
 
     async def test_guidance_pipeline_preserves_request_and_emits_only_final(self):
         from test_form_field_list import blank_context

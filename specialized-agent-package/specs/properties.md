@@ -80,13 +80,14 @@
 | `text-length` | labels.enabled/disabled/limit，解释标量上限或 stored 的 enabled/maxLength；保留关闭与阈值 |
 | `format-validation` | noneValue、options、labels.message/inactive，解释 format/message；none 下保留提示并标为不生效 |
 | `numeric-range` | labels.min/max/message/inclusive/disabled，逐侧解释 value/message，保留零、不进行百分比换算 |
+| `selection-limit` | labels.enabledField/count/message/enabled/disabled，将同一数量限制动作投影为“是否开启／最多选择数量／提示内容”三行；对象为开启、null 为关闭、缺失为未设置，不把非法空对象当作关闭 |
 | `temporal-bound` | valueType=time，labels.disabled/fixed/field/dynamic/current，解释固定、字段和填写时边界；不执行计算 |
 | `choice-options` | fields 为 key/label/valueType（string/boolean/nullable-string），labels.item/items/isColor/nextValueSeed/enabled/disabled，解释选项数组、dataSource 容器或补丁，保留真实身份与业务值 |
 | `choice-default` | multiple 为布尔；用真实选项唯一 value 查找中文文字，区分单选与多选 |
 
 ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用旧中文摘要。默认选项优先使用同节点同组件的宿主快照，无快照时只读同字段 options 动作的 before；此前选项身份补丁仅影响变更后文字。不能唯一匹配、未知字段、非法结构时整体保留该值，不根据 label/primaryKey 猜业务 value。clear/unset/reset 的操作文案独立保留，不误当成选项值。快照晚到可补入，取得后按本提案冻结，避免画布变化污染 before。
 
-普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={原始属性键: 同结构描述}`，同样由目标真实组件的规则生成，只包含本动作涉及且已知的配置。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
+`form.add_component`、普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={配置键: 同结构描述}`，同样由真实组件的规则生成，只包含本动作涉及且已知的配置。新增按 payload.componentName 取规则，字段 IR 和原始新增均只描述唯一 payload.props 中的已知键；普通修改描述 payload.changes 或 options。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.props/changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
 
 元数据版本未知、缺失或校验不通过时，确认卡按项回退原属性键与通用原值，不恢复旧的按组件翻译白名单。描述校验限制深度10、总节点4096、单容器1000项（对象100键）、单字符串4096字符；不执行或渲染为 HTML。宿主只允许此展示字段通过 JSON 封装检查，执行完全忽略它；伪造中文不能改变 payload 类型、枚举、授权、before、固定身份、revision 或原子校验。
 
@@ -113,6 +114,10 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 编译器只解析目标实际请求的属性，要求其规范键在已解析profile与本轮收窄后的授权中、operations为该本地定义允许的子集且实际handlerId在内部授权handlers中。公共propertyRules范围与逐属性范围取交集；propertyEditing启用、操作范围及逐动作声明必须同时满足。节点策略、保存锁、引用、设备布局、before/revision及最终候选继续独立复验；普通本地定义绝不自动生成授权。属性执行集合不一致返回 `PROPERTY_DEFINITION_MISMATCH`，操作/内部授权形状非法返回 `INVALID_PROPERTY_GRANT`，缺处理器仍明确拒绝。知识说明不要求宿主读写profile，不因此获得当前值读取或写入能力。
 
 网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。按需模型视图的新增属性规则同样受本轮属性范围及依赖约束；完整创建授权只在编译快照中保留，不因宿主新增授权而把全部新增属性注入已限定的模型视图。
+
+1.2.73 将上述按需边界同步到整个 Native Capability 请求：`allowed_capabilities` 中的字段定义、字段澄清及无表单字段要求均只加载需求范围内组件的属性 Schema；已有表单不携无表单专用 `field_requirements`，不减少原有字段新增、混合修改或澄清能力。`original_input` 若为含 `user_input` 和平台编排键的信封，只投影用户原文；独立 `context` 仍是完整权威快照，内部计划不冒充用户要求。回归预算涵盖菜单、输入、提示和示例；不添加平台超时参数或心跳事件。
+
+1.2.74 将轻量需求分析注册为独立 internal Pipeline step，方案生成消费已校验 scope，不在同一步重复分析。普通场景答案的分析与复验也分步；检查点以完整归一化宿主指纹绑定原始业务要求，生成前仍从独立 `context` 核验完整最新画布、策略及授权。快照／要求不匹配返回 `form_requirement_analysis_stale`，不复用旧画布或降级授权。检查点不携完整画布、静态目录或令牌，不属于最终提案合同；平台自行产生真实步骤生命周期，Agent不发伪进度或心跳。时间驱动回归不代表真实模型或发布环境通过，验收边界见包README。
 
 ### JSON 输入失败诊断（1.2.51）
 

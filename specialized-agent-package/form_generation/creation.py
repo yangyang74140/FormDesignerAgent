@@ -175,14 +175,17 @@ def creation_definitions(component, context):
     return definitions
 
 
-def field_properties_schema(context=None):
+def field_properties_schema(context=None, *, components=None, properties=None):
     """Narrow model suggestions; the compiler still validates each component."""
     from .host import component_catalog
     schemas = {}
+    requested = None if properties is None else {
+        (item["component_name"], item["property"]) for item in properties
+    }
     if context is None:
         return {"type": "object", "properties": {}, "additionalProperties": False}
     for component in component_catalog(context.get("capabilities")):
-        if component not in PROPERTY_COMPONENTS:
+        if component not in PROPERTY_COMPONENTS or components is not None and component not in components:
             continue
         rules = get_component_rules(component)
         try:
@@ -190,6 +193,8 @@ def field_properties_schema(context=None):
         except CapabilityUnavailable:
             continue
         for prop, definition in definitions.items():
+            if requested is not None and (component, prop) not in requested:
+                continue
             if not locally_creatable(component, prop) or not isinstance(definition, Mapping):
                 continue
             try:

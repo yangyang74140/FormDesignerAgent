@@ -90,6 +90,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 最终 output 固定为 `{form_proposal: proposal}`；保留既有 `protocol/contractVersion`，`schemaVersion` 只作可选画布元数据。修改提案的 `mode/actionVersion/actions` 均位于 proposal 顶层，不再输出 `result`、`validation` 或重复字段/变更清单。
 - 每条动作为 `{actionId, action, payload, dependsOn, display}`；`dependsOn` 是 actionId 数组，`display.selectedByDefault` 为布尔值。属性变更另有 `preconditions.before={exists,value?}`；原状态只保留在此处，新值只保留在 payload。可选 `display.effects` 仅解释派生影响，不复制目标新值或执行指令。属性动作的 `display.property={version:"1.0",label,options?,valueFormat?}` 由 Agent 规则确定性生成，仅提供中文展示元数据；ai-chat 通用投影，不再按组件重复维护属性翻译。普通字段修改的 `display.properties` 按原始属性键复用同结构规则，不维护另一份中文字典。实际新值仍只在 payload，宿主忽略展示元数据执行，独立打包的三端须分别更新。
 - 普通修改确认的 presentation 仅含 `kind/title`：新建使用 `shared.form-create-confirm`；已有表单的字段、属性和混合变更使用 `shared.form-change-confirm`。只读 `component_property_query` 保留 `readOnly/items` 且不含动作；`component_property_undo` 保留专用撤销展示，动作仍在顶层，不转普通确认卡。
+- 2026-12-08 用户确认：下拉复选“最多选择数”在原差异表用“是否开启／最多选择数量／提示内容”三行展示，不改样式。Agent 提供同源展示描述，ai-chat 通用投影；仍是一条 selectionLimit 动作、一个勾选单位与成组校验／原子提交，不拆底层叶子，不把缺失或非法空对象当作关闭。详情见包内下拉规范。
 - 保留现有表单动作名称和语义，包括组件生命周期动作及 `form.apply_property_change`、`form.undo_property_transaction`；不另造同义名，不混用页面动作。模型输入 IR 不因输出调整而变化。
 - `set/copy` 的新值位于 payload.value；`clear/unset/reset` 不带 value，具体语义由已支持的组件规则与宿主处理器决定。不能附加 after 或第二份目标新值。
 - ai-chat 编辑唯一 actions 草稿，以 actionId 勾选，提交 `{proposal: 最终已编辑且已选择的提案}`；Apply 幂等键经宿主独立通道传递。不提交选择 ID 数组、edits 或另一份原始载荷；clientRef 仅是新节点身份，不是复选框 ID。

@@ -5,7 +5,7 @@ import json
 import unittest
 
 from compiler_package import load_compiler_module
-from test_form_field_list import compile_fields
+from test_form_field_list import assert_action_draft, compile_fields
 from test_form_proposal import compile_items, host_context
 from test_properties import change, host, run
 
@@ -35,6 +35,23 @@ class ActionDraftTests(unittest.TestCase):
         self.assertEqual(serialized.count("unique-placeholder"), 1)
         self.assertEqual(proposal["actionVersion"], "1.0")
         self.assertEqual(proposal["mode"], "replace_empty_form")
+
+    def test_creation_display_metadata_is_checked_against_its_props(self):
+        proposal = compile_fields([{
+            "client_ref": "employee", "component_name": "Input", "name": "employee",
+            "label": "姓名", "required": True,
+        }])
+        assert_action_draft(self, proposal)
+        for key in ("label", "required"):
+            self.assertIn(key, proposal["actions"][0]["display"]["properties"])
+        invalid = deepcopy(proposal)
+        invalid["actions"][0]["display"]["properties"]["invented"] = {"version": "1.0", "label": "未知配置"}
+        with self.assertRaises(AssertionError):
+            assert_action_draft(self, invalid)
+        invalid = deepcopy(proposal)
+        invalid["actions"][0]["action"] = "form.remove_component"
+        with self.assertRaises(AssertionError):
+            assert_action_draft(self, invalid)
 
     def test_property_value_before_and_target_keep_distinct_semantics(self):
         context = host()

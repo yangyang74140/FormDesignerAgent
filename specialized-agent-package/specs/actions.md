@@ -35,7 +35,7 @@
 | `actionId` | 本提案内唯一、稳定的动作标识，也是 UI 勾选标识 |
 | `action`、`payload` | 既有受控名称与其载荷；新字段配置和属性目标新值只有这一份 |
 | `dependsOn` | 本批其他动作的 actionId 数组，无依赖用 `[]`；无重复、自依赖、环或悬空引用；新节点引用必须依赖在前创建动作 |
-| `display` | `selectedByDefault` 为布尔值；可选 `effects` 为派生说明；属性动作的 `property` 为 Agent 同源中文元数据（version/label/options/valueFormat），普通字段修改的 `properties` 按配置键复用同结构描述，均不承载执行指令或另一份新值，详见[属性展示契约](./properties.md#确认卡展示元数据) |
+| `display` | `selectedByDefault` 为布尔值；可选 `effects` 为派生说明；属性动作的 `property` 为 Agent 同源中文元数据（version/label/options/valueFormat），新增及普通字段修改的 `properties` 按唯一 payload.props/changes/options 中的配置键复用同结构描述，均不承载执行指令或另一份新值，详见[属性展示契约](./properties.md#确认卡展示元数据) |
 | `preconditions.before` | 属性变更的原语义状态 `{exists,value?}`；exists=false 不带 value，见[属性规则](./properties.md) |
 
 只有 ready 修改或专用撤销交付执行动作。宿主须声明相应动作、动作版本，提供真实组件目录、当前 Schema、固定目标和 revision；字段生成额外要求单层 Flow、命名和选项约束。基础新建使用 1.0、变更使用 form_change_actions.v1；包含新增语义属性时使用下节独立协商的 1.1／v2。撤销专用动作仍需 form_property_actions.v1 授权，不借用修改版本。

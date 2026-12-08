@@ -24,13 +24,13 @@ LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我�
 PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
 
 
-def requirements_schema(context=None):
+def requirements_schema(context=None, *, components=None, properties=None):
     return {"type": "object", "additionalProperties": False, "required": ["fields"], "properties": {
         "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "properties": {
                 **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "properties", "props"}},
                 "props": {"type": "object"},
-                "properties": field_properties_schema(context),
+                "properties": field_properties_schema(context, components=components, properties=properties),
                 "required": {"type": "boolean"},
                 "options": {"type": "array", "items": {"type": "object", "additionalProperties": False,
                     "required": ["label", "value"], "properties": {"label": {"type": "string"}, "value": {"type": "string"}}}},

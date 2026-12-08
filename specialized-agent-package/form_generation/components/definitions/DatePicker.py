@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from ..common import PropertyRule, enum, string
 from ..validation import reject, validate_schema
 from ._shared import temporal
+from ._shared.display_formats import modeled_default, temporal_bound, weekdays
 from ._shared.temporal import simulate, snapshot, validate
 
 DATE_FORMATS = (
@@ -17,10 +18,10 @@ DATE_FORMATS = (
 PROPERTIES = {
     **temporal.PROPERTIES,
     "placeholder": string(default="年-月-日", has_default=True, reset="年-月-日", has_reset=True, label="占位提示", aliases=("占位符",), description="默认年-月-日；空字符串主动清空；日期格式真正变化时按格式覆盖，包括已有自定义占位"),
-    "defaultValue": replace(temporal.PROPERTIES["defaultValue"], default={"mode": "undefined"}, has_default=True, label="默认值", aliases=("初始值",), description="模式和值成组：无 undefined、自定义 custom、系统日期 systemDate；custom 为匹配最终日期格式的真实日期字符串；清空/重置删除静态值。公式编辑器依赖接口，当前暂不支持通过 Agent 配置"),
+    "defaultValue": replace(temporal.PROPERTIES["defaultValue"], default={"mode": "undefined"}, has_default=True, value_format=modeled_default("date", ("systemDate", "系统日期")), label="默认值", aliases=("初始值",), description="模式和值成组：无 undefined、自定义 custom、系统日期 systemDate；custom 为匹配最终日期格式的真实日期字符串；清空/重置删除静态值。公式编辑器依赖接口，当前暂不支持通过 Agent 配置"),
     "format": enum([value for value, _ in DATE_FORMATS], default="YYYY-MM-DD", has_default=True, reset="YYYY-MM-DD", has_reset=True, saved_lock=True, label="日期格式", aliases=("格式",), options=DATE_FORMATS, description="默认年-月-日；保存后锁定。真实变更同步占位提示，年/月粒度清空可选星期；静态默认值和固定边界须匹配最终格式"),
-    "disabledDays": PropertyRule(handler_required=True, default=None, has_default=True, reset=None, has_reset=True, unvalidated_operations=("clear", "reset"), aliases=('允许选择的星期',), label="可选星期", description="限制可选范围下的组合配置 {enabled:布尔,days:唯一0至6字符串数组} 或 null；周一=1、周二=2、周三=3、周四=4、周五=5、周六=6、周日=0；days 表示允许选择，启用时不能为空，年/月格式不支持；null 关闭限制。历史字符串数组只读取，不作为新配置结构"),
-    **{prop: replace(temporal.PROPERTIES[prop], default=None, has_default=True, description=(
+    "disabledDays": PropertyRule(handler_required=True, default=None, has_default=True, reset=None, has_reset=True, value_format=weekdays(), unvalidated_operations=("clear", "reset"), aliases=('允许选择的星期',), label="可选星期", description="限制可选范围下的组合配置 {enabled:布尔,days:唯一0至6字符串数组} 或 null；周一=1、周二=2、周三=3、周四=4、周五=5、周六=6、周日=0；days 表示允许选择，启用时不能为空，年/月格式不支持；null 关闭限制。历史字符串数组只读取，不作为新配置结构"),
+    **{prop: replace(temporal.PROPERTIES[prop], default=None, has_default=True, value_format=temporal_bound("date"), description=(
         "限制可选范围下的成组配置；null 停用；启用须 enabled=true。来源为动态值 dynamic、固定值 fixed、字段值 field；"
         "fixedValue 匹配最终日期格式，fieldName 引用当前表单其他唯一顶层同类字段，不依赖远程接口。"
         "动态模式填写时 current 的 dynamicAnchor 为当天 today、当周 currentWeek、当月 currentMonth、下月 nextMonth、当季 currentQuarter、当年 currentYear；"

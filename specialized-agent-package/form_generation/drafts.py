@@ -7,10 +7,12 @@ from .components import PROPERTY_COMPONENTS, get_component_rules
 
 def component_action_display(action: str, payload: Mapping[str, Any], node: Mapping[str, Any]) -> dict[str, Any]:
     display = {"selectedByDefault": True}
-    component = node.get("componentName")
+    component = payload.get("componentName") if action == "form.add_component" else node.get("componentName")
     if component not in PROPERTY_COMPONENTS:
         return display
-    if action == "form.update_component":
+    if action == "form.add_component":
+        keys = payload.get("props", {})
+    elif action == "form.update_component":
         keys = payload.get("changes", {})
     elif action == "form.update_component_options":
         keys = {"options"}

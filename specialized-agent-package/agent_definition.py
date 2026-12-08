@@ -9,7 +9,7 @@ from typing import Any
 
 from specialized.builder.sdk import create_external_agent
 from .form_generation.guidance import (
-    PREPARE_STEP, GUIDANCE_STEP, VALIDATE_STEP, GUIDANCE_CONTRACT, collect_guidance,
+    ANALYZE_STEP, PREPARE_STEP, GUIDANCE_STEP, CONFIRMED_ANALYZE_STEP, VALIDATE_STEP, GUIDANCE_CONTRACT, collect_guidance,
     FORM_CREATION_KIND, has_no_form, form_creation_fingerprint,
 )
 from .form_generation.proposal import (
@@ -134,14 +134,81 @@ def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_
         }
 
 
+def _user_requirement(value: Any) -> Any:
+    """Project the platform run envelope without treating its plan as user intent."""
+    if isinstance(value, Mapping) and "user_input" in value and any(
+        key in value for key in ("intent_context", "specialized_context", "specialized_slot_state", "task_plan", "tool_requirement_summary")
+    ):
+        return deepcopy(value["user_input"])
+    return deepcopy(value)
+
+
+async def _analyze_requirement_input(step_context: Any, user_input: Any) -> Any:
+    host = normalize_host_context(step_context)
+    result = _step_result(await analyze_requirements(step_context, host, user_input))
+    if not _completed(result):
+        return {**result, "abort_run": True} if isinstance(result, dict) else result
+    try:
+        scope = resolve_scope(_result_output(result)["requirement_scope"], host)
+    except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
+        return {"status": "failed", "error_code": "form_requirement_analysis_failed",
+                "summary": str(error), "abort_run": True}
+    return {"status": "completed", "output": {
+        "original_input": deepcopy(user_input), "requirement_scope": scope,
+        "hostFingerprint": form_creation_fingerprint(host),
+    }, "summary": "已识别本次表单需求涉及的组件、节点及属性范围。",
+        "diagnostics": result.get("diagnostics", [])}
+
+
+async def analyze_form_requirement(step_context: Any) -> Any:
+    if isinstance(step_context.inputs, Mapping) and "resume_field_clarification" in step_context.inputs:
+        return {"status": "completed", "output": deepcopy(step_context.inputs)}
+    result = await _analyze_requirement_input(step_context, _user_requirement(step_context.inputs))
+    if not _completed(result):
+        return result
+    return {**result, "output": {"requirement_analysis": result["output"]}}
+
+
+def _checkpoint_scope(checkpoint: Any, host: Mapping[str, Any], user_input: Any) -> dict:
+    if (not isinstance(checkpoint, Mapping) or checkpoint.get("hostFingerprint") != form_creation_fingerprint(host)
+            or "original_input" not in checkpoint or checkpoint["original_input"] != user_input):
+        raise ValueError("需求分析与当前画布或用户要求不一致，请基于最新上下文重新发起请求。")
+    return resolve_scope(checkpoint["requirement_scope"], host)
+
+
+async def analyze_confirmed_requirement(step_context: Any) -> Any:
+    data = step_context.inputs
+    if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
+        return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
+    if "answer" not in data or "formCreationConfirmation" in data or "fieldSelection" in data:
+        return {"status": "completed", "output": deepcopy(data)}
+    result = await _analyze_requirement_input(step_context, {
+        "original_request": data["original_input"], "clarification_answer": data["answer"],
+    })
+    if not _completed(result):
+        return result
+    return {**result, "output": {**deepcopy(data), "confirmed_requirement_analysis": result["output"]}}
+
+
 async def prepare_form_requirement(step_context: Any) -> Any:
+    original_input = _user_requirement(step_context.inputs)
+    requirement_scope = None
+    if isinstance(step_context.inputs, Mapping) and "requirement_analysis" in step_context.inputs:
+        checkpoint = step_context.inputs["requirement_analysis"]
+        try:
+            original_input = deepcopy(checkpoint["original_input"])
+            requirement_scope = _checkpoint_scope(checkpoint, normalize_host_context(step_context), original_input)
+        except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
+            return {"status": "failed", "error_code": "form_requirement_analysis_stale",
+                    "summary": str(error), "abort_run": True}
     if isinstance(step_context.inputs, Mapping) and "resume_field_clarification" in step_context.inputs:
         from .form_generation.field_clarification import resume_requirements
         try:
             return resume_requirements(step_context.inputs["resume_field_clarification"], normalize_host_context(step_context))
         except (ValueError, KeyError, TypeError) as error:
             return {"status": "failed", "error_code": "field_metadata_resume_invalid", "summary": str(error), "abort_run": True}
-    result = await generate_form_proposal(step_context, publish=False)
+    result = await generate_form_proposal(step_context, publish=False, user_input=original_input,
+                                          requirement_scope=requirement_scope)
     if not _completed(result):
         return result
     proposal = result["output"]["form_proposal"]
@@ -154,7 +221,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
                 return {"status": "failed", "error_code": "form_guidance_host_context_missing",
                         "summary": "宿主上下文或能力缺失：" + "、".join(missing), "abort_run": True}
             result = await generate_form_proposal(step_context, publish=False, user_input={
-                "original_request": deepcopy(step_context.inputs),
+                "original_request": original_input,
                 "guidance_repair": {
                     "previous_proposal": proposal,
                     "instruction": "仅此一次修复：结合原始请求和真实宿主上下文判定 clarification_kind。字段新增语义未定必须返回完整 field_draft 候选，属性歧义只列对应槽位；属性修改、目标定位、场景需求不得误判为新增字段。能力不足返回 unsupported。不得以普通空选项澄清替代字段引导，也不得把未定需求直接猜成 ready。",
@@ -171,7 +238,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
                         "summary": "字段引导修复未生成有效结构化候选，未生成或应用变更。", "abort_run": True}
     return {
         "status": "completed",
-        "output": {"original_input": deepcopy(step_context.inputs),
+        "output": {"original_input": original_input,
                    "proposal": result["output"]["form_proposal"],
                    "diagnostics": result.get("diagnostics", [])},
         "diagnostics": result.get("diagnostics", []),
@@ -184,13 +251,22 @@ async def prepare_confirmed_requirement(step_context: Any) -> Any:
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
     if "answer" not in data or "formCreationConfirmation" in data or "fieldSelection" in data:
         return {"status": "completed", "output": deepcopy(data)}
-    result = await generate_form_proposal(step_context, publish=False, user_input={
-        "original_request": data["original_input"], "clarification_answer": data["answer"],
-    })
+    user_input = {"original_request": data["original_input"], "clarification_answer": data["answer"]}
+    requirement_scope = None
+    if "confirmed_requirement_analysis" in data:
+        try:
+            requirement_scope = _checkpoint_scope(data["confirmed_requirement_analysis"],
+                                                  normalize_host_context(step_context), user_input)
+        except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
+            return {"status": "failed", "error_code": "form_requirement_analysis_stale",
+                    "summary": str(error), "abort_run": True}
+    result = await generate_form_proposal(step_context, publish=False, user_input=user_input,
+                                          requirement_scope=requirement_scope)
     if not _completed(result):
         return result
     output = deepcopy(data)
     output.pop("answer")
+    output.pop("confirmed_requirement_analysis", None)
     output["proposal"] = result["output"]["form_proposal"]
     output["diagnostics"] = result.get("diagnostics", [])
     if "formCompletion" in output["proposal"]:
@@ -248,13 +324,14 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
 
 
 async def generate_form_proposal(step_context: Any, *, publish: bool = True, user_input: Any = None,
-                                 form_creation_confirmed: bool = False) -> Any:
+                                 form_creation_confirmed: bool = False, requirement_scope: Any = None) -> Any:
     """Generate one capability-aware proposal and publish only the final artifact."""
     host_context = normalize_host_context(step_context)
-    original_input = deepcopy(step_context.inputs if user_input is None else user_input)
+    original_input = _user_requirement(step_context.inputs) if user_input is None else deepcopy(user_input)
     diagnostics = [host_context_diagnostic(step_context, "handler")]
     result, retry = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
-                                                   form_creation_confirmed=form_creation_confirmed)
+                                                   form_creation_confirmed=form_creation_confirmed,
+                                                   requirement_scope=requirement_scope)
     if retry:
         diagnostics.append({"code": "FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY"})
         result, _ = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
@@ -276,13 +353,15 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
 
 async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str, Any], original_input: Any,
                                     context_diagnostics: list, *, form_creation_confirmed: bool,
-                                    retry_knowledge_scope: bool = False) -> tuple[Any, bool]:
-    analysis = _step_result(await analyze_requirements(step_context, host_context, original_input,
-                                                     retry_knowledge_scope=retry_knowledge_scope))
-    if not _completed(analysis):
-        return ({**analysis, "abort_run": True} if isinstance(analysis, dict) else analysis), False
+                                    retry_knowledge_scope: bool = False, requirement_scope: Any = None) -> tuple[Any, bool]:
+    if requirement_scope is None:
+        analysis = _step_result(await analyze_requirements(step_context, host_context, original_input,
+                                                         retry_knowledge_scope=retry_knowledge_scope))
+        if not _completed(analysis):
+            return ({**analysis, "abort_run": True} if isinstance(analysis, dict) else analysis), False
     try:
-        scope = resolve_scope(_result_output(analysis)["requirement_scope"], host_context)
+        scope = resolve_scope(_result_output(analysis)["requirement_scope"] if requirement_scope is None
+                              else requirement_scope, host_context)
     except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
         return {"status": "failed", "error_code": "form_requirement_analysis_failed",
                 "summary": str(error), "abort_run": True}, False
@@ -329,7 +408,8 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         },
         allow_plan_items=True,
         max_plan_items=64,
-        allowed_capabilities=proposal_capabilities(host_context, components=scope["components"]),
+        allowed_capabilities=proposal_capabilities(host_context, components=scope["components"],
+                                                   properties=scope["properties"]),
         forbidden_fields=[
             "id", "schema", "form_schema", "javascript", "eval", "sql",
             "dom", "react_state", "local_storage", "nextValueSeed",
@@ -758,9 +838,15 @@ def register_agent(context: Any) -> None:
         .use_plan(plan_template_key="standard_generation", strategy="intent_family", enabled=True)
         .output_structured(kind="form_proposal", schema=FORM_PROPOSAL_CONTRACT, schema_version="1")
         .pipeline_step(
+            key=ANALYZE_STEP,
+            title="分析表单需求范围", output_type="internal",
+            handler=analyze_form_requirement, input_from="original_input",
+            output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
+        )
+        .pipeline_step(
             key=PREPARE_STEP,
-            title="检查表单需求", output_type="json", output_contract=GUIDANCE_CONTRACT,
-            handler=prepare_form_requirement, input_from="original_input",
+            title="生成并校验表单方案", output_type="json", output_contract=GUIDANCE_CONTRACT,
+            handler=prepare_form_requirement, input_from="previous_step",
             output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
         )
         .pipeline_step(
@@ -768,6 +854,12 @@ def register_agent(context: Any) -> None:
             title="确认表单需求", output_type="json", output_contract=GUIDANCE_CONTRACT,
             handler=collect_guidance, input_from="previous_step",
             output_visibility="internal", reasoning_visibility="trace_only",
+        )
+        .pipeline_step(
+            key=CONFIRMED_ANALYZE_STEP,
+            title="分析已确认需求范围", output_type="internal",
+            handler=analyze_confirmed_requirement, input_from="previous_step",
+            output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
         )
         .pipeline_step(
             key=VALIDATE_STEP,
@@ -793,7 +885,7 @@ def register_agent(context: Any) -> None:
             key=FORM_PROPOSAL_PIPELINE,
             artifact_kind="form_proposal",
             output_type="json",
-            steps=[PREPARE_STEP, GUIDANCE_STEP, VALIDATE_STEP, FORM_PROPOSAL_STEP],
+            steps=[ANALYZE_STEP, PREPARE_STEP, GUIDANCE_STEP, CONFIRMED_ANALYZE_STEP, VALIDATE_STEP, FORM_PROPOSAL_STEP],
             final_contract=FORM_PROPOSAL_CONTRACT,
             failure_policy="fail_fast",
         )

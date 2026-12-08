@@ -39,6 +39,7 @@
 `sharedProperties.ts:512–540` 中开关 `maxCountEnable` 和数字 `maxTagCount` 的面板 label 均为“最多选择数”；数字项并非空白 label，且只在开关开启时显示。`maxCountMessage` 为其下“提示内容”。Agent 用父级／类型消歧为“最多选择数开关”“最多选择数数值”“提示内容（最多选择数）”；不改变存储键。普通“最多选择数”固定映射复合 `selectionLimit`。
 
 - `selectionLimit`：`{count:1–1000整数,message?:最多200字字符串}`；set 同时开启开关并写数量，缺省 message 删除旧提示。clear/reset 不带 value，关闭开关并删除数量／提示，语义快照为 null。unset 拒绝。
+- 确认草稿由 Agent 提供 `valueFormat.kind=selection-limit` 和同源中文文案，ai-chat 在现有差异表投影为“是否开启／最多选择数量／提示内容”三行，不修改样式。三行仍对应同一 actionId、一个勾选单位和一次成组提交，不复制动作或目标值。对象表示开启，null 表示关闭；缺失、缺少提示与空提示分别保留未设置和空字符串区别，非法 `{}` 或未知结构原值回退，不猜为关闭。clear/reset 展示关闭及清理数量／提示的结果，实际 payload 仍不带 value。
 - 面板底层数字 setter 仅有 min=1，无默认值；对应本地叶子保留有限数值规则，真实复合目录将其收窄为 1–1000 整数。叶子没有本轮目录授权时不能独立操作；reset 无明确数量默认则拒绝，不猜阈值。
 - 不能仅开启开关而缺少最终有效数量。默认数组长度及已激活默认项数均不得超过最终上限。默认动作依赖同批选项、复合数量或数量叶子变更；缺选依赖明确阻止。
 - 真实宿主 `property-engine.ts` 的数量快照以 maxCountEnable/maxTagCount 是否存在判定，孤立 maxCountMessage 不冒充已存在的数量语义；缺失、false、null 和空字符串须保留 stored 区别。

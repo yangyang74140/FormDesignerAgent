@@ -10,6 +10,22 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-08 未改画布仍报属性状态变化
+
+指定设计器的真实请求／提案回放确认：下拉复选已开启 `maxCountEnable=true`、尚未填写 `maxTagCount` 时，内存语义快照曾生成 `{count: undefined}`；请求 JSON 删除此键，Agent 按真实 `resolvedProperties.stored` 回传 `{}`，宿主 Apply 却用内存快照严格比对，误报 `BEFORE_MISMATCH`（“生成时属性状态与当前状态不同，或属性继承状态已变化”）。ai-chat 没有改写 before，用户无需操作画布即可触发。
+
+设计器 `property-engine.ts` 现仅在值实际存在时生成 `selectionLimit.count` 与 `numericRange.min/max.value`，使读取快照在内存和网络一致；不补默认、不把空对象解释为关闭，不清洗原画布或放宽比较器。显式 null／0／false／空串仍保留，非法新值、伪造 before、真实 revision／继承变化继续拒绝。已有不完整状态可以通过合法 set/clear/reset 修正，仍整批原子应用、幂等、一步撤销且不自动保存。
+
+真实原始24动作在旧引擎回放失败、修复后全部应用并撤销通过；持久回归使用去业务化最小场景、JSON 严格相等断言、24项批次及实际 `shared.form-change-confirm` 点击链路。此次仅需更新设计器前端，不需要修改 ai-chat、Agent 编译器、能力profile或重新打 Agent 包；本地验证不代表已部署，重新加载设计器并用最新画布发起请求后复验。
+
+## 2026-12-08 最多选择数三行展示
+
+下拉复选 `selectionLimit` 的执行值仍为 `{count,message?}`，开启隐含在有效对象中；关闭由 clear/reset 的 null 语义表达，不向 payload 添加 enabled 或复制出三个动作。Agent 的同源 `display.property.valueFormat={kind:"selection-limit",labels:{enabledField:"是否开启",count:"最多选择数量",message:"提示内容",enabled:"开启",disabled:"关闭"}}` 只提供有界展示文案。ai-chat 根据描述在现有三列差异表输出三行，不修改样式，不建立组件属性翻译字典。
+
+三行对应原 actionId、一个勾选单位及同一份 actions 草稿；编辑后从唯一 payload 重新投影，Apply 仍提交原始动作、before 和依赖。有效对象表示开启，null 表示关闭且数量／提示未设置；原状态不存在保持未设置，缺失提示与空字符串分别展示。非法空对象、非法或未知字段整体回退原值，不推断为关闭；未知／缺失描述仍走通用回退。clear/reset 可显示关闭及清理后的结果，但 payload 不附加 value；unset 没有因此获得授权。
+
+指定设计器的 `selection-limit.v1` 已原子写入 maxCountEnable/maxTagCount/maxCountMessage；本次不修改设计器、静态能力profile／指纹或任何执行协议。Agent 与 ai-chat 需分别构建并加载更新产物；历史提案不自动补展示元数据，本地源码接入不代表部署或实际运行时数量校验已验收。
+
 ## 2026-12-07 描述显示方式配置门禁移除
 
 按用户决定，Agent 1.2.66 对已有字段的 descriptionDisplay 修改及新增字段同项配置，不再因表单级 props.extraType、字段保存或入库而拒绝、澄清或要求先改全局。仅在本轮宿主真实授权的组件和操作中写入平铺 text／问号 icon；显式节点只读、合法值、PC Flow已有属性范围、before／revision 和最终草稿复验保持。Agent 提示及知识说明同步去除专属拒绝；不修改已核验能力profile／指纹，不擅自修改表单级属性。查询仍报告真实局部值与有效来源，此修改不宣称宿主显示优先级、实际Apply或部署已经改变；消费端和宿主如另有独立门禁须按各自规约单独核验。
@@ -78,7 +94,7 @@ ai-chat生产本来透明透传，本轮仍只更新真实样本、测试和文�
 
 ## Agent 同源中文展示元数据
 
-本轮按用户确认的“Agent 提供展示数据，ai-chat 通用消费”方案实施。Agent、ai-chat、设计器独立打包，不依赖运行时读取彼此源码。公共及专有中文名、枚举继续由 Agent 的 PropertyRule 维护一次，复杂值文案引用 `_shared/display_formats.py`；编译器给本批语义属性动作加 `display.property={version:"1.0",label,options?,valueFormat?}`；普通字段修改的 `display.properties` 按原始配置键复用同结构规则，仅输出本动作已知项，不新增模型调用、平台事件或执行清单。完整结构和预算见[属性展示契约](../specialized-agent-package/specs/properties.md#确认卡展示元数据)。下文较早“只修改消费端映射／名称仅补模型上下文”的章节保留历史，不再代表当前实现。
+本轮按用户确认的“Agent 提供展示数据，ai-chat 通用消费”方案实施。Agent、ai-chat、设计器独立打包，不依赖运行时读取彼此源码。公共及专有中文名、枚举继续由 Agent 的 PropertyRule 维护一次，复杂值文案引用 `_shared/display_formats.py`；编译器给本批语义属性动作加 `display.property={version:"1.0",label,options?,valueFormat?}`；新增及普通字段修改的 `display.properties` 按配置键复用同结构规则，仅输出本动作唯一 payload.props/changes/options 中的已知项。字段 IR 和原始新增均使用 payload.componentName 对应规则，不描述 name 等未登记身份键；不新增模型调用、平台事件或执行清单。完整结构和预算见[属性展示契约](../specialized-agent-package/specs/properties.md#确认卡展示元数据)。下文较早“只修改消费端映射／名称仅补模型上下文”的章节保留历史，不再代表当前实现。
 
 - ai-chat 删除按组件属性翻译字典、公共枚举白名单和只读显示特判，统一解释 Agent 元数据。名称按真实面板规则（如“字段标题／必填”），不是旧消费端的“显示名称／是否必填”。普通字段修改同源投影，避免删除旧字典造成合法字段动作退回英文。未知版本、非法描述、未知值或缺失元数据逐项回退原键值，不猜测中文。
 - 真实新值仍唯一位于 payload.value，before、动作身份、顺序及依赖保持不变；编辑后重新投影，不传易过期的中文 before/after。单选与复选默认值按同节点同组件的真实唯一业务 value 解析，先前 options 身份补丁只影响变更后文字；不使用其他字段或默认模板猜测。

@@ -47,6 +47,24 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 2026-11-30 继续全量转换文本 `CustomText`、按钮 `CustomButton`、分割线 `Divider`、图片上传 `ImageUpload`（图片）、开关 `Switch`、描述文本 `CustomParagraph`、轮播图 `CustomSlider`、评分 `Rating`。规则见[静态内容](./specs/components/static-content.md)、[按钮](./specs/components/button.md)、[图片／轮播图](./specs/components/media.md)、[开关／评分](./specs/components/switch-rating.md)。辅助组件按真实来源选择公共子集；内容对齐、图标大小、默认布尔／数值等使用组件自己的语义。真实宿主仍缺这八类属性目录，基础字段仍十种；接口依赖配置暂缓，知识与可执行授权分别校验。
 
+## 1.2.74 需求分析与方案生成检查点
+
+发布版1.2.73实测仍在 `form_requirement_preparation` 被 `idle_exceeded_60s` 终止：步骤开始约28秒后已有一次内部模型诊断，至60秒仍没有步骤完成。该事件只说明一次模型调用已返回，不能证明第二次调用是否仍在生成或修复。原Agent把“轻量需求分析”和“读取规则后生成／编译提案”两个串行模型调用放在同一 handler；本地注册流水线时间驱动回归中，28秒与35秒的两个成功调用累计63秒，重现相同空闲预算失败。
+
+现在将需求分析注册为独立 internal step，完成后由平台产生真实步骤完成事件，再进入原方案准备步骤；普通澄清回答后的重新分析与方案复验同样分离。检查点仅携原始业务输入、已校验规则范围和完整宿主快照指纹，不复制画布、全量能力或令牌。后续从独立 `context` 重新读取完整最新快照，核对指纹与原始需求，变更时返回 `form_requirement_analysis_stale`，不使用旧快照继续生成。最终输出仍只有一个提案、一次业务完成事件；不拆动作批次、不改确认／Apply协议、不延长超时或伪造心跳。原有有界修复与知识范围重分析保留。
+
+验证界限：时间回归使用虚拟模型耗时和观测到的60秒规则，并非真实平台执行器／真实模型。它证明并修复了两个正常调用共享一次步骤窗口的问题，不能保证单次模型或内部修复低于60秒，也不能证明平台对新步骤完成事件的实际计时行为。更新发布后须用同一24项请求核验：`form_requirement_analysis` 完成后进入 `form_requirement_preparation`，整批提案生成成功；若仍失败，可按步骤明确区分分析与生成，继续取证，不能把本地通过当作线上修复完成。设计器和ai-chat无需为此改业务代码。
+
+## 1.2.73 属性生成入口减载
+
+修复两处可复现的模型输入膨胀：能力菜单中的 `form.field.define`、字段澄清与无表单字段要求曾重复加载全量组件创建属性，绕过按需 `host_context` 的裁剪；平台 `original_input` 信封也曾整体作为用户原文重传。现在创建语义 Schema 与需求分析所得组件、属性及依赖范围一致；已有表单不注入只供无表单引导的 `field_requirements`。平台信封仅提取 `user_input`，澄清重放保留用户原文，不将内部计划当作用户约束。独立完整编译快照、节点与能力授权、原子批次和所有既有动作协议不变。
+
+回归同时检查 `input_data`、`allowed_capabilities`、提示及示例的完整请求预算，不再仅测轻量画布视图。真实设计器下拉复选24项配置的能力菜单由约27.7万字符降至约1.85万字符；原快照24条属性动作可整批编译，选项身份和依赖保持。捕获的发布版1.2.72运行由平台 `idle_exceeded_60s` 终止，本地修复与模拟模型回归不等于线上超时已消失；需更新发布包后用同一请求复验。没有提高超时、伪造进度、删减画布或自动重试，设计器及 ai-chat 无需为这两处 Agent 入口问题改业务代码。
+
+## 2026-12-08 最多选择数三行展示
+
+下拉复选的 `selectionLimit` 使用 Agent 同源 `selection-limit` 展示描述，在 ai-chat 现有差异表中显示“是否开启／最多选择数量／提示内容”三行，不修改样式。执行仍是一条成组属性动作，actionId、勾选、payload、before、依赖和宿主能力合同不变；不以展示扩展开放三个底层叶子。缺失、null 与非法空对象不混同，具体规则见[下拉规范](./specs/components/dropdown.md#最多选择数)。Agent 与 ai-chat 须分别加载匹配的更新产物，源码和测试不代表已安装或部署；设计器原有成组执行逻辑无需调整。
+
 ## 2026-12-07 选项属性保存后编辑
 
 四类选项组件 `SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup` 的“自定义选项”（options）、“颜色”（enableColor）和“关联父字段”（relatedParentField），保存或入库后仍可通过原有语义属性路径修改，不再因 saved、disabledName 或 sourceFieldId 拒绝。仅解除这三项语义操作的字段状态锁；不扩大选项增删、业务值／身份修改、原始 options 写入或其他属性权限。宿主授权、节点显式锁、处理器、before／revision、动作依赖及整批候选校验保持。详见[选项族](./specs/components/choice.md)与[下拉组件](./specs/components/dropdown.md#操作与候选状态)。前序版本仅调整 Agent 本地规则；宿主仍可能把旧保存策略导出为节点显式锁，不能仅靠 Agent 例外覆盖。两端须同步真实执行合同并独立验证宿主应用，源码接入不代表部署。
@@ -275,7 +293,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 1.2.55 修复新建表单被误标为 `knowledge_only` 后中止的问题。仅询问组件或属性规则属于知识说明；待确认的表单提案、当前值查询及对应业务澄清均不属于该范围。若编译器判定知识说明范围与生成的 IR 冲突，丢弃该 IR，使用同一原始需求、澄清答案和完整宿主快照重新分析并生成一次，记录 `FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY`。仍冲突则保留 `form_requirement_scope_mismatch`，不发布提案。普通规则范围错误和能力拒绝不会触发此重试，授权及整批校验不放宽。
 
-`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_preparation`（内部生成并冻结提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、`form_proposal_revalidation`（普通场景答案合并后的内部生成与编译，冻结新缺口）、原 `form.proposal.generate` 最终步骤（按冻结 IR 补齐或交付）。前三步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。1.2.36 新增复验检查点，将场景回答后的模型生成与后续等待分开；等待恢复不需重新调用模型。具体步骤 key 以注册常量为准。
+`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_analysis`（轻量规则范围分析检查点）、`form_requirement_preparation`（读取范围内规则，生成并编译提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、`form_confirmed_requirement_analysis`（仅普通场景答案需要重新分析）、`form_proposal_revalidation`（基于已分析答案内部生成与编译，冻结新缺口）、原 `form.proposal.generate` 最终步骤（按冻结 IR 补齐或交付）。前五步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。1.2.36 将场景回答后的生成与后续等待分开；1.2.74 再将分析和生成拆成真实检查点，正常直通仍是两次模型调用，不增加调用数。等待恢复、已冻结字段答案与取消不额外分析；具体步骤 key 以注册常量为准。
 
 ### 提案确认前的结构完整性（1.2.36）
 
