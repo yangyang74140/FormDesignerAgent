@@ -38,6 +38,7 @@ FORM_DOMAIN_RULE = (
     "用户明确提出域外生成请求时说明本Agent只负责表单设计，返回unsupported，不转通用生成。"
     "表单业务相关不等于可执行能力：只按本地规则及本轮宿主授权生成；"
     "未支持的表单名称/描述写入、格式校验、分组、布局或提交后联动须如实说明限制，不收集无法执行的配置，不新增动作或承诺后端执行。"
+    "用户上传.xlsx作为表单需求资料时，可从字段说明表或首行表头的数据表提取新增字段，仍走原生澄清和整批编译，不转成Excel输出任务。"
 )
 
 
@@ -77,7 +78,8 @@ async def _publish_event(step_context: Any, event_type: str, payload: dict[str, 
 
 
 def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_intent: bool = False,
-                              form_creation_confirmed: bool = False) -> dict[str, Any]:
+                              form_creation_confirmed: bool = False,
+                              preserve_unspecified_properties: bool = False) -> dict[str, Any]:
     """Accept the documented callback signature and retain validation diagnostics."""
     host = normalize_host_context(context)
     items = ir_payload.get("plan_items", [ir_payload]) if isinstance(ir_payload, dict) else []
@@ -124,7 +126,8 @@ def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_
                 raise ValueError("无表单实例时必须提供 request_intent，不能将字段需求自动变成新建表单")
             if states[0]["slots"].get("request_intent") == "field_change" and "field_requirements" not in states[0]["slots"]:
                 raise ValueError("字段操作必须提供 field_requirements，只保留用户明确的部分字段信息，不能预填猜测类型或属性")
-        return compile_form_proposal(ir_payload, context, form_creation_confirmed=form_creation_confirmed)
+        return compile_form_proposal(ir_payload, context, form_creation_confirmed=form_creation_confirmed,
+                                     preserve_unspecified_properties=preserve_unspecified_properties)
     except ValueError as error:
         return {
             "status": "failed",
@@ -156,6 +159,8 @@ async def _analyze_requirement_input(step_context: Any, user_input: Any) -> Any:
     return {"status": "completed", "output": {
         "original_input": deepcopy(user_input), "requirement_scope": scope,
         "hostFingerprint": form_creation_fingerprint(host),
+        **({"excel_requirements": deepcopy(_result_output(result)["excel_requirements"])}
+           if "excel_requirements" in _result_output(result) else {}),
     }, "summary": "已识别本次表单需求涉及的组件、节点及属性范围。",
         "diagnostics": result.get("diagnostics", [])}
 
@@ -193,11 +198,13 @@ async def analyze_confirmed_requirement(step_context: Any) -> Any:
 async def prepare_form_requirement(step_context: Any) -> Any:
     original_input = _user_requirement(step_context.inputs)
     requirement_scope = None
+    excel_requirements = None
     if isinstance(step_context.inputs, Mapping) and "requirement_analysis" in step_context.inputs:
         checkpoint = step_context.inputs["requirement_analysis"]
         try:
             original_input = deepcopy(checkpoint["original_input"])
             requirement_scope = _checkpoint_scope(checkpoint, normalize_host_context(step_context), original_input)
+            excel_requirements = deepcopy(checkpoint.get("excel_requirements"))
         except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
             return {"status": "failed", "error_code": "form_requirement_analysis_stale",
                     "summary": str(error), "abort_run": True}
@@ -208,7 +215,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
         except (ValueError, KeyError, TypeError) as error:
             return {"status": "failed", "error_code": "field_metadata_resume_invalid", "summary": str(error), "abort_run": True}
     result = await generate_form_proposal(step_context, publish=False, user_input=original_input,
-                                          requirement_scope=requirement_scope)
+                                          requirement_scope=requirement_scope, excel_requirements=excel_requirements)
     if not _completed(result):
         return result
     proposal = result["output"]["form_proposal"]
@@ -238,7 +245,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
                         "summary": "字段引导修复未生成有效结构化候选，未生成或应用变更。", "abort_run": True}
     return {
         "status": "completed",
-        "output": {"original_input": original_input,
+        "output": {"original_input": deepcopy(result.get("original_input", original_input)),
                    "proposal": result["output"]["form_proposal"],
                    "diagnostics": result.get("diagnostics", [])},
         "diagnostics": result.get("diagnostics", []),
@@ -253,21 +260,25 @@ async def prepare_confirmed_requirement(step_context: Any) -> Any:
         return {"status": "completed", "output": deepcopy(data)}
     user_input = {"original_request": data["original_input"], "clarification_answer": data["answer"]}
     requirement_scope = None
+    excel_requirements = None
     if "confirmed_requirement_analysis" in data:
         try:
             requirement_scope = _checkpoint_scope(data["confirmed_requirement_analysis"],
                                                   normalize_host_context(step_context), user_input)
+            excel_requirements = deepcopy(data["confirmed_requirement_analysis"].get("excel_requirements"))
         except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
             return {"status": "failed", "error_code": "form_requirement_analysis_stale",
                     "summary": str(error), "abort_run": True}
     result = await generate_form_proposal(step_context, publish=False, user_input=user_input,
-                                          requirement_scope=requirement_scope)
+                                          requirement_scope=requirement_scope, excel_requirements=excel_requirements)
     if not _completed(result):
         return result
     output = deepcopy(data)
     output.pop("answer")
     output.pop("confirmed_requirement_analysis", None)
     output["proposal"] = result["output"]["form_proposal"]
+    if "original_input" in result:
+        output["original_input"] = deepcopy(result["original_input"])
     output["diagnostics"] = result.get("diagnostics", [])
     if "formCompletion" in output["proposal"] or "conversionGuidance" in output["proposal"]:
         output["completionPending"] = True
@@ -328,14 +339,15 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
 
 
 async def generate_form_proposal(step_context: Any, *, publish: bool = True, user_input: Any = None,
-                                 form_creation_confirmed: bool = False, requirement_scope: Any = None) -> Any:
+                                 form_creation_confirmed: bool = False, requirement_scope: Any = None,
+                                 excel_requirements: Any = None) -> Any:
     """Generate one capability-aware proposal and publish only the final artifact."""
     host_context = normalize_host_context(step_context)
     original_input = _user_requirement(step_context.inputs) if user_input is None else deepcopy(user_input)
     diagnostics = [host_context_diagnostic(step_context, "handler")]
     result, retry = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
                                                    form_creation_confirmed=form_creation_confirmed,
-                                                   requirement_scope=requirement_scope)
+                                                   requirement_scope=requirement_scope, excel_requirements=excel_requirements)
     if retry:
         diagnostics.append({"code": "FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY"})
         result, _ = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
@@ -364,15 +376,19 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
 
 async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str, Any], original_input: Any,
                                     context_diagnostics: list, *, form_creation_confirmed: bool,
-                                    retry_knowledge_scope: bool = False, requirement_scope: Any = None) -> tuple[Any, bool]:
+                                    retry_knowledge_scope: bool = False, requirement_scope: Any = None,
+                                    excel_requirements: Any = None) -> tuple[Any, bool]:
     if requirement_scope is None:
         analysis = _step_result(await analyze_requirements(step_context, host_context, original_input,
                                                          retry_knowledge_scope=retry_knowledge_scope))
         if not _completed(analysis):
             return ({**analysis, "abort_run": True} if isinstance(analysis, dict) else analysis), False
     try:
-        scope = resolve_scope(_result_output(analysis)["requirement_scope"] if requirement_scope is None
-                              else requirement_scope, host_context)
+        analysis_output = (_result_output(analysis) if requirement_scope is None
+                           else {"requirement_scope": requirement_scope})
+        if requirement_scope is not None and excel_requirements is not None:
+            analysis_output["excel_requirements"] = deepcopy(excel_requirements)
+        scope = resolve_scope(analysis_output["requirement_scope"], host_context)
     except (Rejected, ValueError, KeyError, TypeError, AttributeError) as error:
         return {"status": "failed", "error_code": "form_requirement_analysis_failed",
                 "summary": str(error), "abort_run": True}, False
@@ -384,6 +400,22 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             compiled = compile_form_proposal({"plan_items": [{"capability": "proposal.unsupported", "slots": {
                 "summary": str(error), "code": error.code}}]}, host_context)
             return {"status": "completed", "output": compiled["output"], "diagnostics": context_diagnostics}, False
+
+    if "excel_requirements" in analysis_output:
+        from .form_generation.excel_requirements import excel_proposal_ir
+        requirements = analysis_output["excel_requirements"]
+        result = compile_platform_proposal(excel_proposal_ir(requirements, host_context), host_context,
+                                          require_request_intent=True,
+                                          form_creation_confirmed=form_creation_confirmed,
+                                          preserve_unspecified_properties=True)
+        result["original_input"] = {"original_request": deepcopy(original_input),
+                                    "excel_source": deepcopy(requirements["source"])}
+        result["diagnostics"] = [*context_diagnostics, *result.get("diagnostics", []), {
+            "code": "EXCEL_REQUIREMENTS_EXTRACTED",
+            "tableKind": requirements["source"].get("table_kind"),
+            "fieldCount": len(requirements["fields"]),
+        }]
+        return result, False
 
     knowledge_scope_conflict = False
 
@@ -824,6 +856,8 @@ def register_agent(context: Any) -> None:
             "创建一个字段",
             "新增一个字段",
             "创建一份员工入职登记表",
+            "根据上传的xlsx字段说明表生成表单",
+            "把Excel数据表的表头转换为新增字段",
             "把当前字段改为必填，并在它后面插入备注字段",
             "将这个未保存的单选字段转换为多选",
             "现在将单行文本组件所有可以配置的属性告诉我",
