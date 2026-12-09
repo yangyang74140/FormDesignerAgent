@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import re
 from typing import Any, Mapping
 
 from ...common import PropertyRule, boolean, string
@@ -10,6 +11,40 @@ from .display_formats import choice_options
 
 SINGLE_COMPONENTS = frozenset({"SelectSingle", "Radio.Group"})
 MULTI_COMPONENTS = frozenset({"SelectMulti", "CheckboxGroup"})
+MAX_OPTION_SEED = 9007199254740991
+
+
+def numeric_option_values(items, next_value_seed=1):
+    values = [item["value"] for item in items]
+    if len(set(values)) != len(values):
+        reject("INVALID_OPTIONS", "选项保存值重复，无法确定默认项或引用的迁移关系。")
+    numbers = [int(value) for value in values if re.fullmatch(r"[0-9]+", value)]
+    seed = max(1, next_value_seed if type(next_value_seed) in (int, float) and next_value_seed == int(next_value_seed) else 1,
+               max(numbers, default=0) + 1)
+    seed = int(seed)
+    if seed > MAX_OPTION_SEED:
+        reject("INVALID_OPTIONS", "选项数字编码超出安全整数范围，无法安全分配后续编码。")
+    mapping = {}
+    result = deepcopy(items)
+    for item in result:
+        previous = item["value"]
+        if not re.fullmatch(r"[0-9]+", previous):
+            if seed >= MAX_OPTION_SEED:
+                reject("INVALID_OPTIONS", "选项数字编码超出安全整数范围，无法安全分配后续编码。")
+            item["value"] = str(seed)
+            mapping[previous] = item["value"]
+            seed += 1
+    return result, mapping, seed
+
+
+def remap_option_default(value, mapping):
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    if isinstance(value, list):
+        return [mapping.get(item, item) if isinstance(item, str) else item for item in value]
+    return value
+
+
 PATCH_SCHEMA = {
     "type": "array", "minItems": 1, "maxItems": 1000,
     "items": {"type": "object", "properties": {
@@ -18,6 +53,35 @@ PATCH_SCHEMA = {
         "disabled": {"type": "boolean"}, "color": {"type": "string", "maxLength": 50},
     }, "required": ["primaryKey"], "additionalProperties": False},
 }
+NUMERIC_PATCH_SCHEMA = deepcopy(PATCH_SCHEMA)
+NUMERIC_PATCH_SCHEMA["items"]["properties"]["value"] = {
+    "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[0-9]+$",
+}
+
+
+def prepare_set(node, prop, value, definition):
+    if prop != "options":
+        return value
+    if definition.get("handlerId") != "option-patches.v2":
+        if isinstance(value, list) and any(isinstance(patch, dict) and "value" in patch for patch in value):
+            reject("OPTION_IDENTITY_CHANGED", "只有真实 option-patches.v2 授权才能迁移选项数字编码。")
+        return value
+    validate_schema(value, NUMERIC_PATCH_SCHEMA)
+    raw, items = read_options(node)
+    _identities(items)
+    expected, _, _ = numeric_option_values(items, raw.get("nextValueSeed", 1) if isinstance(raw, dict) else 1)
+    by_key = {item["primaryKey"]: item for item in expected}
+    patches = deepcopy(value)
+    for patch in patches:
+        key = patch["primaryKey"]
+        if key not in by_key or "value" in patch and patch["value"] != by_key[key]["value"]:
+            reject("OPTION_IDENTITY_CHANGED", "选项保存值只能使用本轮快照确定性分配的数字编码。")
+    _patch_options(node, patches)
+    updates = {patch["primaryKey"]: patch for patch in patches}
+    for old, new in zip(items, expected):
+        if old["value"] != new["value"]:
+            updates.setdefault(old["primaryKey"], {"primaryKey": old["primaryKey"]})["value"] = new["value"]
+    return list(updates.values())
 PROPERTIES = {
     "placeholder": string(default="请选择", has_default=True, reset="请选择", has_reset=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),
     "defaultValue": PropertyRule(aliases=('预选项',), label="默认值", description="单选使用真实业务 value 字符串（空串表示无默认项），多选使用唯一字符串数组；设置默认项同步 activeKey 并启用所选项，不能用标签或序号猜 value"),
@@ -58,7 +122,8 @@ def _identities(items: list[dict[str, Any]]) -> None:
 
 
 def _patch_options(node: Mapping[str, Any], patches: Any) -> list[dict[str, Any]]:
-    validate_schema(patches, PATCH_SCHEMA)
+    numeric = isinstance(patches, list) and any(isinstance(patch, dict) and "value" in patch for patch in patches)
+    validate_schema(patches, NUMERIC_PATCH_SCHEMA if numeric else PATCH_SCHEMA)
     _, items = read_options(node)
     _identities(items)
     keys = [patch["primaryKey"] for patch in patches]
@@ -138,7 +203,16 @@ def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[
         _sync_defaults(node, items)
         return ["同步 options.isColor、enableColor 及 activeKey 对应默认值；关闭时清空各项颜色，开启保留用户明确的色值"]
     if prop == "options" and isinstance(value, list):
-        _write_options(node, _patch_options(node, value))
+        raw, previous = read_options(node)
+        items = _patch_options(node, value)
+        mapping = {old["value"]: new["value"] for old, new in zip(previous, items) if old["value"] != new["value"]}
+        _write_options(node, items)
+        if mapping:
+            if "defaultValue" in props:
+                props["defaultValue"] = remap_option_default(props["defaultValue"], mapping)
+            if isinstance(raw, dict):
+                props["options"]["nextValueSeed"] = numeric_option_values(items, raw.get("nextValueSeed", 1))[2]
+            return ["按真实 primaryKey 更新选项；原子迁移数字保存值、默认项、选项序号及已知静态关联"]
         return ["按真实 primaryKey 更新选项文字、状态或颜色；保留业务 value、顺序、未知键及关联信息"]
     if prop != "defaultValue":
         return None
@@ -221,6 +295,10 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
     old_node = next(item for item in original if item["id"] == node["id"])
     if isinstance(value, list):
         _patch_options(old_node, value)
+        if any("value" in patch for patch in value):
+            expected = prepare_set(old_node, prop, value, {"handlerId": "option-patches.v2"})
+            if expected != value:
+                reject("OPTION_IDENTITY_CHANGED", "选项数字编码迁移必须完整，不能遗漏同字段的待改码选项。")
         return
     options = value.get("dataSource") if isinstance(value, dict) else None
     if not isinstance(options, list) or not all(isinstance(item, dict) and type(item.get("disabled")) is bool and type(item.get("activeKey")) is bool for item in options):

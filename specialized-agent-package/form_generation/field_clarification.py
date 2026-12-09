@@ -112,8 +112,8 @@ def _question(field, slot, components):
             {"id": "component:" + c, "label": COMPONENT_LABELS[c]} for c in components]
     if slot == "options":
         if _binary_gender(field):
-            return '“性别”有哪些选项？只有男、女时可直接填写“男、女”，按同名文字保存。如需其他选项或指定保存值，请每行填写“选项名称=实际保存的值”。', []
-        return f'“{label}”有哪些选项？请每行填写“选项名称=实际保存的值”，例如“在职=employee”。请使用业务中真实约定的保存值。', []
+            return '“性别”有哪些选项？只有男、女时可直接填写“男、女”。保存值自动使用不重复的数字编码；已有数字编码可按“选项名称=数字编码”填写。', []
+        return f'“{label}”有哪些选项？请填写真实选项名称，例如“在职、离职”。保存值自动使用不重复的数字编码；已有数字编码可按“选项名称=数字编码”填写。', []
     if slot == "required":
         return f'“{label}”是否必填？', [{"id": "required:yes", "label": "必填"}, {"id": "required:no", "label": "非必填"}]
     return f'“{label}”的占位提示文字是什么？请直接填写，例如“请输入联系人姓名”。', []
@@ -140,15 +140,17 @@ def _parse(slot, text, components, *, field=None):
             return False
         raise ValueError("请明确选择必填或非必填，也可以稍后编辑。")
     if slot == "options":
-        labels = [part.strip() for part in re.split(r"[、,，\n;；]|和|与", text) if part.strip()]
-        if _binary_gender(field) and len(labels) == 2 and set(labels) == {"男", "女"}:
-            return [{"label": label, "value": label} for label in labels]
         if text.startswith("["):
             options = json.loads(text)
+        elif "=" not in text:
+            labels = [part.strip() for part in re.split(r"[、,，\n;；]", text) if part.strip()]
+            if not labels or any(label in VAGUE or label in {"不确定", "不知道"} for label in labels) or len(set(labels)) != len(labels):
+                raise ValueError("请填写明确且不重复的选项名称。")
+            options = [{"label": label, "value": str(index)} for index, label in enumerate(labels, 1)]
         else:
             pairs = [part.strip().split("=", 1) for part in re.split(r"[\n;；]", text) if part.strip()]
             if not pairs or any(len(pair) != 2 for pair in pairs):
-                raise ValueError("请同时提供每个选项的显示名称和真实业务值，例如 在职=employee。")
+                raise ValueError("请填写每个选项名称，或每行填写“选项名称=数字编码”。")
             options = [{"label": label.strip(), "value": value.strip()} for label, value in pairs]
         validate_fields([{"options": options}])
         if not options or len({o["value"] for o in options}) != len(options):

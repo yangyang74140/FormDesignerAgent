@@ -96,8 +96,8 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["status"], "ready", result)
                 self.assertEqual(len(result["actions"]), 1)
                 props = result["actions"][0]["payload"]["props"]
-                self.assertEqual(props["defaultValue"], default)
-                self.assertEqual(props["options"], [{"label": "选项甲", "value": "a"}, {"label": "选项乙", "value": "b"}])
+                self.assertEqual(props["defaultValue"], ["9", "10"] if isinstance(default, list) else "9")
+                self.assertEqual(props["options"], [{"label": "选项甲", "value": "9"}, {"label": "选项乙", "value": "10"}])
                 self.assertFalse(step.clarification.request.await_args.kwargs["allow_free_text"])
 
     async def test_conversion_catalog_survives_mixed_compilation_and_confirmation(self):
@@ -131,7 +131,8 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([action["action"] for action in result["actions"]],
                                      ["form.convert_component"] + (["form.add_component"] if with_addition else []))
                     props = result["actions"][0]["payload"]["props"]
-                    self.assertEqual(props["options"], options)
+                    self.assertEqual(props["options"], [
+                        {"label": item["label"], "value": str(index)} for index, item in enumerate(options, 1)])
                     self.assertEqual(props["defaultValue"], [])
                     self.assertTrue(props["supportReverseSelect"])
                     self.assertEqual(context, before)
@@ -141,13 +142,12 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
         initial = compile_proposal(context, ir)
         self.assertNotIn("actions", initial)
         result, step = await self.finish(context, ir, {"kind": "text", "text": "同意、拒绝"},
-                                       {"kind": "text", "text": "同意=yes\n拒绝=no"},
                                        {"kind": "selected", "selected_option_id": "continue"})
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(result["actions"][0]["payload"]["props"]["options"],
-                         [{"label": "同意", "value": "yes"}, {"label": "拒绝", "value": "no"}])
-        self.assertEqual(step.clarification.request.await_count, 3)
-        for call in step.clarification.request.await_args_list[:2]:
+                         [{"label": "同意", "value": "1"}, {"label": "拒绝", "value": "2"}])
+        self.assertEqual(step.clarification.request.await_count, 2)
+        for call in step.clarification.request.await_args_list[:1]:
             self.assertNotIn("later", [option["id"] for option in call.kwargs["options"]])
 
     async def test_cancel_pause_missing_sdk_stale_snapshot_and_replay(self):
@@ -238,7 +238,7 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([action["action"] for action in result["actions"]], ["form.convert_component", "form.add_component"])
 
     async def test_incompatible_shared_default_requires_answer_or_explicit_deferral(self):
-        for answer, expected in (({"kind": "text", "text": "a"}, "a"),
+        for answer, expected in (({"kind": "text", "text": "a"}, "1"),
                                  ({"kind": "selected", "selected_option_id": "later"}, None)):
             with self.subTest(answer=answer):
                 context = conversion_context("CheckboxGroup")
@@ -299,8 +299,8 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
                                         for effect in result["actions"][0]["display"]["effects"]))
 
     async def test_choice_defaults_stored_only_as_active_flags_are_preserved(self):
-        for source, target, expected in (("Radio.Group", "SelectSingle", "a"),
-                                         ("SelectMulti", "CheckboxGroup", ["a"])):
+        for source, target, expected in (("Radio.Group", "SelectSingle", "1"),
+                                         ("SelectMulti", "CheckboxGroup", ["1"])):
             with self.subTest(source=source):
                 context = conversion_context(source)
                 context["currentSchema"]["fields"][0]["props"]["options"] = [

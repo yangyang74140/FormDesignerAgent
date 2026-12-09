@@ -184,11 +184,25 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
         if "options" not in basic:
             raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", "请提供目标组件的真实选项名称和保存值，再确认替换。", property_name="options")
         from .completion import FormInformationRequired
+        previous_options = basic["options"]
+        source_options = node.get("props", {}).get("options")
+        seed = source_options.get("nextValueSeed", 1) if isinstance(source_options, dict) else 1
         try:
-            basic["options"] = normalize_field_options({"options": basic["options"]}, context)
+            basic["options"] = normalize_field_options({"options": previous_options}, context, next_value_seed=seed)
         except FormInformationRequired as error:
             raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", str(error), property_name="options") from error
         props["options"] = basic["options"]
+        from .components.definitions._shared.choice import remap_option_default, read_options
+        mapping = {old["value"].strip(): new["value"] for old, new in zip(previous_options, basic["options"])}
+        if node["componentName"] in OPTION_COMPONENTS and source_options is not None:
+            _, source_items = read_options(node)
+            for item in source_items:
+                matches = [option for option in basic["options"] if option["label"] == item.get("label")]
+                if (item.get("value") not in mapping and len(matches) == 1
+                        and sum(other.get("label") == item.get("label") for other in source_items) == 1):
+                    mapping[item["value"]] = matches[0]["value"]
+        if "defaultValue" in props:
+            props["defaultValue"] = remap_option_default(props["defaultValue"], mapping)
     elif "options" in basic:
         raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", "目标组件不支持平面选项。")
     validate_writable_props(component, basic, caps, creation=True, context=context)

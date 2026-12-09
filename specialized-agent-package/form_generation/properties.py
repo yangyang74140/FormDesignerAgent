@@ -544,6 +544,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 if after["exists"] and op not in get_component_rules(node["componentName"]).properties[prop].unvalidated_operations:
                     validations.append((node["id"], prop, deepcopy(after["value"]), definition))
                 effects = get_component_rules(node["componentName"]).simulate(next_node, prop, after)
+                get_component_rules(node["componentName"]).simulate_transaction(
+                    next_node, prop, after, definition, nodes, candidate, context)
                 if prop == "textLengthLimit":
                     after = _snapshot(next_node, prop)
                 conditions.append((node["id"], prop, definition, len(rows)))

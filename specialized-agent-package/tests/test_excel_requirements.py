@@ -333,7 +333,7 @@ class ExcelPipelineTests(unittest.IsolatedAsyncioTestCase):
         proposal = validated["output"]["proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["props"]["options"],
-                         [{"label": "研发", "value": "dev"}, {"label": "销售", "value": "sales"}])
+                         [{"label": "研发", "value": "1"}, {"label": "销售", "value": "2"}])
         self.assertEqual(context.native_capability.generate.await_count, 2)
 
     async def test_data_does_not_turn_samples_into_options_defaults_or_required(self):
@@ -383,7 +383,7 @@ class ExcelPipelineTests(unittest.IsolatedAsyncioTestCase):
         proposal = validated["output"]["proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["props"]["options"],
-                         [{"label": "研发", "value": "dev"}, {"label": "销售", "value": "sales"}])
+                         [{"label": "研发", "value": "1"}, {"label": "销售", "value": "2"}])
         followup = context.native_capability.generate.await_args.kwargs["input_data"]["user_input"]
         self.assertEqual(followup["original_request"]["excel_source"]["rows"], raw["rows"])
 

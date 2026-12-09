@@ -18,11 +18,11 @@ class FormInformationRequired(ValueError):
         self.label = label
 
 
-def normalize_field_options(field, host):
+def normalize_field_options(field, host, *, next_value_seed=1):
     from .proposal import _normalize_options
 
     try:
-        return _normalize_options(field.get("options"), host)
+        return _normalize_options(field.get("options"), host, next_value_seed=next_value_seed)
     except CapabilityUnavailable:
         raise
     except ValueError as exc:

@@ -101,15 +101,15 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
             assert_non_executable(self, proposal)
             context.native_capability.generate.assert_awaited_once()
 
-    async def test_real_options_required_invalid_values_are_reasked(self):
+    async def test_real_option_labels_receive_numeric_values(self):
         context, result = await self.run_dialogue([{"label": "状态", "component_name": "SelectSingle"}], [
-            text("在职，离职"), text("在职=employee\n离职=former"), selected("required:no"), selected("later")])
+            text("在职，离职"), selected("required:no"), selected("later")])
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", result)
         props = proposal["actions"][0]["payload"]["props"]
-        self.assertEqual(props["options"], [{"label": "在职", "value": "employee"}, {"label": "离职", "value": "former"}])
+        self.assertEqual(props["options"], [{"label": "在职", "value": "1"}, {"label": "离职", "value": "2"}])
         self.assertFalse(props["required"])
-        self.assertIn("真实业务值", context.clarification.request.await_args_list[2].kwargs["question"])
+        self.assertIn("数字编码", context.clarification.request.await_args_list[1].kwargs["question"])
 
     async def test_unknown_or_old_option_fails_without_partial_actions(self):
         _, result = await self.run_dialogue([{"label": "姓名"}], [selected("old-question:component:Input")])

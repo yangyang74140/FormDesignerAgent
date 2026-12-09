@@ -34,6 +34,64 @@ def option_context(component="SelectSingle", array=False):
 
 
 class ChoicePatchCompatibilityTests(unittest.TestCase):
+    def test_numeric_patches_migrate_whole_field_and_defaults_without_mutating_input(self):
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            with self.subTest(component=component):
+                context = option_context("SelectSingle")
+                node = context["currentSchema"]["fields"][0]
+                node["componentName"] = component
+                options = node["props"]["options"]
+                options.pop("relatedParentField")
+                options["dataSource"][0].update(value="唱歌", activeKey=True)
+                options["dataSource"][1].update(value="2", disabled=False)
+                node["props"]["defaultValue"] = ["唱歌"] if component in ("SelectMulti", "CheckboxGroup") else "唱歌"
+                definition = context["capabilities"]["components"].pop("SelectSingle")
+                definition["properties"]["options"].update(
+                    handlerId="option-patches.v2", valueSchema=deepcopy(CHOICE.NUMERIC_PATCH_SCHEMA))
+                context["capabilities"]["components"][component] = definition
+                before = deepcopy(context)
+                result = run([change("options", [{"primaryKey": "pk-a", "label": "歌唱"}])], context)
+                self.assertEqual(result["status"], "ready", result)
+                patches = result["actions"][0]["payload"]["value"]
+                self.assertEqual(patches, [{"primaryKey": "pk-a", "label": "歌唱", "value": "8"}])
+                updated = self.apply(context, result)
+                self.assertEqual(updated["props"]["defaultValue"],
+                                 ["8"] if component in ("SelectMulti", "CheckboxGroup") else "8")
+                self.assertEqual(updated["props"]["options"]["nextValueSeed"], 9)
+                self.assertEqual([item["value"] for item in updated["props"]["options"]["dataSource"]], ["8", "2"])
+                self.assertEqual(context, before)
+
+    def test_numeric_allocator_preserves_digit_codes_and_rejects_ambiguous_or_unsafe_values(self):
+        items = [{"value": value, "label": value} for value in ("中文", "0", "02", "其它")]
+        result, mapping, seed = CHOICE.numeric_option_values(items, 8)
+        self.assertEqual([item["value"] for item in result], ["8", "0", "02", "9"])
+        self.assertEqual(mapping, {"中文": "8", "其它": "9"})
+        self.assertEqual(seed, 10)
+        for values in (["重复", "重复"], ["9007199254740991"]):
+            with self.assertRaises(Exception) as raised:
+                CHOICE.numeric_option_values([{"value": value} for value in values])
+            self.assertEqual(raised.exception.code, "INVALID_OPTIONS")
+
+    def test_numeric_migration_rejects_persisted_formula_and_arbitrary_recode(self):
+        for case in ("saved", "formula", "wrong-code", "partial"):
+            with self.subTest(case=case):
+                context = option_context(array=True)
+                definition = context["capabilities"]["components"]["SelectSingle"]["properties"]["options"]
+                definition.update(handlerId="option-patches.v2", valueSchema=deepcopy(CHOICE.NUMERIC_PATCH_SCHEMA))
+                node = context["currentSchema"]["fields"][0]
+                patch = [{"primaryKey": "pk-a", "label": "新甲"}]
+                if case == "saved":
+                    node["saved"] = True
+                elif case == "formula":
+                    node["props"]["defaultValueConfig"] = "formula"
+                elif case == "wrong-code":
+                    patch[0]["value"] = "99"
+                else:
+                    node["props"]["options"][1]["value"] = "a"
+                result = run([change("options", patch)], context)
+                self.assertEqual(result["status"], "unsupported", result)
+                self.assertNotIn("actions", result)
+
     def apply(self, context, result):
         self.assertEqual(result["status"], "ready", result)
         node = deepcopy(context["currentSchema"]["fields"][0])

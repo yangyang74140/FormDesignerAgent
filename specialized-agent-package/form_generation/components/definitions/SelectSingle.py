@@ -8,9 +8,10 @@ from ..validation import validate_schema
 from ._shared import choice
 from ._shared.display_formats import choice_default
 from ._shared.choice import (
-    dependencies, effects, matches, read_options, simulate,
+    dependencies, effects, matches, prepare_set, read_options, simulate,
     validate_candidate, validate_compound,
 )
+from ._shared.choice_value_migration import simulate_transaction
 
 PROPERTIES = {
     **choice.PROPERTIES,

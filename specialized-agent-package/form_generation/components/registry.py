@@ -132,6 +132,9 @@ class ComponentRules:
             if "value" not in slots:
                 reject("VALUE_REQUIRED", "set 必须有 value。", True)
             value = deepcopy(slots["value"])
+            prepare = getattr(self._definition, "prepare_set", None)
+            if prepare:
+                value = prepare(node, prop, value, definition)
             normalize = getattr(self._definition, "normalize_set", None)
             return {"exists": True, "value": normalize(node, prop, value) if normalize else value}
         if "value" in slots:
@@ -267,6 +270,11 @@ class ComponentRules:
         props = node.get("props", {})
         if props.get("minEnable") and props.get("maxEnable") and (type(props.get("min")) not in (int, float) or type(props.get("max")) not in (int, float) or props["min"] > props["max"]):
             reject("INVALID_RANGE", "最小值与最大值配置矛盾。")
+
+    def simulate_transaction(self, node, prop, after, definition, original, candidate, context):
+        simulate = getattr(self._definition, "simulate_transaction", None)
+        if simulate:
+            simulate(node, prop, after, definition, original, candidate, context)
 
     def dependencies(self, prop: str) -> tuple[str, ...]:
         dependencies = getattr(self._definition, "dependencies", None)

@@ -742,10 +742,12 @@ def _compile_field(
         if component == "Switch":
             reject_properties(component, {"placeholder"}, "字段定义未支持此属性")
         props["placeholder"] = placeholder
-    raw_options = slots.get("options")
+    raw_options = extra.get("options", slots.get("options"))
+    option_mapping = {}
     if component in OPTION_COMPONENTS:
         validate_writable_props(component, {"options": raw_options}, context.get("capabilities"), creation=True, context=context)
         props["options"] = normalize_field_options(extra if "options" in extra else slots, context)
+        option_mapping = {old["value"].strip(): new["value"] for old, new in zip(raw_options, props["options"])}
     elif isinstance(raw_options, list) and raw_options:
         raise ValueError(f"{component} 不支持 options")
     for prop, value in props.items():
@@ -758,7 +760,14 @@ def _compile_field(
         if isinstance(slots["properties"], Mapping) and set(props) & set(slots["properties"]):
             prop = sorted(set(props) & set(slots["properties"]))[0]
             raise FieldConfigurationError("PROPERTY_CONFLICT", slots, prop, "基础配置与扩展属性重复声明。")
-        props.update(validate_creation_properties(component, props, slots["properties"], context, field=slots))
+        values = deepcopy(slots["properties"])
+        if option_mapping and isinstance(values, Mapping):
+            from .components.definitions._shared.choice import remap_option_default
+            rules = get_component_rules(component)
+            values = {key: remap_option_default(value, option_mapping)
+                      if rules.canonical_property(key) == "defaultValue" else value
+                      for key, value in values.items()}
+        props.update(validate_creation_properties(component, props, values, context, field=slots))
     seen_refs.add(client_ref)
     if name:
         seen_names.add(name)
@@ -1062,7 +1071,7 @@ def _validate_field_name(name: str, context: Mapping[str, Any], seen_names: set[
         raise ValueError(f"字段 name 重复: {name}")
 
 
-def _normalize_options(value: Any, context: Mapping[str, Any]) -> list[dict[str, str]]:
+def _normalize_options(value: Any, context: Mapping[str, Any], *, next_value_seed: int = 1) -> list[dict[str, str]]:
     if not isinstance(value, list) or not value:
         raise ValueError("选项组件必须包含至少一个 option")
     rules = context.get("optionRules") if isinstance(context.get("optionRules"), Mapping) else {}
@@ -1086,7 +1095,8 @@ def _normalize_options(value: Any, context: Mapping[str, Any]) -> list[dict[str,
             raise ValueError(f"option.value 重复: {option_value}")
         seen_values.add(option_value)
         result.append({"label": label, "value": option_value})
-    return result
+    from .components.definitions._shared.choice import numeric_option_values
+    return numeric_option_values(result, next_value_seed)[0]
 
 
 def _validate_existing_schema(schema: Mapping[str, Any]) -> None:

@@ -84,7 +84,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(final["status"], "ready")
                 self.assertEqual([a["payload"]["props"]["label"] for a in final["actions"]], ["姓名", "性别"])
                 self.assertTrue(final["actions"][0]["payload"]["props"]["required"])
-                self.assertEqual(final["actions"][1]["payload"]["props"]["options"], [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}])
+                self.assertEqual(final["actions"][1]["payload"]["props"]["options"], [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
                 self.assertNotIn("formCompletion", final)
                 self.assertEqual(context.context, host)
                 self.assertEqual(ir, before)
@@ -94,7 +94,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_invalid_answers_repeat_and_never_guess_option_values(self):
         ir = fields_ir(options=[{"label": "男", "value": "male"}, {"label": "女", "value": "male"}])
-        context = self.context(ir, {"kind": "text", "text": "男、女"},
+        context = self.context(ir, {"kind": "text", "text": "不确定"},
             {"kind": "text", "text": "男=same\n女=same"}, {"kind": "text", "text": "男=male\n女=female"})
         result = await self.finish(context)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
@@ -102,7 +102,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(len({c.kwargs["key"] for c in calls}), 3)
         self.assertIn("当前选项", calls[0].kwargs["question"])
-        self.assertIn("真实业务值", calls[1].kwargs["question"])
+        self.assertIn("明确", calls[1].kwargs["question"])
         self.assertIn("不能重复", calls[2].kwargs["question"])
 
     async def test_append_preserves_target_and_existing_nodes(self):
@@ -143,8 +143,8 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready")
         props = proposal["actions"][1]["payload"]["props"]
-        self.assertEqual(props["options"], [{"label": "在职", "value": "employee"},
-                                           {"label": "离职", "value": "former"}])
+        self.assertEqual(props["options"], [{"label": "在职", "value": "1"},
+                                           {"label": "离职", "value": "2"}])
         self.assertEqual(props["placeholder"], "请选择任职状态")
         question = context.clarification.request.await_args.kwargs["question"]
         self.assertIn("任职状态", question)
@@ -167,10 +167,9 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                 result = await self.finish(context)
                 proposal = result["output"]["form_proposal"]
                 self.assertEqual(proposal["status"], "ready")
-                expected = [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}] if options else [
-                    {"label": "男", "value": "男"}, {"label": "女", "value": "女"}]
+                expected = [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}]
                 self.assertEqual(proposal["actions"][1]["payload"]["props"]["options"], expected)
-                self.assertEqual(context.clarification.request.await_count, 2 if options else 1)
+                self.assertEqual(context.clarification.request.await_count, 1)
 
     async def test_component_completion_keeps_extended_candidates_and_standard_aliases(self):
         from test_component_creation import context_for
@@ -299,7 +298,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["status"], "ready")
         self.assertEqual(context.native_capability.generate.await_count, 2)
         self.assertEqual(context.clarification.request.await_count, 2)
-        self.assertEqual(final["actions"][1]["payload"]["props"]["options"], [{"label": "未说明", "value": "unspecified"}])
+        self.assertEqual(final["actions"][1]["payload"]["props"]["options"], [{"label": "未说明", "value": "1"}])
         context.event_publisher.assert_awaited_once()
         checkpoint = deepcopy(context.inputs)
         context.clarification.request.side_effect = None
@@ -376,11 +375,11 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         question = result["question"]
         self.assertIn("男（保存值：male）", question)
         self.assertIn("女（保存值：male）", question)
-        self.assertIn("选项名称=实际保存的值", question)
+        self.assertIn("选项名称=数字编码", question)
         for internal in ("JSON", "label/value", '"label"', '"value"', "option.value", "对象数组"):
             self.assertNotIn(internal, question)
 
-    async def test_binary_gender_text_is_limited_to_new_single_choice_without_existing_values(self):
+    async def test_explicit_option_labels_use_numeric_values_for_all_choice_fields(self):
         cases = (
             ("SelectSingle", "性别", [], True),
             ("SelectSingle", "称谓", [], False),
@@ -396,10 +395,9 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                 result = await self.finish(context)
                 self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
                 actual = result["output"]["form_proposal"]["actions"][1]["payload"]["props"]["options"]
-                expected = [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}] if binary_allowed else [
-                    {"label": "男", "value": "male"}, {"label": "女", "value": "female"}]
+                expected = [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}]
                 self.assertEqual(actual, expected)
-                self.assertEqual(context.clarification.request.await_count, 1 if binary_allowed else 2)
+                self.assertEqual(context.clarification.request.await_count, 1)
 
         ir = {"plan_items": [
             {"capability": "proposal.begin", "slots": {"summary": "修改选项", "mode": "append", "result_kind": "form_actions"}},
@@ -410,7 +408,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                                {"kind": "text", "text": "男=male\n女=female"}, host=host_context().context)
         result = await self.finish(context)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
-        self.assertEqual(context.clarification.request.await_count, 2)
+        self.assertEqual(context.clarification.request.await_count, 1)
 
     async def test_host_change_during_answer_cannot_deliver_a_confirmation(self):
         context = self.context(fields_ir())

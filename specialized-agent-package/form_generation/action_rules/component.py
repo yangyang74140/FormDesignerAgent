@@ -1,6 +1,7 @@
 """Validation shared by component lifecycle actions."""
 
 from typing import Any, Mapping
+from copy import deepcopy
 import re
 
 from ..components import CREATION_COMPONENTS, LIFECYCLE_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
@@ -60,6 +61,19 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
     if "props" in payload and not isinstance(payload["props"], Mapping):
         raise ValueError("新增组件 props 必须是对象")
     props = payload.get("props", {})
+    if component in OPTION_COMPONENTS:
+        from ..components import get_component_rules
+        from ..components.definitions._shared.choice import remap_option_default
+        validate_writable_props(component, {"options": props.get("options")},
+                                context.get("capabilities"), creation=True, context=context)
+        options = normalize_field_options(props, context)
+        mapping = {old["value"].strip(): new["value"] for old, new in zip(props["options"], options)}
+        rules = get_component_rules(component)
+        props = {key: remap_option_default(deepcopy(value), mapping)
+                 if rules.canonical_property(key) == "defaultValue" else deepcopy(value)
+                 for key, value in props.items()}
+        props["options"] = options
+        payload["props"] = props
     if semantic_creation:
         allowed_basic = creation_schemas(component)
         basic = {key: value for key, value in props.items() if key in allowed_basic}
@@ -108,7 +122,7 @@ def validate_update(payload: dict[str, Any], context: Mapping[str, Any], nodes: 
     if "options" in changes:
         if component not in OPTION_COMPONENTS:
             raise ValueError(f"{component} 不支持 options")
-        normalize_field_options(changes, context)
+        changes["options"] = normalize_field_options(changes, context)
 
 
 def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
@@ -120,7 +134,7 @@ def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes:
             raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"{component} 不支持平面选项动作，请使用已登记的语义属性路径。")
         raise ValueError(f"{component or node_id} 不支持 options")
     validate_writable_props(component, {"options": payload.get("options")}, context.get("capabilities"), context=context)
-    normalize_field_options(payload, context)
+    payload["options"] = normalize_field_options(payload, context)
 
 
 def validate_move(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:

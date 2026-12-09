@@ -36,7 +36,7 @@ def _question(host, payload, prop):
     if prop == "rows":
         return intro + "\n输入框显示多少行？"
     if prop == "options":
-        return intro + "\n有哪些真实选项？请填写每项名称及对应的保存值，例如：同意=yes。"
+        return intro + "\n有哪些真实选项？请填写选项名称，例如“同意、拒绝”；保存值自动使用不重复的数字编码。已有数字编码可按“同意=1”填写。"
     if prop == "label":
         return intro + "\n字段标题是什么？"
     return intro + f"\n请确认{property_label(component, prop)}。"
