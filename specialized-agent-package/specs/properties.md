@@ -84,9 +84,13 @@
 | `temporal-bound` | valueType=time，labels.disabled/fixed/field/dynamic/current，解释固定、字段和填写时边界；不执行计算 |
 | `choice-options` | fields 为 key/label/valueType（string/boolean/nullable-string），labels.item/items/isColor/nextValueSeed/enabled/disabled，解释选项数组、dataSource 容器或补丁，保留真实身份与业务值 |
 | `choice-default` | multiple 为布尔；用真实选项唯一 value 查找中文文字，区分单选与多选 |
+| `tree-options` | labels.empty/disabled，静态树按真实 label 展示完整叶子路径，保留层级、顺序及禁用状态；不展示 code 等内部元数据 |
+| `tree-default` | labels.empty，单路径／多路径按真实树逐级匹配同类型 value，展示完整标签路径；null／空数组显示空值文案 |
 | `object` | fields 为 key/label/valueType（string/number/boolean/string-array），可带 options、storageKey；after 按 key 读取，before 的原始样式对象按 storageKey 读取，缺项显示未设置。用于容器复合配置的只读中文差异，元数据不授权 |
 
 ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用旧中文摘要。默认选项优先使用同节点同组件的宿主快照，无快照时只读同字段 options 动作的 before；此前选项身份补丁仅影响变更后文字。不能唯一匹配、未知字段、非法结构时整体保留该值，不根据 label/primaryKey 猜业务 value。clear/unset/reset 的操作文案独立保留，不误当成选项值。快照晚到可补入，取得后按本提案冻结，避免画布变化污染 before。
+
+树格式同样只读取同节点、同组件的真实数据源：变更前使用冻结快照，无快照才使用同批 options 的 before；变更后使用同批唯一 options 动作的最终树，不依赖两动作的列表先后。树和路径限制16层、1000节点／路径；类型不符、路径不完整、禁用、重复、缺少真实树或结构无法识别时整体原值回退。树标签按真实内容展示，不擅自翻译英文标签，不把业务 value 改为中文；数据源、默认值和元数据均不复制进展示描述。
 
 `form.add_component`、普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={配置键: 同结构描述}`，同样由真实组件的规则生成，只包含本动作涉及且已知的配置。新增按 payload.componentName 取规则，字段 IR 和原始新增均只描述唯一 payload.props 中的已知键；普通修改描述 payload.changes 或 options。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.props/changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
 

@@ -10,6 +10,12 @@
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-08 级联选择中文差异展示
+
+Agent 将 CascaderSelect 隐藏配置 changeOnSelect 的展示名与真实宿主语义目录统一为“允许选择中间节点”，为 options/defaultValue 分别提供通用 `tree-options`／`tree-default` 格式，不在 ai-chat 建组件翻译字典。数据源按真实 label 显示完整叶子路径、顺序与禁用标记，默认值逐级匹配真实类型的业务 value，显示中文标签路径；不展示 code 等内部元数据，也不擅自翻译已有英文标签。变更前使用同节点同组件的冻结树，无快照才使用 options 动作 before；变更后使用同批唯一 options 动作最终树，随当前草稿重新投影。缺真实树、歧义、禁用、不完整路径或非法结构整体原值回退。
+
+沿用原三列表格样式及勾选单位，展示元数据不携带目标树或新旧摘要副本；业务 value、类型、before、依赖、唯一 actions 和 Apply 提交保持原样。Agent 与 ai-chat 需要分别构建加载更新产物，历史提案不自动补描述；无需改变宿主执行定义、能力指纹或应用协议，本地验证不代表部署。
+
 ## 2026-12-08 未改画布仍报属性状态变化
 
 指定设计器的真实请求／提案回放确认：下拉复选已开启 `maxCountEnable=true`、尚未填写 `maxTagCount` 时，内存语义快照曾生成 `{count: undefined}`；请求 JSON 删除此键，Agent 按真实 `resolvedProperties.stored` 回传 `{}`，宿主 Apply 却用内存快照严格比对，误报 `BEFORE_MISMATCH`（“生成时属性状态与当前状态不同，或属性继承状态已变化”）。ai-chat 没有改写 before，用户无需操作画布即可触发。

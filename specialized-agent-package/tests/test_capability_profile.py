@@ -135,6 +135,57 @@ class CapabilityProfileTests(unittest.TestCase):
             [(prop, value) for _, prop, value in operations],
         )
 
+    def test_cascader_tree_projects_existing_metadata_through_real_profile(self):
+        context = host()
+        original_tree = [{"label": "省", "value": "province", "code": 1, "children": [
+            {"label": "市", "value": "city", "children": [
+                {"label": "区", "value": 10, "code": 110101, "legacy": {"keep": True}},
+            ]},
+        ]}]
+        field = context["currentSchema"]["fields"][0]
+        field.update(componentName="CascaderSelect", props={
+            "label": "测试级联选择", "name": "cascade_test", "multiple": True, "defaultValue": [],
+            "options": {"dataSource": original_tree, "seed": 99},
+        })
+        context["nodePolicies"]["existing"] = policy("CascaderSelect")
+        before = deepcopy(context)
+        proposed = deepcopy(field["props"]["options"])
+        proposed["dataSource"].append({"label": "测试区域", "value": "test_region", "children": [
+            {"label": "测试城市甲", "value": "test_city_a"},
+            {"label": "测试城市乙", "value": "test_city_b"},
+        ]})
+        actions = self.ready(compile_proposal(context, property_ir(
+            change("options", proposed), change("multiple", False),
+            change("defaultValue", ["test_region", "test_city_a"]))))
+        tree_action, mode_action, default_action = actions
+        self.assertEqual(set(tree_action["payload"]["value"]), {"dataSource"})
+        sent = tree_action["payload"]["value"]["dataSource"]
+        self.assertNotIn("code", sent[0])
+        self.assertEqual(sent[0]["children"][0]["children"][0], {"label": "区", "value": 10})
+        self.assertEqual(tree_action["preconditions"]["before"], {
+            "exists": True, "value": before["currentSchema"]["fields"][0]["props"]["options"],
+        })
+        self.assertEqual(default_action["dependsOn"], [tree_action["actionId"], mode_action["actionId"]])
+        self.assertEqual(context, before)
+        structural = deepcopy(tree_action["payload"]["value"])
+        self.ready(compile_proposal(context, property_ir(change("options", structural))))
+        no_change = compile_proposal(context, property_ir(change("options", {"dataSource": original_tree})))
+        self.assertEqual(no_change["status"], "no_change", no_change)
+        for mutation in ("changed", "nested-type", "injected", "new-node", "container"):
+            invalid = deepcopy(proposed)
+            leaf = invalid["dataSource"][0]["children"][0]["children"][0]
+            if mutation == "changed":
+                leaf["code"] = 999
+            elif mutation == "nested-type":
+                leaf["legacy"]["keep"] = 1
+            elif mutation == "injected":
+                leaf["remote"] = "not-existing"
+            elif mutation == "container":
+                invalid["seed"] = 100
+            else:
+                invalid["dataSource"][-1]["children"][0]["code"] = 999
+            self.refused(compile_proposal(context, property_ir(change("options", invalid))), "CASCADER_METADATA_CHANGED")
+
     def test_component_aliases_resolve_using_the_actual_node_type(self):
         cases = (
             ("Input", "控件尺寸", "size", "large"),
