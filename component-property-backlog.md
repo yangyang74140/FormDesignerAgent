@@ -144,7 +144,7 @@
 | advanced-17-mode-consumers | 同上17类 | 移动端／Grid、确认卡名称与运行时消费差异 | 属性操作仍PC Flow，说明可跨模式；单位数据超链接、移动周期／提醒描述、幻灯片3D效果及地区来源等差异见专属规范，不能从面板有配置推断各端已消费 | 明确外部实施范围后按设计器规约逐项接入验证，不在Agent中模拟控件或扩大模式 |
 | area-static-directory | AreaCascader | 本地静态地区目录的58条不可达记录 | 47,458条静态记录中47,400可达，52条缺父、6条自环；保留来源但默认值路径校验拒绝不可达项，不猜补父节点；目录需随真实设计器变更重新核验 | 后续更新地区资料时同步快照、摘要、层级／叶子校验及测试；移动远程地区源不作为PC静态配置前提 |
 | range-property-path | 日期区间 `RangePicker` | 全部已有属性语义与默认双端配置 | 本地已完成；12-02基础新增label/name/required及基础语义单独接入；日期格式／双端默认值／星期／范围仍需专有处理器，不能复用单日期 modeled-default/temporal-format/temporal-bound handler | 继续接双端schema和专用原子handler、DatePicker边界引用与最终草稿复验；创建不代表复杂属性已接入 |
-| cascader-property-path | 级联选择 `CascaderSelect` | 静态树／默认叶子路径／单多选等 | 本地已完成、外部待接入；25条规则含隐藏知识；树身份／未知元数据保留，有界新增，不允许删除／移位／改值；不是平面选项补丁 | 接入真实树目录、schema／专用handler／查询和应用；不得复用option-patches/select-default处理树；基础字段生成未登记 |
+| cascader-property-path | 级联选择 `CascaderSelect` | 静态树／默认叶子路径／单多选等 | 12-02 已接入真实树目录及处理器；12-08 修复 Agent 将已有 code 等元数据混入封闭执行载荷的问题：只提交可编辑树，双端从完整快照保留元数据；拒绝改写／注入，保留树身份及保存锁。指定设计器修复单选路径被通用数组计数误拒；22项真实编译→应用→撤销联调通过 | query/readable 未因此开放；不允许删除／移位／改值，不复用平面选项处理器；源码验证不表示安装部署 |
 | upload-property-path | 附件 `Upload` | 格式／大小／数量／显示设置／默认附件启停等 | 本地已完成；12-02基础新增label/name/required与基础语义单独接入；29条本地规则不要求上传服务作为静态配置前提，显示设置和关闭默认附件清列表仍需原子handler | 继续接真实schema／专用handler和最终草稿应用；原始附件值与文件服务资料不开放，创建空控件不代表上传服务已生效 |
 | cascader-mobile-display | 级联选择 `CascaderSelect` | 隐藏 `multipleContentDisplay` | 本地知识已登记，PC Flow写入明确拒绝；移动Renderer消费space/wrap，当前Agent语义属性不支持mobile | 如需移动属性操作，先核验并扩展专用处理器与模式契约，不能仅补devices授权 |
 | upload-legacy-default | 附件 `Upload` | 历史 `defaultAttachment` 遮蔽启停 | 相关默认附件请求明确澄清；本地不擅自删除兼容键，非默认请求不受影响 | 宿主按明确迁移需求解决冲突，勿用关闭新开关宣称旧默认已停用 |

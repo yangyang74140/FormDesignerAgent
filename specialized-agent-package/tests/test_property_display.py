@@ -103,6 +103,34 @@ class PropertyDisplayTests(unittest.TestCase):
         self.assertEqual(weekdays["options"][-1], {"value": "0", "label": "周日"})
         self.assertNotIn("valueFormat", COMPONENTS.get_component_rules("TimePicker").display_metadata("format"))
 
+    def test_cascader_display_uses_chinese_labels_without_copying_execution_values(self):
+        from test_capability_profile import host as profile_host, policy, property_ir, change as property_change, compile_proposal
+
+        context = profile_host()
+        tree = [{"label": "浙江", "value": "zhejiang", "children": [
+            {"label": "杭州", "value": "hangzhou", "children": [{"label": "西湖", "value": 10, "code": 752100}]},
+        ]}]
+        context["currentSchema"]["fields"][0].update(componentName="CascaderSelect", props={
+            "label": "测试级联选择", "name": "cascade_test", "options": {"dataSource": tree},
+            "multiple": False, "defaultValue": [], "changeOnSelect": False,
+        })
+        context["nodePolicies"]["existing"] = policy("CascaderSelect")
+        wanted = deepcopy(tree)
+        wanted[0]["children"][0]["children"][0]["label"] = "西湖区"
+        result = compile_proposal(context, property_ir(
+            property_change("changeOnSelect", True), property_change("options", {"dataSource": wanted}),
+            property_change("defaultValue", ["zhejiang", "hangzhou", 10]),
+        ))
+        self.assertEqual(result["status"], "ready", result)
+        actions = {action["payload"]["property"]: action for action in result["actions"]}
+        self.assertEqual(actions["changeOnSelect"]["display"]["property"]["label"], "允许选择中间节点")
+        for prop, kind in (("options", "tree-options"), ("defaultValue", "tree-default")):
+            self.assertEqual(actions[prop]["display"]["property"]["valueFormat"]["kind"], kind)
+            self.assertNotIn("dataSource", json.dumps(actions[prop]["display"]["property"], ensure_ascii=False))
+        self.assertEqual(actions["defaultValue"]["payload"]["value"], ["zhejiang", "hangzhou", 10])
+        self.assertIn(actions["options"]["actionId"], actions["defaultValue"]["dependsOn"])
+        self.assertEqual(actions["options"]["preconditions"]["before"]["value"]["dataSource"], tree)
+
     def test_creation_emits_the_same_rule_metadata_for_flat_semantic_props(self):
         from test_field_creation_properties import context, field, items
         from test_form_proposal import compile_items

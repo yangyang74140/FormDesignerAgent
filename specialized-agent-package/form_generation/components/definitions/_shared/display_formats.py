@@ -75,3 +75,11 @@ def choice_options() -> dict[str, Any]:
 
 def choice_default(*, multiple: bool) -> dict[str, Any]:
     return {"kind": "choice-default", "multiple": multiple}
+
+
+def tree_options() -> dict[str, Any]:
+    return {"kind": "tree-options", "labels": {"empty": "无", "disabled": "禁用"}}
+
+
+def tree_default() -> dict[str, Any]:
+    return {"kind": "tree-default", "labels": {"empty": "无"}}

@@ -3,11 +3,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 from decimal import Decimal
+import json
 import math
 from typing import Any, Mapping
 
 from ..common import PropertyRule, boolean, enum, string
 from ..validation import Rejected, reject, validate_schema
+from ._shared.display_formats import tree_default, tree_options
 
 SEGMENT_SCHEMA = {"type": ["string", "number"]}
 PATH_SCHEMA = {"type": "array", "maxItems": 16, "items": SEGMENT_SCHEMA}
@@ -18,9 +20,9 @@ PROPERTIES = {
     "showSearch": boolean(default=False, has_default=True, label="显示搜索", aliases=("搜索",), description="PC 下拉是否显示搜索，默认 false；移动端抽屉始终提供搜索，不消费该开关；当前属性操作仅 PC Flow"),
     "allowClear": boolean(default=True, has_default=True, label="清除按钮", aliases=("允许清除",), description="默认 true，PC 运行时清除发出 undefined，不改变默认值配置；reset 恢复 true。当前移动端组件未读取该键，不声称移动清除按钮已接入"),
     "multiple": boolean(reset=True, has_reset=True, label="开启单选", aliases=("单选模式",), options=((False, "开启单选"), (True, "关闭单选（多选）")), description="面板 BoolSetter 使用 inverseValue：开启单选必须提交 multiple=false，关闭提交 true；默认模板 true 为多选。历史缺键运行时按单选，不等于模板默认多选；已有非空默认值时先单独清空，再切换模式及设置默认路径，不自动截断或迁移"),
-    "options": PropertyRule(handler_required=True, saved_lock=True, label="数据源", aliases=("级联数据源", "级联选项"), description="静态嵌套树 {dataSource:[{label,value,children?}]}，不是远程数据源；value 为字符串或有限数字，无 primaryKey/activeKey。Agent 限深16层、总计1000节点，同级值按字符串比较唯一；保留已有节点路径、业务值、未知元数据及容器附加键，不删除或改绑已有节点；可新增有界静态节点。需要宿主专用树处理器和有界 schema，不能使用平面 option-patches.v1；完整树仅用于已有节点属性，不扩展新增七槽位"),
-    "defaultValue": PropertyRule(DEFAULT_SCHEMA, default=[], has_default=True, label="默认值", aliases=("默认路径",), handler_required=True, description="单选为一条真实完整叶子路径，multiple=true 多选为唯一叶子路径数组；允许字符串和有限数字，保留真实 value 类型。面板默认值始终只选叶子，即使 changeOnSelect=true 也不允许中间节点默认值；clear 写 null，reset 恢复模板空数组 []，不写 defaultValueConfig 或 activeKey；依赖最终数据源和单多选模式"),
-    "changeOnSelect": boolean(default=False, has_default=True, aliases=('允许选择中间层级',), label="changeOnSelect", description="无面板标准中文名；模板和 PC/移动 Renderer 消费的隐藏布尔配置，默认 false，仅运行时选择允许中间节点；不放宽默认值 setter 的叶子限制"),
+    "options": PropertyRule(handler_required=True, saved_lock=True, value_format=tree_options(), label="数据源", aliases=("级联数据源", "级联选项"), description="静态嵌套树 {dataSource:[{label,value,children?}]}，不是远程数据源；value 为字符串或有限数字，无 primaryKey/activeKey。Agent 限深16层、总计1000节点，同级值按字符串比较唯一；保留已有节点路径、业务值、未知元数据及容器附加键，不删除或改绑已有节点；已有元数据可省略或原样回传，不可改写，执行载荷只含可编辑树结构，候选与宿主从快照保留元数据；可新增有界静态节点。需要宿主专用树处理器和有界 schema，不能使用平面 option-patches.v1；完整树仅用于已有节点属性，不扩展新增七槽位"),
+    "defaultValue": PropertyRule(DEFAULT_SCHEMA, default=[], has_default=True, value_format=tree_default(), label="默认值", aliases=("默认路径",), handler_required=True, description="单选为一条真实完整叶子路径，multiple=true 多选为唯一叶子路径数组；允许字符串和有限数字，保留真实 value 类型。面板默认值始终只选叶子，即使 changeOnSelect=true 也不允许中间节点默认值；clear 写 null，reset 恢复模板空数组 []，不写 defaultValueConfig 或 activeKey；依赖最终数据源和单多选模式"),
+    "changeOnSelect": boolean(default=False, has_default=True, aliases=('允许选择中间层级',), label="允许选择中间节点", description="隐藏布尔配置，确认卡采用真实宿主语义目录中文名；模板和 PC/移动 Renderer 消费，默认 false，仅运行时选择允许中间节点；不放宽默认值 setter 的叶子限制"),
     "multipleContentDisplay": enum(["space", "wrap"], default="space", has_default=True, label="multipleContentDisplay", description="无本组件面板标准中文名；移动端隐藏展示配置，wrap 逐项换行，否则使用共用可展开显示。PC CascaderSelect 不消费该键，当前 PC Flow 属性路径明确拒绝配置；不是当前可写枚举"),
     "functionFormula": PropertyRule(handler_required=True, reset=None, has_reset=True, label="functionFormula", description="无本组件面板标准中文名；共享运行时读取的隐藏公式配置，配置需要函数资料接口，按当前约定暂缓，不接受手填公式或 JSON 绕过；非本组件静态默认值"),
 }
@@ -111,6 +113,53 @@ def _new_options(value: Any) -> list[dict[str, Any]]:
     return value["dataSource"]
 
 
+TREE_EDIT_KEYS = frozenset({"label", "value", "children", "disabled"})
+
+
+def _previous_tree(node: Mapping[str, Any]) -> dict[tuple[str, ...], Mapping[str, Any]]:
+    try:
+        return _tree(_options(node)[1])
+    except Rejected as error:
+        if error.code != "MISSING_CASCADER_OPTIONS":
+            raise
+        return {}
+
+
+def _editable_tree(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{key: _editable_tree(value) if key == "children" else deepcopy(value)
+             for key, value in item.items() if key in TREE_EDIT_KEYS} for item in items]
+
+
+def _unchanged_metadata(incoming: Mapping[str, Any], previous: Mapping[str, Any], editable: set[str] | frozenset[str]) -> None:
+    for key in set(incoming) - editable:
+        if (key not in previous or not _json(incoming[key])
+                or json.dumps(incoming[key], sort_keys=True, ensure_ascii=False) != json.dumps(previous[key], sort_keys=True, ensure_ascii=False)):
+            reject("CASCADER_METADATA_CHANGED", "已有级联元数据只能原样保留，新增节点不能夹带元数据或接口配置。")
+
+
+def _input_tree(node: Mapping[str, Any], value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, dict) or "dataSource" not in value:
+        return _new_options(value)
+    raw = node.get("props", {}).get("options")
+    _unchanged_metadata(value, raw if isinstance(raw, dict) else {}, {"dataSource"})
+    items = _new_options({"dataSource": value["dataSource"]})
+    previous = _previous_tree(node)
+    for path, item in _tree(items).items():
+        _unchanged_metadata(item, previous.get(path, {}), TREE_EDIT_KEYS)
+    return _editable_tree(items)
+
+
+def _preserve_tree(items: list[dict[str, Any]], previous: Mapping[tuple[str, ...], Mapping[str, Any]],
+                   prefix: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    result = []
+    for item in items:
+        path = (*prefix, _key(item["value"]))
+        metadata = {key: deepcopy(value) for key, value in previous.get(path, {}).items() if key not in TREE_EDIT_KEYS}
+        result.append({**metadata, **deepcopy(item), **({"children": _preserve_tree(item["children"], previous, path)}
+                      if "children" in item else {})})
+    return result
+
+
 def _validate_paths(node: Mapping[str, Any], value: Any) -> None:
     if value is None or value == []:
         return
@@ -156,6 +205,8 @@ def snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
 
 def normalize_set(node: Mapping[str, Any], prop: str, value: Any) -> Any:
     _deferred(prop)
+    if prop == "options":
+        return {"dataSource": _input_tree(node, value)}
     return value
 
 
@@ -201,9 +252,10 @@ def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[
     props = node.setdefault("props", {})
     value = after.get("value")
     if prop == "options":
-        items = _new_options(value)
+        items = _input_tree(node, value)
+        preserved = _preserve_tree(items, _previous_tree(node))
         raw = props.get("options")
-        props["options"] = {**(deepcopy(raw) if isinstance(raw, dict) else {}), "dataSource": deepcopy(items)}
+        props["options"] = {**(deepcopy(raw) if isinstance(raw, dict) else {}), "dataSource": preserved}
         return ["更新静态级联树，保留已有路径、业务值及未知元数据；不生成 primaryKey、activeKey 或远程配置"]
     if prop in {"multiple", "defaultValue", "changeOnSelect"}:
         if not after["exists"]:
@@ -239,7 +291,7 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
         if error.code != "MISSING_CASCADER_OPTIONS":
             raise
         previous = []
-    old, new = _tree(previous), _tree(_new_options(value))
+    old, new = _tree(previous), _tree(_options(node)[1])
     for path, item in old.items():
         updated = new.get(path)
         if updated is None:
@@ -271,5 +323,7 @@ def dependencies(prop: str) -> tuple[str, ...]:
 def matches(prop: str, actual: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
     if prop == "options" and isinstance(after.get("value"), dict):
         raw = actual.get("value")
-        return actual.get("exists") is True and isinstance(raw, dict) and raw.get("dataSource") == after["value"].get("dataSource")
+        if actual.get("exists") is not True or not isinstance(raw, dict) or not isinstance(raw.get("dataSource"), list):
+            return False
+        return _editable_tree(raw["dataSource"]) == _editable_tree(after["value"].get("dataSource", []))
     return actual == after

@@ -456,6 +456,8 @@ python3 -B -m unittest discover -s specialized-agent-package/tests -q
 
 ## 已登记组件属性能力
 
+2026-12-08 级联选择数据源修复：已有节点的 `code` 等元数据及容器附加键从完整快照保留，IR 原样回传的元数据经核对后不进入受控树执行载荷；不开放元数据改写或新节点未知键。指定设计器同步修复单选完整路径被通用默认项计数误拒，22项批量配置的编译、预览、原子应用、幂等与撤销已纳入真实联调回归；需分别更新 Agent 与设计器产物，不代表已部署。详见[级联选择规则](./specs/components/cascader.md)。
+
 属性路径使用既有受控 IR 与确定性提案编译，支持 `Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`Radio.Group`、`CheckboxGroup`、`SelectSingle`、`SelectMulti`、`RangePicker`、`CascaderSelect`、`Upload`、`CustomText`、`CustomButton`、`Divider`、`ImageUpload`、`Switch`、`CustomParagraph`、`CustomSlider`、`Rating`。自然语言意图由平台 Native Capability 解析；Python 负责目标、能力、值及输出校验，不依赖独立关键词分类器。
 
 - `proposal.begin.slots.result_kind=property_changes`：后接 `form.property.change`。

@@ -27,7 +27,7 @@ SOURCE_SEMANTICS = {
     "titleAlign": "文字对齐方式", "titlePosition": "字段标题位置", "size": "组件尺寸",
     "relatedField": "选择关联表单字段", "placeholder": "占位提示", "showSearch": "显示搜索",
     "allowClear": "清除按钮", "multiple": "开启单选", "options": "数据源", "defaultValue": "默认值",
-    "changeOnSelect": "changeOnSelect", "functionFormula": "functionFormula", "multipleContentDisplay": "multipleContentDisplay",
+    "changeOnSelect": "允许选择中间节点", "functionFormula": "functionFormula", "multipleContentDisplay": "multipleContentDisplay",
 }
 
 
@@ -129,8 +129,10 @@ class CascaderModuleTests(unittest.TestCase):
         proposed["dataSource"][0]["children"].append({"label": "上海", "value": "shanghai"})
         after = RULES.after(node, "options", "set", {"value": proposed}, {})
         RULES.simulate(node, "options", after)
-        RULES.validate_compound(node, "options", proposed, {}, [original], [node])
+        RULES.validate_compound(node, "options", after["value"], {}, [original], [node])
         RULES.validate_candidate(node, "options")
+        self.assertNotIn("code", after["value"]["dataSource"][0])
+        self.assertEqual(node["props"]["options"]["dataSource"][0]["code"], 1)
         self.assertEqual(node["props"]["options"]["untouched"], "metadata")
         self.assertEqual(original["props"]["options"]["dataSource"], tree())
         self.assertTrue(RULES.matches("options", RULES.snapshot(node, "options"), after))
@@ -249,7 +251,10 @@ class CascaderPublicConversionTests(unittest.TestCase):
         proposed = {"dataSource": tree()}
         proposed["dataSource"][0]["children"][0]["label"] = "杭州市"
         self.ready(compile_changes([change("数据源", proposed)]))
-        for mutate in (lambda data: data[0]["children"].pop(), lambda data: data[0].pop("code"),
+        structural = deepcopy(proposed)
+        structural["dataSource"][0].pop("code")
+        self.ready(compile_changes([change("数据源", structural)]))
+        for mutate in (lambda data: data[0]["children"].pop(), lambda data: data[0].update(code=999),
                        lambda data: data[0]["children"][0].update(value="new-id")):
             data = tree()
             mutate(data)

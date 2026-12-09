@@ -34,15 +34,17 @@ PC Flow 全部公共规则都有实际来源，不排除 `size/readOnlyDisplay/r
 | options | 数据源 | 静态嵌套树对象，需要专用树 handler 和有界 schema，不能使用平面 option-patches.v1 |
 | defaultValue | 默认值 | 单选完整叶子路径，多选唯一叶子路径数组；保留字符串／有限数字的真实 value 类型，不接受叶值、标签或下标替代；clear=null，reset=[] |
 | relatedField | 选择关联表单字段 | 接口暂缓，知识可说明；配置 set/clear/reset/copy 均拒绝，不让手填 ID／JSON 绕过 |
-| changeOnSelect | 无面板标准名，保留真实键 | 隐藏布尔，模板默认 false；PC／移动 Renderer 消费，中间节点选择仅属运行时交互，不放宽默认值 setter 的叶子限制 |
+| changeOnSelect | 允许选择中间节点（隐藏配置的宿主语义目录中文名） | 隐藏布尔，模板默认 false；确认卡使用中文名，不宣称新增面板项；PC／移动 Renderer 消费，中间节点选择仅属运行时交互，不放宽默认值 setter 的叶子限制 |
 | multipleContentDisplay | 无本组件面板标准名，保留真实键 | 移动端隐藏展示键，space 为常规可展开展示，wrap 逐项换行；PC CascaderSelect 不消费，当前 PC Flow 配置明确拒绝；登记说明不授予移动属性操作 |
 | functionFormula | 无本组件面板标准名，保留真实键 | 共享运行时隐藏公式项，配置资料依赖接口，当前暂缓；不把它当本组件静态默认值 |
 
 树节点以每一级的真实 `value` 路径定位，没有平面选择组件的 `primaryKey/activeKey/nextValueSeed`。Agent 限16层、1000节点，同级 value 按运行时字符串匹配去重（数字1与字符串“1”冲突）。默认值要求精确原类型，避免数字转字符串改变提交值。跨分支同名叶子可通过完整路径区分。
 
-设置数据源接受 `{dataSource:[{label,value,children?,disabled?}]}`；已有节点可修改文案／启停，必须保留原路径、value 类型和未知元数据（例如模板 code），以及原 options 容器附加键。可新增有界静态节点；不接受新增节点夹带远程配置或任意未知键。删除、改 value、移动已有节点需额外引用检查，当前明确拒绝。历史 options 数组和 customOption 可读取为树来源；设置按真实 setter 规范写 options 对象，不改写 customOption。setter 的 `dataSource/dataOrigin` 回退多于 Renderer，不能仅凭默认值面板回显就让 Agent 信任 Renderer 不读的来源。
+设置数据源的执行载荷接受 `{dataSource:[{label,value,children?,disabled?}]}`；已有节点可修改文案／启停，必须保留原路径、value 类型和未知元数据（例如模板 code），以及原 options 容器附加键。2026-12-08 修复与真实 `structured-options.v1` 的表示差异：IR 可包含与当前快照完全一致的节点／容器元数据，也可只提供可编辑结构；编译器核对后只将可编辑结构提交给封闭执行 schema，元数据由 Agent 候选模拟与宿主处理器分别从各自完整快照恢复，`before` 仍保留原始值。省略元数据不表示删除；修改、注入元数据或给新节点夹带未知键仍拒绝，不靠扩大 schema 或删掉存储中的 code 绕过。可新增有界静态节点；不接受新增节点夹带远程配置或任意未知键。删除、改 value、移动已有节点需额外引用检查，当前明确拒绝。历史 options 数组和 customOption 可读取为树来源；设置按真实 setter 规范写 options 对象，不改写 customOption。setter 的 `dataSource/dataOrigin` 回退多于 Renderer，不能仅凭默认值面板回显就让 Agent 信任 Renderer 不读的来源。
 
-默认值配置不修改 `activeKey/defaultValueConfig`；静态值由共享运行时收集。已有公式模式会阻止默认值、模式或数据源变更。单多选切换已有非空默认值时要求先单独清空；数据源修改若使旧默认路径失效也同样要求先清空，保证用户勾选子集不隐式截断、重写或丢失旧默认值。默认值动作依赖同批 options/multiple，缺选依赖明确拒绝。
+默认值配置不修改 `activeKey/defaultValueConfig`；静态值由共享运行时收集。已有公式模式会阻止默认值、模式或数据源变更。单多选切换已有非空默认值时要求先单独清空；数据源修改若使旧默认路径失效也同样要求先清空，保证用户勾选子集不隐式截断、重写或丢失旧默认值。默认值动作依赖同批 options/multiple，缺选依赖明确拒绝。2026-12-08 指定设计器同步修复通用单选候选检查：CascaderSelect 单选的数组是逐级路径，不按数组长度认定多个默认项，仍由专用处理器校验真实 value、完整叶子、重复路径和切换前非空默认值保护。真实 meta（含三层 code）→完整 context→Python 编译22项→宿主 preview／Apply／幂等／一步撤销链路加入回归；源码验证不表示已安装或部署。
+
+2026-12-08 确认卡中文展示：`changeOnSelect` 使用真实宿主结构目录的“允许选择中间节点”；数据源与默认值分别提供通用 `tree-options`／`tree-default` 展示描述。ai-chat 沿原三列表格按真实 label 展示“父级 → 叶子”路径，多条以分号分隔，禁用路径注明禁用，null／空默认值显示“无”。默认路径变更前只读原树，变更后使用同批最终树；不能按真实 value 类型唯一匹配的整值回退，不猜中文、不展示 code 等内部元数据。描述不携带具体树或中文摘要副本，唯一 payload、before、依赖与提交类型不变；Agent 和 ai-chat 需分别加载更新产物，历史提案不自动补元数据，未部署。
 
 ## 操作分层
 
