@@ -219,12 +219,14 @@ class ExistingCanvasTests(unittest.TestCase):
         assert_action_draft(self, result)
         actions = result["actions"]
         self.assertEqual([action["action"] for action in actions], ["form.update_component", "form.update_component_options", "form.remove_component", "form.move_component"])
-        self.assertEqual([action["payload"] for action in actions], [item["slots"]["payload"] for item in items[1:]])
+        expected_payloads = deepcopy([item["slots"]["payload"] for item in items[1:]])
+        expected_payloads[1]["options"] = [{"label": "保密", "value": "1"}]
+        self.assertEqual([action["payload"] for action in actions], expected_payloads)
         fields = apply_field_actions(context["currentSchema"]["fields"], actions)
         self.assertEqual([field["props"]["label"] for field in fields], ["姓名", "备注", "学生编号", "性别", "出生日期", "班级"])
         self.assertEqual([field["id"] for field in fields], [SCHEMA["fields"][index]["id"] for index in (0, 6, 1, 2, 3, 4)])
         self.assertEqual(fields[2]["fieldTitle"], "学生编号")
-        self.assertEqual(fields[3]["props"]["options"], [{"label": "保密", "value": "private"}])
+        self.assertEqual(fields[3]["props"]["options"], [{"label": "保密", "value": "1"}])
         for index, original_index in enumerate((0, 6, 1, 2, 3, 4)):
             expected = deepcopy(SCHEMA["fields"][original_index])
             if original_index == 2:
@@ -232,7 +234,7 @@ class ExistingCanvasTests(unittest.TestCase):
             if original_index == 1:
                 expected["props"]["label"] = expected["fieldTitle"] = "学生编号"
             elif original_index == 2:
-                expected["props"]["options"] = [{"label": "保密", "value": "private"}]
+                expected["props"]["options"] = [{"label": "保密", "value": "1"}]
             self.assertEqual(fields[index], expected)
 
 

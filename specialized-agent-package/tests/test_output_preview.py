@@ -366,8 +366,8 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         proposal = result["output"]["form_proposal"]
         assert_action_draft(self, proposal)
         self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][0],
-                         {"label": "正式员工", "value": "regular"})
-        self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][1]["value"], "intern")
+                         {"label": "正式员工", "value": "1"})
+        self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][1]["value"], "2")
         self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
         self.assertEqual(proposal["presentation"]["title"], "员工入职登记表")
         self.assertEqual(len(proposal["actions"]), 3)
@@ -524,7 +524,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
                          [label for _, label, _ in definitions])
         self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"],
-                         [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}])
+                         [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
         self.assertNotIn("component", result["output"])
         context.event_publisher.assert_awaited_once()
 

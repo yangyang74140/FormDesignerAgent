@@ -201,7 +201,8 @@ class FormFieldListTests(unittest.TestCase):
             if definition["placeholder"]:
                 expected_props["placeholder"] = definition["placeholder"]
             if definition["options"]:
-                expected_props["options"] = definition["options"]
+                expected_props["options"] = [
+                    {"label": "选项 A", "value": "1"}, {"label": "选项 B", "value": "2"}]
             self.assertEqual(payload["props"], expected_props)
             self.assertEqual(payload["target"], {"kind": "root", "index": index})
         applied = apply_field_actions([], result["actions"])

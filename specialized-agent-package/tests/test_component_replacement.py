@@ -57,7 +57,7 @@ class ComponentReplacementTests(unittest.IsolatedAsyncioTestCase):
         action = result["actions"][0]
         self.assertEqual(action["payload"]["props"]["label"], "紧急程度")
         self.assertEqual(action["payload"]["props"]["direction"], "vertical")
-        self.assertEqual(action["payload"]["props"]["options"][0]["value"], "urgent")
+        self.assertEqual(action["payload"]["props"]["options"][0]["value"], "1")
         self.assertIn("原位置重建", action["display"]["effects"][0])
         self.assertEqual(result["catalogVersion"], "component-properties.v1")
 

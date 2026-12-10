@@ -306,10 +306,12 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
-{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:fdd98c48b34dbe4903f1efe36056afafccf758cd8e4bc01169b8c780961f5f91"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
+{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:0af7c69f9ecae586ff4277d2567e72bf304f954d50101d936f219a9af563d9fd"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
 ```
 
 实际请求另含真实target/revision/requestId/selection及节点策略、resolvedProperties等。上例仅展示输入形状，不授权省略并发或节点保护信息。完整画布每轮重新获取，含全部未保存编辑；只有发给模型的内部视图按需投影，编译快照不裁剪。
+
+更新真实导出的能力基线时，须同步以上引用、`doc/*-context.example.json` 以及固定真实引用的生产回归测试，不通过兼容旧引用或修改生成的指纹绕过版本校验。选择组件的新增／转换测试保留原始需求作为输入，最终提案按数字编码断言；已保存字段的普通选项编辑测试使用既有数字编码，旧非数字编码另验拒绝改码。
 
 包内 `capability_profiles.py` 来自真实设计器全builtin注册的四模式构造结果，保存组件、create/原始writableProps、逐属性operations、真实handler、动作和展示协议、propertyEditing及命名约束。按本轮canvas选择模式，并施加可选 `restrictions={capabilities?,supportedActionVersions?,supportedProposalVersions?}`。缺项继承；数组只能子集，布尔只能关闭，未知字段或扩权整批拒绝。null只可删除组件、该组件create/原始writableProps、具体属性或逐动作版本授权；不能删除devices/layouts、命名约束或禁用开关。fieldNameRules/optionRules/unsupportedIntents不可通过子集放宽。完整规则见[profile合同](./specs/properties.md#静态能力profile合同2026-12-04)。
 

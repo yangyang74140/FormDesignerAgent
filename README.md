@@ -14,6 +14,8 @@
 
 每次都重新生成并校验实际 ZIP 的 CRC、UTF-8、Python 语法和相对导入，按 `specialized-agent-package/manifest.yaml` 中的版本输出根目录下的 `specialized-agent-package-<版本>.zip`。成功后原子替换同版本压缩包；测试、校验失败或运行期间输入变化时保留已有产物。脚本显示测试及压缩校验的分段耗时。也可直接运行 `python3 -B package_agent.py`。
 
+若输出 `FAILED (failures=...)` 后退出，说明打包前的回归测试失败，ZIP 尚未生成；先处理日志中的 `FAIL`／`ERROR`。更新真实能力基线后应同步文档示例的 `profileRef` 与固定引用测试；行为规则变更也须同步测试数据和预期，不能通过跳过测试生成上传包。
+
 强制重新运行全量测试，或指定输出文件：
 
 ```sh

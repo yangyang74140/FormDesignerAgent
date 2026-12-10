@@ -38,12 +38,12 @@ def saved_dropdown_context(component="SelectSingle"):
     field = context["currentSchema"]["fields"][0]
     field.update(componentName=component, saved=True)
     field["props"].update(options={"dataSource": [
-        {"primaryKey": "pk-a", "value": "a", "label": "甲", "disabled": False,
+        {"primaryKey": "pk-a", "value": "1", "label": "甲", "disabled": False,
          "activeKey": True, "color": "#112233", "unknown": {"keep": True}},
-        {"primaryKey": "pk-b", "value": "b", "label": "乙", "disabled": False,
+        {"primaryKey": "pk-b", "value": "2", "label": "乙", "disabled": False,
          "activeKey": False, "color": "#445566"},
     ], "isColor": False, "nextValueSeed": 9, "unknown": {"keep": True}},
-        defaultValue=["a"] if component in ("SelectMulti", "CheckboxGroup") else "a",
+        defaultValue=["1"] if component in ("SelectMulti", "CheckboxGroup") else "1",
         defaultValueConfig="custom")
     context["nodePolicies"]["existing"] = {**policy(component), "saved": True}
     return context
@@ -302,7 +302,7 @@ class CapabilityProfileTests(unittest.TestCase):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
         # 固定真实导出的引用，避免测试随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:fdd98c48b34dbe4903f1efe36056afafccf758cd8e4bc01169b8c780961f5f91"
+        context["capabilities"]["profileRef"] = "sha256:0af7c69f9ecae586ff4277d2567e72bf304f954d50101d936f219a9af563d9fd"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}
@@ -323,7 +323,9 @@ class CapabilityProfileTests(unittest.TestCase):
         self.assertEqual([action["action"] for action in actions], ["form.add_component"] * 3)
         self.assertEqual([action["payload"]["props"]["label"] for action in actions], ["姓名", "性别", "兴趣"])
         for action, field in zip(actions[1:], fields[1:]):
-            self.assertEqual(action["payload"]["props"]["options"], field["options"])
+            self.assertEqual(action["payload"]["props"]["options"], [
+                {"label": option["label"], "value": str(index)}
+                for index, option in enumerate(field["options"], 1)])
         self.assertEqual(context, before)
 
     def test_real_profile_authorizes_creation_properties_and_keeps_restrictions(self):
@@ -460,7 +462,7 @@ class CapabilityProfileTests(unittest.TestCase):
                     expected["isColor"] = True
                     self.assertEqual(candidate["props"]["options"], expected)
                     self.assertTrue(candidate["props"]["enableColor"])
-                    expected_default = ["a"] if component in ("SelectMulti", "CheckboxGroup") else "a"
+                    expected_default = ["1"] if component in ("SelectMulti", "CheckboxGroup") else "1"
                     self.assertEqual(candidate["props"]["defaultValue"], expected_default)
                     self.assertEqual(context, before)
                     context["currentSchema"]["fields"][0] = candidate
@@ -483,7 +485,7 @@ class CapabilityProfileTests(unittest.TestCase):
         relation = {"parentFieldName": "parent_choice", "parentFieldLabel": "父选择",
                     "parentComponentId": "parent",
                     "relations": [{"parentOptionValue": "parent-a", "parentOptionLabel": "父甲",
-                                   "childOptionValues": ["a"]}]}
+                                   "childOptionValues": ["1"]}]}
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
             for state in ("saved", "disabledName", "sourceFieldId"):
                 with self.subTest(component=component, state=state):
@@ -512,6 +514,28 @@ class CapabilityProfileTests(unittest.TestCase):
                         cleared = self.ready(compile_proposal(context, property_ir(
                             change("关联父字段", operation=operation))))
                         self.assertEqual(cleared[0]["payload"]["operation"], operation)
+
+    def test_saved_choice_non_numeric_codes_cannot_be_migrated_by_production_profile(self):
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            for state in ("saved", "disabledName", "sourceFieldId", "unknown"):
+                with self.subTest(component=component, state=state):
+                    context = saved_dropdown_context(component)
+                    field = context["currentSchema"]["fields"][0]
+                    node_policy = context["nodePolicies"]["existing"]
+                    field.pop("saved")
+                    node_policy.pop("saved")
+                    node_policy.pop("disabledName")
+                    if state == "sourceFieldId":
+                        field["props"][state] = "persisted-choice"
+                    elif state != "unknown":
+                        node_policy[state] = True
+                    field["props"]["options"]["dataSource"][0]["value"] = "legacy"
+                    field["props"]["defaultValue"] = ["legacy"] if component in ("SelectMulti", "CheckboxGroup") else "legacy"
+                    before = deepcopy(context)
+                    result = compile_proposal(context, property_ir(
+                        change("options", [{"primaryKey": "pk-a", "label": "新甲"}])))
+                    self.refused(result, "SAVED_OPTION_VALUE_LOCKED")
+                    self.assertEqual(context, before)
 
     def test_saved_choice_properties_retain_explicit_locks_and_authorization(self):
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
@@ -563,9 +587,9 @@ class CapabilityProfileTests(unittest.TestCase):
             "readOnlyDisplay": False, "textAlign": "left", "labelPosition": "top", "size": "middle",
             "allowClear": False, "popupMatchSelectWidth": False, "showSearch": False,
             "options": {"isColor": False, "unknown": {"keep": True}, "dataSource": [
-                {"primaryKey": "option-ordinary", "value": "business-ordinary", "label": "普通",
+                {"primaryKey": "option-ordinary", "value": "1", "label": "普通",
                  "disabled": False, "activeKey": False, "custom": "keep-a"},
-                {"primaryKey": "option-urgent", "value": "business-urgent", "label": "加急",
+                {"primaryKey": "option-urgent", "value": "2", "label": "加急",
                  "disabled": True, "activeKey": False, "custom": "keep-b"},
             ]},
         })
@@ -593,7 +617,7 @@ class CapabilityProfileTests(unittest.TestCase):
             ("readOnlyDisplay", True), ("titleAlign", "right"), ("titlePosition", "left"),
             ("size", "large"), ("placeholder", "请选择一项审批类型"), ("allowClear", True),
             ("popupMatchSelectWidth", True), ("showSearch", True), ("options", patches),
-            ("defaultValue", "business-ordinary"), ("enableColor", True),
+            ("defaultValue", "1"), ("enableColor", True),
         ]
         items = [change(prop, value, node="target-select") for prop, value in updates]
         proposal = compile_proposal(context, property_ir(*items))
@@ -602,7 +626,7 @@ class CapabilityProfileTests(unittest.TestCase):
         self.assertEqual({action["payload"]["nodeId"] for action in actions}, {"target-select"})
         by_property = {action["payload"]["property"]: action for action in actions}
         self.assertEqual(by_property["options"]["payload"]["value"], patches)
-        self.assertEqual(by_property["defaultValue"]["payload"]["value"], "business-ordinary")
+        self.assertEqual(by_property["defaultValue"]["payload"]["value"], "1")
         self.assertEqual(by_property["options"]["preconditions"]["before"]["value"], field["props"]["options"])
         for prop in ("defaultValue", "enableColor"):
             self.assertIn(by_property["options"]["actionId"], by_property[prop]["dependsOn"])
@@ -615,7 +639,7 @@ class CapabilityProfileTests(unittest.TestCase):
         result_items = result_options["dataSource"]
         self.assertEqual(result_options["unknown"], {"keep": True})
         self.assertEqual([item["primaryKey"] for item in result_items], ["option-ordinary", "option-urgent"])
-        self.assertEqual([item["value"] for item in result_items], ["business-ordinary", "business-urgent"])
+        self.assertEqual([item["value"] for item in result_items], ["1", "2"])
         self.assertEqual([item["custom"] for item in result_items], ["keep-a", "keep-b"])
         self.assertEqual([item["label"] for item in result_items], ["普通审批", "加急审批"])
         self.assertEqual([item["color"] for item in result_items], ["#1677FF", "#52C41A"])

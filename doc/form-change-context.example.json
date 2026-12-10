@@ -48,7 +48,7 @@
   },
   "capabilities": {
     "contextVersion": "form_context.v2",
-    "profileRef": "sha256:fdd98c48b34dbe4903f1efe36056afafccf758cd8e4bc01169b8c780961f5f91"
+    "profileRef": "sha256:0af7c69f9ecae586ff4277d2567e72bf304f954d50101d936f219a9af563d9fd"
   },
   "nodePolicies": {
     "a": {

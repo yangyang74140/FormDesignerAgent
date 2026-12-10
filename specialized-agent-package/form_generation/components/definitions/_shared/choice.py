@@ -64,7 +64,8 @@ def prepare_set(node, prop, value, definition):
         return value
     if definition.get("handlerId") != "option-patches.v2":
         if isinstance(value, list) and any(isinstance(patch, dict) and "value" in patch for patch in value):
-            reject("OPTION_IDENTITY_CHANGED", "只有真实 option-patches.v2 授权才能迁移选项数字编码。")
+            # Keep the v1 field/path diagnostic for forbidden value edits.
+            validate_schema(value, PATCH_SCHEMA)
         return value
     validate_schema(value, NUMERIC_PATCH_SCHEMA)
     raw, items = read_options(node)
