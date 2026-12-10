@@ -80,6 +80,10 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
                                retry_knowledge_scope: bool = False) -> Any:
     schema = deepcopy(_SCOPE_SCHEMA)
     schema["properties"]["excel_source"] = deepcopy(SOURCE_SCHEMA)
+    schema["properties"]["excel_source"]["description"] = (
+        "仅当本次需求确实引用Excel资料或original_request已有冻结的excel_source时填写。"
+        "普通自然语言生成／新增表单不需要附件，省略整个槽位；没有附件不等于附件不可读。"
+    )
 
     def compile_scope(ir_payload: Any, context: Any) -> dict[str, Any]:
         try:
@@ -105,7 +109,7 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             return {"status": "failed", "error_code": "form_requirement_analysis_failed", "summary": str(error)}
 
     return await step_context.native_capability.generate(
-        task="分析本次表单业务需求涉及的组件、已有节点与语义属性；根据平台已装配的 XLSX 原生解析材料提取表格。不生成提案或执行动作。",
+        task="分析本次表单业务需求涉及的组件、已有节点与语义属性。不生成提案或执行动作。仅在本次需求引用Excel资料时提取相应原生解析材料，普通自然语言需求无需文件。",
         input_data={"user_input": deepcopy(user_input), "host_index": requirement_context(host)},
         allowed_capabilities=[{"capability": _CAPABILITY,
             "semantics": "识别原始需求的完整规则范围；选中节点不是默认唯一目标，复制、关联、相对位置和引用来源均须包含。",
@@ -115,7 +119,8 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             "默认表单业务域，生成学生表指表单，不分析SQL或输出文件格式。上传的Excel是表单需求资料，不是要求生成Excel。",
             CHOICE_GENERATION_RULE,
             "自然语言新增选项字段未指定具体组件时，范围须包含按数量推荐的组件；候选数量尚待生成时同时加载Radio.Group和SelectSingle。明确多选只加载对应多选组件候选。已有字段修改仍使用真实节点类型，不按数量转换组件。",
-            "用户要求根据.xlsx生成表单或新增字段时，必须提供excel_source。只使用本轮平台实际装配的附件原文／表格，或original_request中冻结的excel_source，不虚构文件、工作表、单元格或SDK读取方法。只有摘要、看不到表格或解析失败时status=unavailable，并用question说明不能完整读取的原因；不能当成无附件生成。没有Excel需求时不输出excel_source。",
+            "先结合原始需求、当前问题和回答判断资料来源。普通自然语言生成审批表、追加审批字段或回答全部，不表示引用Excel；表、表单、字段、全部及上传附件组件都不是已上传Excel的证据。未引用Excel资料且无冻结excel_source时省略整个excel_source，继续分析业务需求，不索要文件、工作表、表头行或字段范围。用途不明确交由后续场景澄清，不能改成附件问题。clarification_answer中的全部只指当前问题已列出的业务候选；所指不明继续业务澄清，不扩展为全部工作表。",
+            "仅当用户明确要求根据Excel资料生成／新增字段、当前需求明确引用平台实际装配的Excel材料，或original_request中已有冻结的excel_source时，才提供excel_source。只使用本轮实际装配的附件原文／表格或冻结材料，不虚构文件、工作表、单元格或SDK读取方法。仅在此附件需求成立后，只有摘要、看不到表格、未提供所引用的文件或解析失败才使用status=unavailable，并用question说明具体原因；不能忽略已引用资料后按普通需求生成。",
             "excel_source是本次内部能力的槽位，不是平台附件接口。request_intent按用户语义取form_creation或field_change，不因画布为空自动改成新建。首期只从选定表格新增字段；用户另有当前无法表达的修改、属性覆盖、复杂布局等要求时status=unsupported，具体说明，不静默遗漏。",
             "只支持字段说明表field_spec和首行为字段标题的数据表data_table。file_name和sheet_name来自真实材料，header_row为1起始Excel行号，start_column为1起始列号（A=1），从A列开始可省略。字段说明表前的注意事项不是表头，须定位真实标题行；原生展示的index/Unnamed不冒充工作表真实列。columns逐列复制完整表头；rows保留原始单元格、空格位和空行位置，不以推测值替换原文，不提前把说明、选项、必填转换为配置。公式、宏和外部链接不执行，嵌套结构和填写模板不伪装为数据表。",
             "字段说明表须读取全部选定字段行；工作表末尾仅有格式的纯空白行不属于字段定义范围，不把它们复制成数百行材料，但字段范围内的空行位置仍保留。数据表须读取完整表头，rows最多提供5条原始样本，只用于辅助判断类型。complete只表示完整表头及全部字段定义已读完，数据记录可采样；缺字段定义、截断、超出可读取范围时complete=false，不取前20个字段假装完整。",
@@ -139,6 +144,14 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
               if retry_knowledge_scope else []),
         ],
         examples=[
+            {"input": "生成一个审批表", "output": {"capability": _CAPABILITY, "slots": {
+                "components": [], "properties": [], "node_ids": [], "knowledge_only": False}}},
+            {"input": {"original_request": "生成一个审批表",
+                       "clarification_answer": {"question": "审批事项用单行文本，审批意见用多行文本，是否都保留？", "text": "全部"}},
+             "output": {"capability": _CAPABILITY, "slots": {
+                 "components": ["Input", "Input.TextArea"], "properties": [], "node_ids": [], "knowledge_only": False}}},
+            {"input": "新增上传附件字段，使用附件组件", "output": {"capability": _CAPABILITY, "slots": {
+                "components": ["Upload"], "properties": [], "node_ids": [], "knowledge_only": False}}},
             {"input": "生成学生信息表单，字段有学号、姓名、性别、班级、入学日期", "output": {"capability": _CAPABILITY, "slots": {
                 "components": ["Input", "Radio.Group", "DatePicker"], "properties": [], "node_ids": [], "knowledge_only": False}}},
             {"input": "把姓名设为必填", "output": {"capability": _CAPABILITY, "slots": {
