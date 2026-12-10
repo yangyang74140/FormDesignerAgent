@@ -9,6 +9,7 @@ from .components import COMPONENT_ALIASES, COMPONENT_LABELS as STANDARD_COMPONEN
 from .creation import requires_name
 from .host import CapabilityUnavailable, component_names, writable_props
 from .creation import FIELD_KEYS, field_properties_schema, validate_field_shape
+from .components.definitions._shared.choice import default_choice_component, field_options
 
 MAX_ROUNDS = 128
 MAX_QUESTIONS = 120
@@ -56,6 +57,10 @@ def freeze_requirements(value, proposal_id, fingerprint):
     if not isinstance(reason, str):
         raise ValueError("unsupported_reason 必须为文本")
     fields = deepcopy(value["fields"])
+    for field in fields:
+        component = default_choice_component(field)
+        if component:
+            field["component_name"] = component
     return {"draftId": proposal_id + ":fields", "hostFingerprint": fingerprint,
             "fields": fields, "deferred": [[] for _ in fields], "unsupportedReason": reason,
             "status": "awaiting_confirmation", "isClarifyingField": False, "hasCurrentForm": False,
@@ -88,7 +93,7 @@ def _slot(field, deferred, host):
         if key not in field:
             return key
     writable = writable_props(field["component_name"], host.get("capabilities"), creation=True, context=host)
-    if field["component_name"] in OPTION_COMPONENTS and not field.get("options"):
+    if field["component_name"] in OPTION_COMPONENTS and not field_options(field):
         return "options"
     for key in ("required", "placeholder"):
         if key == "placeholder" and field["component_name"] == "Switch":
@@ -221,7 +226,7 @@ def compile_collected(state, context):
     for index, field in enumerate(fields):
         if not field.get("label") or not field.get("component_name"):
             raise ValueError("至少确认字段名称与组件类型后才能生成，不能猜测缺失元信息")
-        if field["component_name"] in OPTION_COMPONENTS and not field.get("options"):
+        if field["component_name"] in OPTION_COMPONENTS and not field_options(field):
             raise ValueError("选项组件必须先提供真实选项，不生成空选项字段")
         for key, used in (("name", names), ("client_ref", refs)):
             if key not in field and (key != "name" or requires_name(field["component_name"])):

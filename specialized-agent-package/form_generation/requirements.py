@@ -7,6 +7,7 @@ from .components.validation import Rejected, validate_schema
 from .host import node_index, target_node_id
 from .model_context import requirement_context
 from .excel_requirements import SOURCE_SCHEMA, extract_excel_requirements
+from .components.definitions._shared.choice import CHOICE_GENERATION_RULE, default_choice_component
 
 _CAPABILITY = "form.requirements.analyze"
 _SCOPE_SCHEMA = {"type": "object", "additionalProperties": False,
@@ -112,6 +113,8 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
         compiler=compile_scope, output_type="internal",
         prompt_rules=[
             "默认表单业务域，生成学生表指表单，不分析SQL或输出文件格式。上传的Excel是表单需求资料，不是要求生成Excel。",
+            CHOICE_GENERATION_RULE,
+            "自然语言新增选项字段未指定具体组件时，范围须包含按数量推荐的组件；候选数量尚待生成时同时加载Radio.Group和SelectSingle。明确多选只加载对应多选组件候选。已有字段修改仍使用真实节点类型，不按数量转换组件。",
             "用户要求根据.xlsx生成表单或新增字段时，必须提供excel_source。只使用本轮平台实际装配的附件原文／表格，或original_request中冻结的excel_source，不虚构文件、工作表、单元格或SDK读取方法。只有摘要、看不到表格或解析失败时status=unavailable，并用question说明不能完整读取的原因；不能当成无附件生成。没有Excel需求时不输出excel_source。",
             "excel_source是本次内部能力的槽位，不是平台附件接口。request_intent按用户语义取form_creation或field_change，不因画布为空自动改成新建。首期只从选定表格新增字段；用户另有当前无法表达的修改、属性覆盖、复杂布局等要求时status=unsupported，具体说明，不静默遗漏。",
             "只支持字段说明表field_spec和首行为字段标题的数据表data_table。file_name和sheet_name来自真实材料，header_row为1起始Excel行号，start_column为1起始列号（A=1），从A列开始可省略。字段说明表前的注意事项不是表头，须定位真实标题行；原生展示的index/Unnamed不冒充工作表真实列。columns逐列复制完整表头；rows保留原始单元格、空格位和空行位置，不以推测值替换原文，不提前把说明、选项、必填转换为配置。公式、宏和外部链接不执行，嵌套结构和填写模板不伪装为数据表。",
@@ -230,7 +233,7 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
                         for node_id in value.get("fieldIds", []) if isinstance(value.get("fieldIds"), list) else []:
                             require_node(node_id)
         if capability == "form.field.define":
-            require_component(slots.get("component_name"))
+            require_component(slots.get("component_name") or default_choice_component(slots))
         if capability.startswith("form.") and isinstance(slots.get("payload"), dict):
             payload = slots["payload"]
             require_component(payload.get("componentName") or payload.get("targetComponentName"))
@@ -271,7 +274,7 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
         if isinstance(requirements, dict):
             for field in requirements.get("fields", []):
                 if isinstance(field, dict):
-                    require_component(field.get("component_name"))
+                    require_component(field.get("component_name") or default_choice_component(field))
         if capability not in {"form.property.change", "form.property.query"}:
             continue
         from .properties import _target

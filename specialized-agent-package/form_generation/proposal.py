@@ -695,6 +695,9 @@ def _compile_field(
     client_ref = _text(slots.get("client_ref"))
     requested_component = _text(slots.get("component_name"))
     component = COMPONENT_ALIASES.get(requested_component, requested_component)
+    if not component:
+        from .components.definitions._shared.choice import default_choice_component
+        component = default_choice_component(slots)
     unknown = set(slots) - {"client_ref", "component_name", "label", "name", "required", "placeholder", "options", "properties", "props"}
     if unknown:
         prop = sorted(unknown)[0]

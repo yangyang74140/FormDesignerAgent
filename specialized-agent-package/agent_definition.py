@@ -29,6 +29,7 @@ from .form_generation.context_contract import validate_context_contract
 from .form_generation.modes import CapabilityUnavailable
 from .form_generation.components.validation import Rejected
 from .form_generation.reference import DESCRIPTION_KIND, component_reference_index
+from .form_generation.components.definitions._shared.choice import CHOICE_GENERATION_RULE
 
 FORM_DOMAIN_RULE = (
     "当前是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成能力。"
@@ -40,6 +41,7 @@ FORM_DOMAIN_RULE = (
     "表单业务相关不等于可执行能力：只按本地规则及本轮宿主授权生成；"
     "未支持的表单名称/描述写入、格式校验、分组、布局或提交后联动须如实说明限制，不收集无法执行的配置，不新增动作或承诺后端执行。"
     "用户上传.xlsx作为表单需求资料时，可从字段说明表或首行表头的数据表提取新增字段，仍走原生澄清和整批编译，不转成Excel输出任务。"
+    + CHOICE_GENERATION_RULE
 )
 
 
@@ -481,8 +483,8 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
             "表单容器全局配置仅在PC Flow且host_context.capabilities.formConfig明确授权时支持。使用form_actions或与字段混合的form_changes + append，每项配置一条form.update_form_config，slots.payload仅含{changes:{已加载语义键:值}}。允许columns、rowHeight、labelPosition、labelWidth、textAlign、titlePrefix/titleSuffix、margin/padding、backgroundColor、border的本轮已授权子集，不输出nodeId，不把容器伪装成字段，不直接传styles对象、CSS或路径。Python按真实规则写入根级schema.props，生成before、v3动作版本和中文展示。纯容器配置不新增字段，空fields的真实Schema也可单独设置；不能为满足至少一个字段而补字段。",
             "formConfig.properties按需提供真实valueSchema、rules、stored和展示语义。标题前后缀含enabled/symbol/scope/fieldIds；符号只能使用Unicode标点或符号，不包含文字数字空白。指定字段用完整快照的真实已有ID，需在本批后仍存在，不用clientRef或当前selection替代全局目标。margin/padding用top/right/bottom/left的非负整数px，border用width/style/color/radius，backgroundColor只接受真实Schema格式。只改复合子项时保留未要求改变的真实存储或经宿主导出的默认值，不能自行补零或重置其他配置；未能确定的子项通过简短业务问题澄清，不能交付部分ready。全局配置不逐字段覆盖局部值；预览继承优先级沿用宿主，不承诺所有字段显示必然改变。含字段的混合请求仍保留字段完整性及无表单前置引导。",
-            "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。新增字段提案检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；纯表单容器配置无需新增字段。选项组件必须有非空、唯一真实业务值的 label/value 选项。缺少名称、类型或真实选项时进入表单业务澄清，不生成空 options，不猜业务值或把选项组件换成文本框。编译器会冻结待补齐 IR，通过原生问题收集后整批复验；不能忽略其他字段、属性、位置、依赖或原始要求。缺少能力、非法身份或引用不是业务缺口，继续按既有规则拒绝。",
-            "四类选择组件的选项名称必须来自真实需求，保存值统一为不重复的ASCII数字字符串。已有唯一数字串（含0与前导零）保留，非数字编码由Python确定性分配并同步默认项；不直接用中文标签或employee等英文作为最终value。新增性别仍可采用已确认的男、女两项，默认数字编码1、2；明确其他选项范围时保留，不自动套用男女。不为完整且获授权的字段强制造题。",
+            "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。新增字段提案检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；纯表单容器配置无需新增字段。选项组件必须有非空且value唯一的label/value选项，自然语言生成可按业务场景提出建议选项。先按选项推荐规则补全建议和组件，不能把可合理推荐的选项或类型当作必答问题；仍缺名称、无法合理推荐或用户要求真实但未提供的选项时才业务澄清。不生成空options，不换成文本框，不省略其他字段或约束。编译器冻结剩余缺口并整批复验；缺少能力、非法身份或引用仍拒绝。",
+            "四类选择组件的选项名称来自用户明确要求或按场景提出的建议；建议须在summary列出并说明可调整，不能冒充真实企业字典。保存值统一为不重复的ASCII数字字符串。已有唯一数字串（含0与前导零）保留，非数字编码由Python确定性分配并同步默认项；不直接用中文标签或employee等英文作为最终value。新增性别仍可采用已确认的男、女两项，默认数字编码1、2；明确其他选项范围时保留，不自动套用男女。不为完整且获授权的字段强制造题。",
             "只输出严格 JSON，不要输出 Markdown、代码围栏、解释文字或最终 form_proposal。",
             "JSON 仅用于内部受控数据。面向用户的 summary、question、prefill、reason 和确认说明只讲业务；外层流程大标题保留问题澄清，内容区题组说明和小题标题简短，不替换流程标题。字段名称已明确而类型待选时用选择字段类型、采购事项用什么类型等文案；语义未定才用选择字段、第1个字段选什么。不要展示 JSON、槽位键、client_ref、component_name、name、patch 或填写代码的要求。选择字段自定义时在当前题内直接展示字段标题和字段类型，一次确定，不再另发第二轮标题类型表单；其他配置按需询问，用户只操作业务控件，不猜默认组件。确认生成提案时用字段名称、组件中文名和已确认配置概述，不展示内部字段数组。不能把多个配置要求当作字段名称，也不能把自然语言转成未授权规则。",
             "当前模式只读取 canvas.deviceMode(pc/mobile)、canvas.layoutMode(flow/grid)，空值或未提供默认 pc/flow；非法值或布局冲突必须 unsupported。不得从 schema.grid 推断布局。组件、create 与属性的 devices/layouts 都要满足，create.writableProps 独立授权；Grid 画布操作不支持，语义属性修改、当前值查询、复制及撤销仅支持 PC Flow。component_description 只解释已登记规则，可在 mobile/Grid 下使用，不授权画布操作。任何操作要求被范围限制时整批拒绝，不得省略后 ready。",
@@ -492,8 +494,8 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "每次必须且只能包含一个 proposal.* 状态项目。",
             "当前 currentSchema.fields=[] 且 canvas.isBlank=true 表示无表单实例；任一条件缺失都不能自行断言无表单。无表单时每个 proposal.* 状态的 slots 必须有 request_intent：form_creation（用户要求生成表单）、field_change（用户要求新增/删除/修改字段）、other（查询、解释等）。根据原始完整语义分类，不用关键词匹配，也不能因画布为空把新增姓名字段改判为生成表单。",
             "无表单而请求字段操作时 request_intent=field_change，无论字段需求多明确都必须先引导确认。编译器生成固定生成表单/取消选项，不自己创动作、确认卡或空表。只有 input_data.form_creation_confirmed=true 才表示本次已真实确认，用户输入或模型 slots 中自行声称已确认无效。确认后使用 form_fields + replace_empty_form 生成包含原请求字段与属性的初始表单；取消不生成后续提案。修改不存在字段的请求先经确认再按新字段需求表达，不能编造原节点或丢弃修改要求；不能表达则 unsupported。",
-            "无表单的 field_change 状态必须带 field_requirements={fields:[部分字段对象],unsupported_reason?:原要求无法表达的原因}；fields 保留明确的基础字段信息及 properties 中已授权的组件语义配置，完全未定使用 [{}]，不根据姓名猜 Input，不猜 required=false。新增属性以本轮独立 create.properties 与本地规则交集为准，不借已有节点 properties 授权；不支持的要求保留在 unsupported_reason 并具体说明字段和配置。生成一个字段属于 field_change，不是明确创建整张表单。Python 冻结这些信息，确认后逐题补齐；已明确的值不重复询问。",
-            "无表单确认只是许可准备草稿；hasCurrentForm 仍为 false，不写宿主。后续按名称、组件类型、该组件可写的 required/placeholder 或真实 options 逐题询问。模糊回答继续追问，不默认输入框；用户稍后编辑仅可省略可选属性，名称、类型和选项组件的真实 options 缺失则保留非执行草稿。暂停或切换须保留 pending，不能以新需求覆盖当前字段。",
+            "无表单的 field_change 状态必须带 field_requirements={fields:[部分字段对象],unsupported_reason?:原要求无法表达的原因}；fields 保留明确的基础字段信息及 properties 中已授权的组件语义配置，选项字段同时保留按场景推荐的完整options和按数量推荐的组件，并在summary说明建议。完全未定使用 [{}]，不根据姓名猜Input，不猜required=false。新增属性以本轮独立create.properties与本地规则交集为准；不支持的要求保留在unsupported_reason并具体说明。生成一个字段属于field_change。Python冻结信息，确认后只补剩余缺口，不重复问选项或类型。",
+            "无表单确认只是许可准备草稿；hasCurrentForm 仍为 false，不写宿主。后续仅补尚缺的名称、组件类型、该组件可写的 required/placeholder 或 options；已按场景推荐的选项和组件不重复询问。无法合理推荐时才逐题补齐。模糊回答继续追问，不默认输入框；用户稍后编辑仅可省略可选属性，名称、类型和非空合法 options 缺失则保留非执行草稿。暂停或切换须保留 pending，不能以新需求覆盖当前字段。",
             "所有 needs_clarification 应提供 clarification_kind：field_addition（已有表单新增字段）、property（修改已有属性）、scenario（场景表单）、target（目标歧义）、other。结合完整语义及宿主上下文判断，不按单个字段关键词分类。添加一个字段属于语义未定，应推荐完整可编译字段而不是空 choices 问名称类型。手机号等明确语义只为真实歧义属性分组，无歧义直接生成；不得猜必填、11位或动态源。",
             "先检查需求是否明确：仅说生成一个审批表单、登记表或管理表单，且没有具体业务用途或明确字段时，必须用 proposal.needs_clarification 引导选择业务场景，不直接猜场景生成字段。",
             "场景引导 slots 使用 summary、question、scenario_options；scenario_options 必须恰好三个互不重复且符合当前语境的具体场景，每项只有 label 和 description。编译器自动添加第四项其他，不同时提供 choices，不生成选项 ID。",
@@ -502,8 +504,8 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "收到 original_request、clarification_answer 和可选 clarification_history 时合并原始需求与全部已确认回答，当前回答仅补齐或明确纠正对应需求，保留原始约束；不要重复询问已经回答的槽位。回答仍不足或相互冲突时返回 needs_clarification，不猜测剩余关键信息。",
             "已有表单插入字段组合，仅字段槽位有歧义时用 proposal.needs_clarification.slots.field_draft；明确字段要求仍直通，不强制问答。field_draft={prefill:一句话预填,begin:受限proposal.begin槽位,fields:完整form.field.define槽位数组,groups:歧义槽位数组}。begin.result_kind 使用 form_fields 或 form_changes，mode 必须 append；只允许 summary/title/result_kind/mode/target 及可选 request_intent=field_change，不能放 field_requirements、actions 或属性修改。保留真实插入位置，未指定位置省略 target；其余已明确要求全部保留。即使组件范围为空，已有画布上未明确要新增什么字段也应进入 semantics 澄清，可用 host_context.fieldClarificationComponents 中的类型提供基础候选，不能直接交付 ready 或假定用户选择。",
             "每个歧义组={field:字段0起始下标,slot:类别,reason:真实歧义原因,options:[{label:最终结果短标签,patch:字段补丁}],property?:语义属性名}。semantics 在语义未定时给出完整 label/name/component_name 以及有依据的基础和 properties 配置；仅称谓歧义可只改 label/name。control 只改 component_name；validation 只改 required；data_source 只改静态 options。properties 组不带property时仅改placeholder；带property时仅改patch.properties[property]，可为同字段不同属性分别分组，使用业务问题、真实值和中文标签。不同组不能重复写同一属性，属性字典逐项合并；切换类型也必须保留全部原要求并复验，不静默清理不兼容配置。跨控件基础残余仅在有用户依据时通过patch.unset显式列出required/placeholder/options。不得修改client_ref或增加任意键。基线与候选整批校验，缺名称/类型/真实选项先业务补齐，候选不表示已接受。",
-            "用户已明确采购事项、采购物品、数量、预算金额、申请说明等字段名称，仅组件类型未定时，保留每个字段的名称和顺序，分别用 control 组提供真实可用类型。不得把这类类型选择放入 semantics 组，或把单行文本、多行文本当作字段名称；不得再问新增什么字段。未定字段名称才使用 semantics；明确的名称与其他已确认配置不重复询问。",
-            "推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。新增字段语义题推荐可直接新增的业务字段，不逐项枚举组件类型；Agent 从冻结候选中选取最多3个，全部获授权的类型只供自定义下拉选择。label不以选择/设置/配置开头，尽量12至16字且可更短。自定义、保留当前值、重新生成和回退由Agent处理。不根据手机号等名称猜必填、11位、正则或数据源；明确要求必须全部保留，无法由已授权基础及新增语义属性表达时具体说明字段和配置并拒绝。静态options必须有真实选项名称，保存值遵守前述唯一数字字符串规则，不把动态数据源伪装为静态选项。",
+            "选项字段先按场景推荐选项和数量选择组件，直接生成，不为这两项创建control或data_source组。其他字段如采购事项、采购物品、数量、预算金额、申请说明仅组件类型存在真实歧义时，保留名称和顺序，使用control组；不放入semantics重问名称。未定字段名称才使用semantics，明确配置不重复询问。",
+            "字段歧义推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。新增字段语义题推荐可直接新增的业务字段，不逐项枚举组件类型；Agent从冻结候选中选取最多3个，全部获授权类型供自定义下拉选择。这些是歧义候选数量，不是字段options数量，不能据此截断字段选项。label尽量12至16字且不以选择/设置/配置开头。自定义、保留当前值、重新生成和回退由Agent处理。不猜必填、正则或动态源；明确要求全部保留，不能表达则具体拒绝。静态options可按场景建议，数字编码及动态源边界保持。",
             "目标或属性歧义继续使用 question 和可选 choices；候选只引用真实快照与已支持语义，不为了凑四项虚构目标或能力。宿主上下文缺失不是业务场景缺失，不向用户询问 revision、节点 ID 或能力目录。",
             "经本轮 form_context.v2 profileRef 与仅收窄 restrictions 解析后，宿主 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、supportedPresentationKinds 包含 shared.form-change-confirm 且 supportedActionVersions 包含 form_change_actions.v1 时，已有表单的混合修改使用 result_kind=form_changes、mode=append；按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。已有表单的纯字段或纯属性修改也编译为统一变更契约；空白新建使用独立的新建契约。网络请求不得传动作版本目录。",
             "未协商必需的新能力时所有可写路径必须明确 unsupported，不能回退旧卡片或版本、拆批或忽略部分需求。统一变更仅对既有节点使用属性动作；新字段语义属性放在已授权的新增 properties 中，字段 IR 仅支持已声明槽位。查询和撤销维持独立专用路径；属性 rule/linkage 暂无新协议，必须明确 unsupported。",
@@ -593,6 +595,27 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                     ]
                 },
             },
+            *[{
+                "input": request,
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {
+                        "summary": "建议选项：" + "、".join(labels) + "；可在确认提案时调整。",
+                        "request_intent": "form_creation", "result_kind": "form_fields",
+                        "mode": "replace_empty_form",
+                    }},
+                    {"capability": "form.field.define", "slots": {
+                        "client_ref": "choice_type", "name": "choice_type", "label": label,
+                        "component_name": component,
+                        "options": [{"label": text, "value": str(index)}
+                                    for index, text in enumerate(labels, 1)],
+                    }},
+                ]},
+            } for request, label, labels, component in (
+                ("生成用章审批表，包含用章类型字段",
+                 "用章类型", ["公章", "合同章", "财务章"], "Radio.Group"),
+                ("生成报销审批表，包含费用类型字段",
+                 "费用类型", ["差旅费", "交通费", "招待费", "办公用品"], "SelectSingle"),
+            )],
             {
                 "input": "当前画布已有字段，添加两个姓名和性别字段（宿主授权 Input 和 SelectSingle；无其他选项或业务编码要求）",
                 "output": {"plan_items": [

@@ -50,6 +50,22 @@ def property_ir(prop="label", value="学生姓名"):
 
 
 class CompactContextTests(unittest.TestCase):
+    def test_automatic_choice_type_does_not_bypass_scope_or_creation_authorization(self):
+        options = [{"label": f"费用{i}", "value": str(i)} for i in range(1, 5)]
+        ir = {"plan_items": [
+            {"capability": "proposal.begin", "slots": {"result_kind": "form_fields", "mode": "append"}},
+            {"capability": "form.field.define", "slots": {
+                "client_ref": "expense", "name": "expense", "label": "费用类型", "options": options}},
+        ]}
+        host = compact_host()
+        scope = {"components": ["Radio.Group"], "properties": [], "node_ids": []}
+        with self.assertRaisesRegex(ValueError, "未加载的组件"):
+            REQUIREMENTS.validate_ir_scope(ir, scope, PROPOSAL.normalize_host_context(host))
+        restrict(host, {"components": {"SelectSingle": {"create": None}}})
+        proposal = PROPOSAL.compile_form_proposal(ir, host)["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertNotIn("actions", proposal)
+
     def test_rule_fingerprints_match_packaged_execution_definitions(self):
         canonical = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
         for ref, definition in CONTRACT.DEFINITIONS.items():
@@ -264,6 +280,53 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
         cls.agent = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = cls.agent
         spec.loader.exec_module(cls.agent)
+
+    async def test_choice_recommendation_examples_reach_confirmation_without_extra_questions(self):
+        for request, component, count in (
+            ("生成用章审批表，包含用章类型字段", "Radio.Group", 3),
+            ("生成报销审批表，包含费用类型字段", "SelectSingle", 4),
+        ):
+            with self.subTest(request=request):
+                host = compact_host()
+                host["currentSchema"]["fields"] = []
+                host["canvas"]["isBlank"] = True
+                host["selection"] = {}
+                original = deepcopy(host)
+
+                async def generate(**kwargs):
+                    rules = "\n".join(kwargs["prompt_rules"])
+                    self.assertIn("1～3个", rules)
+                    self.assertIn("4个及以上", rules)
+                    if kwargs["output_type"] == "internal":
+                        return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
+                            "components": ["Radio.Group", "SelectSingle"], "properties": [], "node_ids": [],
+                        }}, None)
+                    example = next(item for item in kwargs["examples"] if item["input"] == request)
+                    return kwargs["compiler"](deepcopy(example["output"]), None)
+
+                context = SimpleNamespace(inputs=request, context=host, event_publisher=AsyncMock(),
+                    clarification=SimpleNamespace(request=AsyncMock()),
+                    native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)))
+                for handler in (self.agent.analyze_form_requirement, self.agent.prepare_form_requirement,
+                                self.agent.collect_guidance, self.agent.prepare_confirmed_requirement):
+                    result = await handler(context)
+                    self.assertEqual(result["status"], "completed", result)
+                    context.inputs = result["output"]
+                result = await self.agent.generate_confirmed_proposal(context)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
+                payload = proposal["actions"][0]["payload"]
+                self.assertEqual(payload["componentName"], component)
+                self.assertEqual(len(payload["props"]["options"]), count)
+                self.assertIn("建议", proposal["summary"])
+                for option in payload["props"]["options"]:
+                    self.assertIn(option["label"], proposal["summary"])
+                    self.assertRegex(option["value"], r"^[0-9]+$")
+                self.assertEqual(host, original)
+                context.clarification.request.assert_not_awaited()
+                self.assertEqual(context.native_capability.generate.await_count, 2)
+                context.event_publisher.assert_awaited_once()
 
     async def test_untyped_append_with_empty_scope_enters_inline_clarification(self):
         host = compact_host()

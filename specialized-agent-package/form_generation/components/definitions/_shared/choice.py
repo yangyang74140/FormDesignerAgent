@@ -13,6 +13,30 @@ SINGLE_COMPONENTS = frozenset({"SelectSingle", "Radio.Group"})
 MULTI_COMPONENTS = frozenset({"SelectMulti", "CheckboxGroup"})
 MAX_OPTION_SEED = 9007199254740991
 
+CHOICE_GENERATION_RULE = (
+    "自然语言生成表单或新增选项字段时，先结合已明确的业务场景推断合理的静态选项作为建议，"
+    "不要仅因用户未逐项提供选项就追问数据。用户给出的选项、编码及具体组件优先，不能追加、替换或截断明确选项。"
+    "未指定组件且为单选语义时，按完整选项数量推荐：1～3个用Radio.Group（单选框），4个及以上用SelectSingle（下拉单选），"
+    "不再单独询问使用什么组件。明确多选时保持多选语义，使用已授权的CheckboxGroup或SelectMulti，不按此规则改成单选。"
+    "推断选项在摘要中说明为建议并列出名称，直接纳入完整待确认提案，仍需用户确认应用，不宣称是企业真实字典。"
+    "组织部门、人员、接口目录和动态数据不能凭空造值；用户要求严格使用真实字典但未提供、业务用途仍不明确或选项冲突时才澄清。"
+    "XLSX来源保真规则不变，不从数据样本推导选项。保留宿主创建授权、数字编码和整批校验，不自动设置必填或默认选中项。"
+)
+
+
+def field_options(field: Mapping[str, Any]) -> Any:
+    props = field.get("props")
+    return props.get("options", field.get("options")) if isinstance(props, Mapping) else field.get("options")
+
+
+def default_choice_component(field: Mapping[str, Any]) -> str:
+    if field.get("component_name"):
+        return ""
+    options = field_options(field)
+    if not isinstance(options, list) or not options:
+        return ""
+    return "Radio.Group" if len(options) <= 3 else "SelectSingle"
+
 
 def numeric_option_values(items, next_value_seed=1):
     values = [item["value"] for item in items]

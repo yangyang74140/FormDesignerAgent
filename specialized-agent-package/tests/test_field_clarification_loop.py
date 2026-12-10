@@ -86,6 +86,34 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("部分属性待后续", proposal["summary"])
         self.assertIn("组件类型", context.clarification.request.await_args_list[1].kwargs["question"])
 
+    async def test_known_choice_options_skip_type_question_and_replay_stably(self):
+        for count, component, in_props in ((3, "Radio.Group", False), (4, "SelectSingle", False),
+                                          (4, "SelectSingle", True)):
+            with self.subTest(count=count, in_props=in_props):
+                options = [{"label": f"费用{i}", "value": str(i)} for i in range(1, count + 1)]
+                fields = [{"label": "费用类型", **({"props": {"options": options}} if in_props else {"options": options})}]
+                context = self.context(fields, [])
+                await self.confirm(context)
+                calls = {}
+
+                async def respond(**kwargs):
+                    self.assertIn("是否必填", kwargs["question"])
+                    previous = calls.setdefault(kwargs["key"], deepcopy(kwargs))
+                    self.assertEqual(kwargs, previous)
+                    return selected("later")
+
+                context.clarification.request.side_effect = respond
+                first = await self.agent.generate_confirmed_proposal(context)
+                replayed = await self.agent.generate_confirmed_proposal(context)
+                self.assertEqual(first["output"], replayed["output"])
+                proposal = first["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                payload = proposal["actions"][0]["payload"]
+                self.assertEqual(payload["componentName"], component)
+                self.assertEqual(payload["props"]["options"], options)
+                self.assertNotIn("required", payload["props"])
+                self.assertEqual(len(calls), 1)
+
     async def test_free_text_later_defers_optional_values_without_false_default(self):
         _, result = await self.run_dialogue([{"label": "姓名", "component_name": "Input"}], [text("先这样，剩下我后面在设计器改")])
         proposal = result["output"]["form_proposal"]

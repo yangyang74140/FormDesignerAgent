@@ -61,6 +61,41 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         context.native_capability.generate.assert_awaited_once()
         context.event_publisher.assert_awaited_once()
 
+    async def test_known_options_default_type_at_three_four_boundary_without_questions(self):
+        for mode in ("replace_empty_form", "append"):
+            for count, expected in ((1, "Radio.Group"), (3, "Radio.Group"), (4, "SelectSingle"), (5, "SelectSingle")):
+                with self.subTest(mode=mode, count=count):
+                    options = [{"label": f"类型{i}", "value": str(i)} for i in range(1, count + 1)]
+                    ir = fields_ir(options=options, mode=mode)
+                    field = ir["plan_items"][2]["slots"]
+                    field["label"] = "业务类型"
+                    field.pop("component_name")
+                    before = deepcopy(ir)
+                    host = blank_context()
+                    if mode == "append":
+                        host["currentSchema"]["fields"] = deepcopy(host_context().context["currentSchema"]["fields"])
+                        host["canvas"]["isBlank"] = False
+                    context = self.context(ir, host=host)
+                    result = await self.finish(context)
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "ready", result)
+                    payload = proposal["actions"][1]["payload"]
+                    self.assertEqual(payload["componentName"], expected)
+                    self.assertEqual(payload["props"]["options"], options)
+                    self.assertEqual(ir, before)
+                    context.clarification.request.assert_not_awaited()
+
+    async def test_explicit_choice_type_is_not_overridden_by_option_count(self):
+        for component, count in (("SelectSingle", 3), ("Radio.Group", 4), ("SelectMulti", 3), ("CheckboxGroup", 5)):
+            with self.subTest(component=component):
+                options = [{"label": f"类型{i}", "value": str(i)} for i in range(1, count + 1)]
+                context = self.context(fields_ir(component, options))
+                result = await self.finish(context)
+                payload = result["output"]["form_proposal"]["actions"][1]["payload"]
+                self.assertEqual(payload["componentName"], component)
+                self.assertEqual(payload["props"]["options"], options)
+                context.clarification.request.assert_not_awaited()
+
     async def test_empty_options_enter_wait_before_card_and_preserve_all_fields(self):
         for component in ("SelectSingle", "SelectMulti", "CheckboxGroup"):
             with self.subTest(component=component):
