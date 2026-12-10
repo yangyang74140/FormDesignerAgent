@@ -110,6 +110,12 @@ ai-chat生产本来透明透传，本轮仍只更新真实样本、测试和文�
 
 本地跨端验证：ai-chat相关62/62、typecheck/build通过；设计器51项真实Python→Apply／单选框／AgentChatPanel、6项profile合同、65项context／模式／宿主提案通过，typecheck/build成功。Agent最终全量767/767通过（128.427秒），含42项真实profile及5项构建同步回归；两份真实v2样本解析完整快照不变，Input属性编译ready，四模式profile与698条执行集合均通过--check重放。临时上传ZIP102文件的源码、完整性和相对导入通过，未覆盖现有ZIP或业务样本。上一轮Agent720/720是历史基线。已确认的外部既有expanded创建断言28失败、ai-chat全form154/155的badge正则和无关JSON格式失败未扩大修改。均不是线上部署或真实模型Run验收。
 
+## 2026-12-09 段落样式确认卡中文标签
+
+`CustomParagraph.paragraphType` 原先直接把面板英文选项作为确认卡标签，导致 ai-chat 的变更前后显示 blue／green。现由该组件同一条 PropertyRule 的 `display_options` 提供蓝色、绿色、红色、橙色、深蓝色、灰色，`display.property.options[].value` 与 payload／before 仍为原始英文枚举。面板知识的原选项和执行定义、能力指纹保持不变，段落主题清色及颜色动作依赖继续校验。
+
+ai-chat 沿用现有通用投影，无需新增运行时翻译或改表格；测试快照由当前 Agent 源码生成，覆盖六种值、三列渲染、依赖及原草稿提交。须加载更新 Agent 并重新生成提案，历史提案不会自动补中文；本地验证不代表已打包、发布或部署。
+
 ## Agent 同源中文展示元数据
 
 本轮按用户确认的“Agent 提供展示数据，ai-chat 通用消费”方案实施。Agent、ai-chat、设计器独立打包，不依赖运行时读取彼此源码。公共及专有中文名、枚举继续由 Agent 的 PropertyRule 维护一次，复杂值文案引用 `_shared/display_formats.py`；编译器给本批语义属性动作加 `display.property={version:"1.0",label,options?,valueFormat?}`；新增及普通字段修改的 `display.properties` 按配置键复用同结构规则，仅输出本动作唯一 payload.props/changes/options 中的已知项。字段 IR 和原始新增均使用 payload.componentName 对应规则，不描述 name 等未登记身份键；不新增模型调用、平台事件或执行清单。完整结构和预算见[属性展示契约](../specialized-agent-package/specs/properties.md#确认卡展示元数据)。下文较早“只修改消费端映射／名称仅补模型上下文”的章节保留历史，不再代表当前实现。

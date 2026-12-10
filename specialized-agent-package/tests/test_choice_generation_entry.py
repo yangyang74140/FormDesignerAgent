@@ -115,10 +115,14 @@ class ChoiceGenerationEntryTests(IsolatedAsyncioTestCase):
             proposal = compile_changes([change("options", [patch])], group_host())
             self.assertEqual(proposal["status"], "unsupported", proposal)
             diagnostic = proposal["diagnostics"][0]
-            self.assertEqual(diagnostic["code"], "INVALID_VALUE")
-            for token in ("Radio.Group", "自定义选项", "options", "$[0]", missing or extra):
-                self.assertIn(token, diagnostic["message"])
-            self.assertIn("缺少必需字段" if missing else "不支持字段", diagnostic["message"])
+            if extra:
+                self.assertEqual(diagnostic["code"], "OPTION_IDENTITY_CHANGED")
+                self.assertIn("option-patches.v2", diagnostic["message"])
+            else:
+                self.assertEqual(diagnostic["code"], "INVALID_VALUE")
+                for token in ("Radio.Group", "自定义选项", "options", "$[0]", missing):
+                    self.assertIn(token, diagnostic["message"])
+                self.assertIn("缺少必需字段", diagnostic["message"])
             self.assertNotIn("PRIVATE_BUSINESS_VALUE", diagnostic["message"])
             self.assertNotIn("actions", proposal)
 

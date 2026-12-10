@@ -26,6 +26,12 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
             self.agent.register_agent(SimpleNamespace())
         return [call.kwargs for call in builder.pipeline_step.call_args_list]
 
+    def test_diagnostics_do_not_change_registered_timeouts_or_visibility(self):
+        steps = self.registered_steps()
+        self.assertEqual([step["timeout_ms"] for step in steps if "timeout_ms" in step], [120000] * 5)
+        self.assertEqual([step["output_visibility"] for step in steps], ["internal"] * 5 + ["final_artifact"])
+        self.assertTrue(all(step["reasoning_visibility"] == "trace_only" for step in steps))
+
     async def test_two_successful_model_calls_have_a_real_checkpoint_before_idle_timeout(self):
         host = compact_host()
         original = deepcopy(host)
@@ -148,7 +154,9 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
         context.native_capability.generate.side_effect = None
         context.native_capability.generate.return_value = failure
         result = await self.agent.analyze_form_requirement(context)
-        self.assertEqual(result, {**failure, "abort_run": True})
+        original_diagnostics = [item for item in result["diagnostics"] if item.get("code") != "FORM_GENERATION_TRACE"]
+        self.assertEqual({**result, "diagnostics": original_diagnostics}, {**failure, "abort_run": True})
+        self.assertEqual(failure["diagnostics"], [{"code": "original-diagnostic"}])
         context.native_capability.generate.assert_awaited_once()
 
     async def test_resume_and_already_frozen_results_bypass_analysis(self):

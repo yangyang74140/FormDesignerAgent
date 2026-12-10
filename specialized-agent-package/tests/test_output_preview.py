@@ -314,7 +314,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(proposal["actions"]), 2)
                 self.assertNotIn("component", result["output"])
                 self.assertEqual(result["diagnostics"][0], native_diagnostics[0])
-                self.assertEqual([item["stage"] for item in result["diagnostics"][1:]], ["handler", "compiler"])
+                original_diagnostics = [item for item in result["diagnostics"][1:]
+                                        if item.get("code") != "FORM_GENERATION_TRACE"]
+                self.assertEqual([item["stage"] for item in original_diagnostics], ["handler", "compiler"])
                 self.assertEqual(result["diagnostics"][1]["native_result_type"], result_type.__name__)
                 self.assertEqual(native_diagnostics, [{"code": "NATIVE_VALIDATED"}])
                 context.event_publisher.assert_awaited_once()
@@ -345,7 +347,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure.diagnostics, [{"code": "NATIVE_FAILED"}])
         context.event_publisher.assert_not_awaited()
 
-    async def test_field_action_payloads_preserve_labels_and_option_values(self):
+    async def test_field_action_payloads_preserve_labels_and_normalize_option_values(self):
         from test_form_field_list import blank_context
 
         context = SimpleNamespace(inputs="创建员工表", context=blank_context(), event_publisher=AsyncMock())
@@ -366,8 +368,8 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         proposal = result["output"]["form_proposal"]
         assert_action_draft(self, proposal)
         self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][0],
-                         {"label": "正式员工", "value": "regular"})
-        self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][1]["value"], "intern")
+                         {"label": "正式员工", "value": "1"})
+        self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][1]["value"], "2")
         self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
         self.assertEqual(proposal["presentation"]["title"], "员工入职登记表")
         self.assertEqual(len(proposal["actions"]), 3)
@@ -524,7 +526,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
                          [label for _, label, _ in definitions])
         self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"],
-                         [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}])
+                         [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
         self.assertNotIn("component", result["output"])
         context.event_publisher.assert_awaited_once()
 

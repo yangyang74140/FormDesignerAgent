@@ -51,7 +51,7 @@
 | 属性 | 标准名、值与操作 |
 | --- | --- |
 | `content` | 段落内容；默认“描述文字”，最多200个UTF-16代码单元（面板TextareaSetter限制），换行保留。纯文本，HTML按文字显示；clear空串、reset默认文字，授权unset删除覆盖 |
-| `paragraphType` | 段落样式；选项原文与值一致：blue、green、red、orange、darkBlue、grey，默认blue。set/reset及授权unset均由专用原子handler更新并删除三颜色键，clear不支持 |
+| `paragraphType` | 段落样式；面板选项原文与值一致：blue、green、red、orange、darkBlue、grey，默认blue。2026-12-09 用户要求确认卡显示中文，Agent 同源展示标签依次为蓝色、绿色、红色、橙色、深蓝色、灰色；不改面板知识选项或执行值。set/reset及授权unset均由专用原子handler更新并删除三颜色键，clear不支持 |
 | `backgroundColor` | 背景颜色；缺失／空串／空白回退最终主题背景，没有固定局部默认色。clear/reset写空串恢复主题，授权unset删除键 |
 | `fontColor` | 文字颜色；非空fontColor优先，再读非空borderColor，最后主题文字色。clear/reset可能显露兼容颜色，不能宣称总恢复主题；授权unset删除键 |
 | `borderColor` | 兼容文字颜色；真实meta存在ColorSetter，但linkage隐藏；它是历史文字色，不是边框。有效颜色按fontColor→borderColor→主题，保留独立stored状态 |

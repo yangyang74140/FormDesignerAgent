@@ -482,8 +482,8 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
                     field.update(componentName=component, saved=True)
                     field["props"].update(sourceFieldId="stored-choice", disabledName=True,
                         options={"isColor": False, "dataSource": [
-                            {"primaryKey": "pk-a", "label": "甲", "value": "a", "disabled": False, "color": "#112233"},
-                            {"primaryKey": "pk-b", "label": "乙", "value": "b", "disabled": False, "color": "#445566"},
+                            {"primaryKey": "pk-a", "label": "甲", "value": "1", "disabled": False, "color": "#112233"},
+                            {"primaryKey": "pk-b", "label": "乙", "value": "2", "disabled": False, "color": "#445566"},
                         ]})
                     host["nodePolicies"]["n1"].update(saved=True, disabledName=True,
                         allowedProperties=list(CONTRACT.COMPONENT_DEFINITIONS[component]))

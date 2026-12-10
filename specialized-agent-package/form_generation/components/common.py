@@ -39,6 +39,7 @@ class PropertyRule:
     description: str = ""
     value_format: Mapping[str, Any] | None = None
     editable_after_save: bool = False
+    display_options: tuple[tuple[Any, str], ...] = ()
 
 
 def boolean(**kwargs: Any) -> PropertyRule:

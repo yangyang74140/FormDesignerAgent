@@ -69,7 +69,7 @@ class GenerationPromptBudgetTests(unittest.IsolatedAsyncioTestCase):
             "placeholder": "请选择采购物品类别，最多2项", "options": [
                 {"primaryKey": "pk-a", "label": "办公用品", "disabled": False, "color": "#1677FF"},
                 {"primaryKey": "pk-b", "label": "电子设备", "disabled": False, "color": "#52C41A"}],
-            "enableColor": True, "defaultValue": ["a", "b"], "popupMatchSelectWidth": True,
+            "enableColor": True, "defaultValue": ["1", "2"], "popupMatchSelectWidth": True,
             "showSearch": True, "selectAll": True, "supportReverseSelect": True,
             "selectionLimit": {"count": 2, "message": "最多只能选择2项采购物品类别"},
             "required": True, "requiredMessage": "请至少选择1项采购物品类别",

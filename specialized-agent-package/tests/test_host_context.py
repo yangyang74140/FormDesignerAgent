@@ -113,7 +113,7 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
         self.assertEqual(proposal["diagnostics"][0]["code"], "HOST_CONTEXT_REQUIRED")
         assert_non_executable(self, proposal)
         self.assertNotIn("component", result["output"])
-        traces = result["diagnostics"]
+        traces = [entry for entry in result["diagnostics"] if entry.get("code") == "FORM_HOST_CONTEXT_TRACE"]
         self.assertEqual([entry["stage"] for entry in traces], ["handler", "compiler"])
         self.assertFalse(traces[0]["present"]["currentSchema"])
         self.assertTrue(traces[1]["present"]["currentSchema"])
@@ -139,7 +139,7 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
         step.native_capability = SimpleNamespace(generate=generate)
         result = await self.agent.generate_form_proposal(step)
         self.assertEqual(result["diagnostics"][0], native_diagnostic)
-        traces = result["diagnostics"][1:]
+        traces = [entry for entry in result["diagnostics"][1:] if entry.get("code") == "FORM_HOST_CONTEXT_TRACE"]
         self.assertEqual([entry["stage"] for entry in traces], ["handler", "compiler"])
         self.assertTrue(all(entry["code"] == "FORM_HOST_CONTEXT_TRACE" for entry in traces))
         self.assertEqual(traces[0]["input_type"], "SimpleNamespace")
@@ -178,7 +178,8 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
         self.assertEqual(diagnostic["diagnosticVersion"], "property-json.v1")
         self.assertNotIn(secret, json.dumps(result))
         self.assertEqual(step.event_publisher.await_args.args[1]["proposal"]["diagnostics"], [diagnostic])
-        self.assertEqual([entry["stage"] for entry in result["diagnostics"]], ["handler", "compiler"])
+        traces = [entry for entry in result["diagnostics"] if entry.get("code") == "FORM_HOST_CONTEXT_TRACE"]
+        self.assertEqual([entry["stage"] for entry in traces], ["handler", "compiler"])
 
     async def test_generation_failure_keeps_native_and_handler_diagnostics(self):
         failure = {"status": "failed", "error_code": "native_generation_failed", "diagnostics": [{"code": "NATIVE_FAILED"}]}

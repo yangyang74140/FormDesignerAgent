@@ -23,7 +23,9 @@ from .form_generation.proposal import (
     proposal_capabilities,
 )
 from .form_generation.model_context import model_host_context
+from .form_generation.generation_trace import traced_generate, traced_step, trace_retry
 from .form_generation.requirements import KnowledgeScopeMismatch, analyze_requirements, resolve_scope, validate_ir_scope
+from .form_generation.property_generation import property_generation_request
 from .form_generation.context_contract import validate_context_contract
 from .form_generation.modes import CapabilityUnavailable
 from .form_generation.components.validation import Rejected
@@ -165,6 +167,7 @@ async def _analyze_requirement_input(step_context: Any, user_input: Any) -> Any:
         "diagnostics": result.get("diagnostics", [])}
 
 
+@traced_step(ANALYZE_STEP)
 async def analyze_form_requirement(step_context: Any) -> Any:
     if isinstance(step_context.inputs, Mapping) and "resume_field_clarification" in step_context.inputs:
         return {"status": "completed", "output": deepcopy(step_context.inputs)}
@@ -181,6 +184,7 @@ def _checkpoint_scope(checkpoint: Any, host: Mapping[str, Any], user_input: Any)
     return resolve_scope(checkpoint["requirement_scope"], host)
 
 
+@traced_step(CONFIRMED_ANALYZE_STEP)
 async def analyze_confirmed_requirement(step_context: Any) -> Any:
     data = step_context.inputs
     if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
@@ -195,6 +199,7 @@ async def analyze_confirmed_requirement(step_context: Any) -> Any:
     return {**result, "output": {**deepcopy(data), "confirmed_requirement_analysis": result["output"]}}
 
 
+@traced_step(PREPARE_STEP)
 async def prepare_form_requirement(step_context: Any) -> Any:
     original_input = _user_requirement(step_context.inputs)
     requirement_scope = None
@@ -227,6 +232,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
             if missing:
                 return {"status": "failed", "error_code": "form_guidance_host_context_missing",
                         "summary": "宿主上下文或能力缺失：" + "、".join(missing), "abort_run": True}
+            trace_retry("field_guidance_structure_missing")
             result = await generate_form_proposal(step_context, publish=False, user_input={
                 "original_request": original_input,
                 "guidance_repair": {
@@ -252,6 +258,7 @@ async def prepare_form_requirement(step_context: Any) -> Any:
     }
 
 
+@traced_step(VALIDATE_STEP)
 async def prepare_confirmed_requirement(step_context: Any) -> Any:
     data = step_context.inputs
     if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
@@ -338,6 +345,7 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
     })
 
 
+@traced_step(FORM_PROPOSAL_STEP)
 async def generate_form_proposal(step_context: Any, *, publish: bool = True, user_input: Any = None,
                                  form_creation_confirmed: bool = False, requirement_scope: Any = None,
                                  excel_requirements: Any = None) -> Any:
@@ -349,6 +357,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
                                                    form_creation_confirmed=form_creation_confirmed,
                                                    requirement_scope=requirement_scope, excel_requirements=excel_requirements)
     if retry:
+        trace_retry("knowledge_scope_mismatch")
         diagnostics.append({"code": "FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY"})
         result, _ = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
                                                    form_creation_confirmed=form_creation_confirmed,
@@ -434,7 +443,10 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         return compile_platform_proposal(ir_payload, host_context, require_request_intent=True,
                                          form_creation_confirmed=form_creation_confirmed)
 
-    result = await step_context.native_capability.generate(
+    property_request = property_generation_request(host_context, scope, original_input, FORM_DOMAIN_RULE,
+                                                   form_creation_confirmed=form_creation_confirmed)
+    result = await traced_generate(step_context, purpose="proposal_generation",
+        request_profile="existing_properties" if property_request else "general",
         task=(
             FORM_DOMAIN_RULE + "根据用户请求和宿主快照生成受控 Native Capability IR。"
             "不要直接生成 form-agent.v1 最终提案；Python compiler 会将 IR 编译为最终提案。"
@@ -442,7 +454,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "{\"plan_items\":[{\"capability\":\"...\",\"slots\":{...}}]}。"
             "禁止直接返回最终提案字段，也禁止使用其他根结构。"
         ),
-        input_data={
+        input_data=property_request["input_data"] if property_request else {
             "user_input": deepcopy(original_input),
             "host_context": model_host_context(host_context, scope),
             "requirement_scope": deepcopy(scope),
@@ -451,8 +463,9 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         },
         allow_plan_items=True,
         max_plan_items=64,
-        allowed_capabilities=proposal_capabilities(host_context, components=scope["components"],
-                                                   properties=scope["properties"]),
+        allowed_capabilities=(property_request["allowed_capabilities"] if property_request else
+                              proposal_capabilities(host_context, components=scope["components"],
+                                                    properties=scope["properties"])),
         forbidden_fields=[
             "id", "schema", "form_schema", "javascript", "eval", "sql",
             "dom", "react_state", "local_storage", "nextValueSeed",
@@ -460,7 +473,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         compiler=compile_with_host_snapshot,
         output_type="json",
         output_contract=FORM_PROPOSAL_CONTRACT,
-        prompt_rules=[
+        prompt_rules=property_request["prompt_rules"] if property_request else [
             FORM_DOMAIN_RULE,
             "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
@@ -539,7 +552,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "executionResult 为 applied 前只能说已生成提案；applied 也不能声称已保存。conflict 时必须刷新上下文。",
             "不要虚构组件、属性、事件、函数、接口、人员 ID、地区编码或数据库字段。",
         ],
-        examples=[
+        examples=property_request["examples"] if property_request else [
             {
                 "input": "创建一份包含姓名和入职日期的员工入职登记表，两项均必填，姓名提示请输入姓名",
                 "output": {

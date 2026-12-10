@@ -92,7 +92,7 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["status"], "ready")
         self.assertEqual([a["payload"]["props"]["label"] for a in final["actions"]], ["姓名", "性别"])
         self.assertEqual(final["actions"][1]["payload"]["props"]["options"],
-                         [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}])
+                         [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
         self.assertEqual([a["payload"]["target"]["index"] for a in final["actions"]], [1, 2])
         existing = original_host["currentSchema"]["fields"]
         candidate = apply_field_actions(existing, final["actions"])
@@ -129,7 +129,7 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
         context.inputs = first["output"]
         result = await self.agent.generate_confirmed_proposal(context)
         props = result["output"]["form_proposal"]["actions"][1]["payload"]["props"]
-        self.assertEqual(props["options"], [{"label": "男", "value": "male"}, {"label": "女", "value": "female"}])
+        self.assertEqual(props["options"], [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
         self.assertFalse(props["required"])
         context.native_capability.generate.assert_awaited_once()
 
@@ -149,7 +149,7 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
         result = await self.finish(context)
         final = result["output"]["form_proposal"]
         self.assertEqual(final["status"], "ready")
-        self.assertTrue(all(a["payload"]["props"]["options"] == [{"label": "新值", "value": "explicit"}]
+        self.assertTrue(all(a["payload"]["props"]["options"] == [{"label": "新值", "value": "1"}]
                             for a in final["actions"]))
         calls = context.clarification.request.await_args_list
         self.assertEqual(len(calls), 3)
@@ -213,7 +213,7 @@ class FieldEntryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["presentation"]["kind"], "shared.form-change-confirm")
         self.assertEqual([a["payload"]["props"]["label"] for a in final["actions"]], ["姓名", "性别"])
         self.assertEqual(final["actions"][1]["payload"]["props"]["options"],
-                         [{"label": "男", "value": "男"}, {"label": "女", "value": "女"}])
+                         [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
         context.clarification.request.assert_not_awaited()
         context.clarification.request_group.assert_not_awaited()
         context.native_capability.generate.assert_awaited_once()

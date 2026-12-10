@@ -7,6 +7,7 @@ from .components.validation import Rejected, validate_schema
 from .host import node_index, target_node_id
 from .model_context import requirement_context
 from .excel_requirements import SOURCE_SCHEMA, extract_excel_requirements
+from .generation_trace import traced_generate
 
 _CAPABILITY = "form.requirements.analyze"
 _SCOPE_SCHEMA = {"type": "object", "additionalProperties": False,
@@ -19,8 +20,17 @@ _SCOPE_SCHEMA = {"type": "object", "additionalProperties": False,
         "form_properties": {"type": "array", "maxItems": 64, "uniqueItems": True,
                             "items": {"type": "string", "minLength": 1},
                             "description": "表单容器根级配置的语义键或面板中文名，不是字段组件属性。"},
+        "proposal_kinds": {"type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": True,
+                           "items": {"type": "string", "enum": ["form_fields", "form_actions", "form_changes",
+                                     "property_changes", "property_query", "property_undo", "component_description"]},
+                           "description": "原始完整需求涉及的提案种类；混合请求须保留全部操作，不确定时省略并使用完整生成路径。"},
         "knowledge_only": {"type": "boolean", "description": "仅询问组件或属性的规则与含义时为true。生成表单提案、修改字段、读取当前值、撤销均为false，即使只生成待确认提案也不是知识说明。"},
     }}
+
+
+def is_existing_property_scope(scope: Mapping[str, Any], context: Mapping[str, Any]) -> bool:
+    return (scope.get("proposal_kinds") == ["property_changes"] and not scope.get("knowledge_only")
+            and not scope.get("form_properties") and bool(context.get("currentSchema", {}).get("fields")))
 
 
 class KnowledgeScopeMismatch(ValueError):
@@ -103,8 +113,8 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
         except (Rejected, ValueError, TypeError) as error:
             return {"status": "failed", "error_code": "form_requirement_analysis_failed", "summary": str(error)}
 
-    return await step_context.native_capability.generate(
-        task="分析本次表单业务需求涉及的组件、已有节点与语义属性；根据平台已装配的 XLSX 原生解析材料提取表格。不生成提案或执行动作。",
+    return await traced_generate(step_context, purpose="requirement_analysis",
+        task="分析本次表单业务需求涉及的组件、已有节点与语义属性，选择后续需要读取的本地规则范围；根据平台已装配的 XLSX 原生解析材料提取表格。不生成提案或执行动作。",
         input_data={"user_input": deepcopy(user_input), "host_index": requirement_context(host)},
         allowed_capabilities=[{"capability": _CAPABILITY,
             "semantics": "识别原始需求的完整规则范围；选中节点不是默认唯一目标，复制、关联、相对位置和引用来源均须包含。",
@@ -127,9 +137,11 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             "表单容器的列数、行高、全局标题设置、背景、边框和布局间距等通过host_index.formPropertyIndex识别，填入form_properties；不放进字段properties，不伪造容器nodeId，不展开改写所有字段。全局与字段局部配置分开识别，明确要求均保留；未知表单配置也原样列入form_properties供后续拒绝。标题前后缀只对指定字段生效时，真实范围节点一并填node_ids。",
             "用户可能只说目标结果，没有说面板名称。也要列出实现该结果所涉及的属性，例如只允许某类文件或指定生效的文件后缀都涉及上传格式。具体值和依赖由后续规则处理。",
             "保留所有明确要求，未知组件或属性也原样列入范围供后续拒绝，不因未支持而省略。不要把规则范围选择当作属性授权或用户确认。",
+            "properties是本轮需要读取的组件语义规则，不是用户原文提到的所有名词或写入清单。明确保持不变的配置不因被提及就成为修改要求；只有本次操作确需读取的依赖才加载其规则。保存状态、入库状态、已有真实来源、没有默认值公式等属于目标前置条件，从完整快照及节点策略核验，不伪造同名可写属性。面板开启单选须按该真实组件索引归一，AssociateProcess使用multiple，不同时编造single；原始需求与保留约束仍完整交给后续生成和编译。",
             "新建选择需求涉及的实际组件；存在组件歧义时包含合理候选，不默认给所有请求加载全部组件。已有修改根据真实节点类型选择，不按标题猜类型。",
             "已有画布上只要求新增字段但未说明标题和类型时，可以留空组件范围。后续仅在字段澄清草稿中使用本轮可新增的基础组件作为候选，不能直接生成新增动作。",
             "现有字段标题/必填/选项等也列入properties。复制源的组件与来源属性也列入properties。复制源、关联父字段、时间/编号引用源、相对位置锚点、待删除/移动/转换节点均列入node_ids；不要只保留当前选中节点。",
+            "proposal_kinds 按原始完整需求选择：新增字段为form_fields；删除、移动、转换、原始动作及表单容器配置为form_actions；已有节点语义属性修改或复制为property_changes；当前值查询为property_query；撤销为property_undo；规则说明为component_description。混合请求列出全部种类或用form_changes，不确定时省略该项。只有完整需求仅修改已有节点语义属性时才单独填写[property_changes]，不能根据properties非空、节点数量或选中组件推断，也不能把新增属性、转换、独立校验规则或联动归为纯属性修改。该范围只减载，不授予任何宿主能力。",
             "仅询问有哪些组件或属性的规则、含义时使用 knowledge_only=true；说明范围不授权读取当前值。",
             "生成或新建表单、生成待确认的字段配置方案、增删改字段、读取当前值、撤销，以及这些任务所需的澄清，均使用 knowledge_only=false。只生成提案、不立即应用，不等于知识说明。结合原始需求与澄清回答，不遗漏前面约束。",
             *(["上次按知识说明分析，但生成结果超出了只读范围。请重新阅读原始请求和澄清回答，独立判断知识说明、表单提案或当前值查询，并重新选择完整规则范围；不要照搬上一轮判断。"]
@@ -140,7 +152,7 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
                 "components": ["Input", "Radio.Group", "DatePicker"], "properties": [], "node_ids": [], "knowledge_only": False}}},
             {"input": "把姓名设为必填", "output": {"capability": _CAPABILITY, "slots": {
                 "components": ["Input"], "properties": [{"component_name": "Input", "property": "必填"}],
-                "node_ids": ["索引中姓名字段的真实nodeId"], "knowledge_only": False}}},
+                "node_ids": ["索引中姓名字段的真实nodeId"], "proposal_kinds": ["property_changes"], "knowledge_only": False}}},
             {"input": "将表单改成三列，所有标题前加★", "output": {"capability": _CAPABILITY, "slots": {
                 "components": [], "properties": [], "node_ids": [],
                 "form_properties": ["columns", "titlePrefix"], "knowledge_only": False}}},
@@ -172,6 +184,17 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
 def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     """The final model cannot use rule details it did not request."""
     items = ir_payload.get("plan_items", []) if isinstance(ir_payload, dict) else []
+    if is_existing_property_scope(scope, context):
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            capability, slots = item.get("capability"), item.get("slots", {})
+            if (capability not in {"proposal.begin", "proposal.needs_clarification", "proposal.unsupported",
+                                   "proposal.no_change", "form.property.change"}
+                    or (capability == "proposal.begin" and isinstance(slots, dict)
+                        and slots.get("result_kind") != "property_changes")
+                    or (isinstance(slots, dict) and set(slots) & {"field_draft", "field_requirements", "scenario_options"})):
+                raise ValueError("本轮仅加载已有组件属性修改规则，不能生成其他操作或丢弃混合需求。")
     if scope.get("knowledge_only"):
         if any(item.get("capability") not in {"proposal.begin", "proposal.unsupported", "proposal.no_change", "proposal.needs_clarification", "form.component.describe"} for item in items if isinstance(item, dict)):
             raise KnowledgeScopeMismatch("知识说明范围不能生成画布操作或当前值查询。")

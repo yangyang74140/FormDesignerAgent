@@ -32,7 +32,7 @@ class SelectionLimitDisplayTests(unittest.TestCase):
         original = deepcopy(context)
         value = {"count": 2, "message": "最多只能选择2项采购物品类别"}
         proposal = compile_proposal(context, property_ir(
-            change("defaultValue", ["a", "b"]), change("selectionLimit", value)))
+            change("defaultValue", ["1", "2"]), change("selectionLimit", value)))
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(len(proposal["actions"]), 2)
         default, action = proposal["actions"]

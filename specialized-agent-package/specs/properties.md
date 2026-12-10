@@ -53,6 +53,8 @@
 
 第二阶段 `model_host_context(context, scope)` 为需求分析涉及的属性及其依赖读取已获真实授权的本地执行Schema及标准label/aliases/options和description，选项继续服从执行Schema。提案链路显式传入范围，只有独立调用省略scope时才使用完整本地视图。编译始终使用独立的完整快照。模型使用规范语义键生成IR，编译器接受标准中文名与别名，最终payload.property仍为既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
+2026-12-09 需求分析可提供内部 `proposal_kinds`。仅完整需求为已有组件语义属性修改、已有画布非空、非知识说明且不含容器配置时，单独的 `["property_changes"]` 选择属性专用模型请求；只保留4种状态和 `form.property.change`、相关提示及示例，移除创建目录与全组件说明索引。全部原始要求、请求属性及依赖保留，编译仍绑定独立完整快照；越界IR整批拒绝，不交付部分动作。缺少分类或混合需求保留通用路径，无表单引导、查询／撤销及最终动作协议不变。此分类不授予能力，也不证明线上模型耗时已经改善。
+
 属性视图同时提供合并后的有效 `savedLock` 与 `editableAfterSave`：先合并执行定义的保存锁与本地 `saved_lock`，本地规则明确可在保存后编辑时再将 `savedLock` 置为 false，与编译器策略一致。模型不得仅因节点已保存而提前拒绝；节点显式锁、实时授权和最终编译校验仍有效。名称与知识不合成目录、operations、handler、服务或节点授权，不改变编译快照。
 
 2026-12-07 按包内 PC Flow 宿主 profile 复核 37 类组件的 698 条 `set` 语义。口语别名由公共、组件族和具体组件规则提供。枚举值、对象结构和联动继续以执行定义为准。例如「控件尺寸」的小、默认（中）、大分别对应 `small`、`medium`、`large`；同样说「单选模式」，关联公文用 `single=true`，采用反向开关的关联数据用 `multiple=false`。歧义名称仍须明确其所属面板项。
@@ -61,7 +63,7 @@
 
 ## 确认卡展示元数据
 
-每条 `form.apply_property_change` 的 `display.property` 由编译器确定性生成，不接受模型填写。它与中文识别使用同一 `PropertyRule.label/options`；复杂格式通过同一规则的 `value_format` 引用 `_shared/display_formats.py`。公共属性复用公共规则，不按组件在 ai-chat 维护副本。仅输出本动作所需元数据，不输出整份目录或完整规范，不新增模型调用或网络请求。
+每条 `form.apply_property_change` 的 `display.property` 由编译器确定性生成，不接受模型填写。它与中文识别使用同一 `PropertyRule.label/options`；面板原选项没有中文时，可在同一规则通过 `display_options` 提供确认卡专用标签，仍保持原 value，不改变 `property_metadata` 的面板知识或执行 Schema。例如段落样式 `blue/green/red/orange/darkBlue/grey` 在确认卡显示为蓝色／绿色／红色／橙色／深蓝色／灰色。复杂格式通过同一规则的 `value_format` 引用 `_shared/display_formats.py`。公共属性复用公共规则，不按组件在 ai-chat 维护副本。仅输出本动作所需元数据，不输出整份目录或完整规范，不新增模型调用或网络请求。
 
 ```json
 {"version":"1.0","label":"只读显示","options":[
@@ -228,7 +230,7 @@ ai-chat 直接编辑 payload 并按 actionId 选择同一 actions 草稿，提�
 
 | 情况 | 状态或典型错误码 |
 | --- | --- |
-| 目标为空、重名、需要补值或选择依赖不满足 | needs_clarification；TARGET_REQUIRED/VALUE_REQUIRED/SELECTION_DEPENDENCY 等 |
+| 目标为空、重名、需要补值或选择依赖不满足 | needs_clarification；TARGET_REQUIRED/VALUE_REQUIRED/SELECTION_DEPENDENCY 等；TARGET_REQUIRED 的 clarificationKind 为 target，其余属性澄清为 property |
 | 目录、策略、动作版本或处理器缺失 | unsupported；MISSING_PROPERTY_CATALOG/MISSING_NODE_POLICY/ACTION_VERSION_UNSUPPORTED/MISSING_COMPOUND_HANDLER |
 | 属性、类型、保存锁或组合非法 | unsupported；UNSUPPORTED_PROPERTY/SAVED_PROPERTY_LOCKED/PROPERTY_CONFLICT/SEMANTIC_CONFLICT 等 |
 | 存储状态及候选状态均无变化 | no_change |

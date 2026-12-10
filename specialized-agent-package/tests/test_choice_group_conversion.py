@@ -516,7 +516,8 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             assert_action_draft(self, result)
             payload = result["actions"][0]["payload"]
             self.assertEqual(payload["componentName"], component)
-            self.assertEqual(payload["props"]["options"], field["options"])
+            self.assertEqual(payload["props"]["options"],
+                             [{"label": "红色", "value": "1"}, {"label": "蓝色", "value": "2"}])
             self.assertNotIn("placeholder", payload["props"])
             for unknown in ("direction", "enableColor", "supportReverseSelect", "cardStyle", "selectionLimit"):
                 self.rejected(compile_fields([{**field, unknown: True}], context))
