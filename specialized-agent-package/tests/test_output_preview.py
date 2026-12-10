@@ -86,8 +86,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())
         steps = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
-        self.assertEqual(list(steps), [self.agent.ANALYZE_STEP, self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP,
-                                       self.agent.CONFIRMED_ANALYZE_STEP, self.agent.VALIDATE_STEP, self.agent.FORM_PROPOSAL_STEP])
+        self.assertEqual(list(steps)[:5], [self.agent.ANALYZE_STEP, self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP,
+                                          self.agent.CONFIRMED_ANALYZE_STEP, self.agent.VALIDATE_STEP])
+        self.assertEqual(list(steps)[-1], self.agent.FORM_PROPOSAL_STEP)
         self.assertEqual(steps[self.agent.ANALYZE_STEP]["input_from"], "original_input")
         self.assertEqual(steps[self.agent.ANALYZE_STEP]["output_type"], "internal")
         self.assertEqual(steps[self.agent.PREPARE_STEP]["input_from"], "previous_step")

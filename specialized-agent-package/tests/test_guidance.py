@@ -104,6 +104,22 @@ class GuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["output"]["proposal"]["status"], "needs_clarification")
         self.assertNotIn("answer", result["output"])
 
+    async def test_followup_preserves_specialized_waiting_and_pause_checkpoints(self):
+        for marker in ("formCreationConfirmation", "fieldSelection", "completionPending"):
+            context = self.context()
+            context.inputs[marker] = {}
+            before = deepcopy(context.inputs)
+            result = await guidance.collect_followup_guidance(context)
+            self.assertEqual(result["output"], before)
+            context.clarification.request.assert_not_awaited()
+        for marker in ("formCompletion", "conversionGuidance", "fieldGuidance"):
+            context = self.context()
+            context.inputs["proposal"][marker] = {}
+            before = deepcopy(context.inputs)
+            result = await guidance.collect_followup_guidance(context)
+            self.assertEqual(result["output"], before)
+            context.clarification.request.assert_not_awaited()
+
     async def test_reentry_uses_identical_questions_and_options(self):
         context = self.context({"kind": "selected", "selected_option_id": "other"}, {"kind": "text", "text": "用车"},
                                {"kind": "selected", "selected_option_id": "other"}, {"kind": "text", "text": "用车"})

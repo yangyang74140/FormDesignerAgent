@@ -11,6 +11,7 @@ GUIDANCE_STEP = "form_requirement_confirmation"
 CONFIRMED_ANALYZE_STEP = "form_confirmed_requirement_analysis"
 VALIDATE_STEP = "form_proposal_revalidation"
 GUIDANCE_CONTRACT = "form_requirement_context.v1"
+MAX_REQUIREMENT_ROUNDS = 10
 FORM_CREATION_KIND = "form_creation_required"
 FORM_CREATION_OPTIONS = [
     {"id": "create-form", "label": "先准备空白表单，再添加字段", "description": "进入待生成草稿；字段信息不全时逐题澄清，完成后交由宿主确认应用。"},
@@ -121,7 +122,8 @@ async def collect_guidance(context):
     ]
     answer = await request(
         key="form_requirement", question=proposal["question"],
-        options=options or None, allow_free_text=True, max_rounds=3,
+        # 与字段补齐共用平台原生轮次预算，避免第三轮自由回答被平台的末轮规则禁用。
+        options=options or None, allow_free_text=True, max_rounds=128,
     )
     if _value(answer, "kind") == "cancelled":
         return _cancelled(data)
@@ -132,7 +134,7 @@ async def collect_guidance(context):
         if selected["id"] == "other":
             answer = await request(
                 key="form_requirement_other", question="请描述你需要的具体场景或用途。",
-                options=None, allow_free_text=True, max_rounds=3,
+                options=None, allow_free_text=True, max_rounds=128,
             )
             if _value(answer, "kind") == "cancelled":
                 return _cancelled(data)
@@ -145,4 +147,17 @@ async def collect_guidance(context):
     if not isinstance(text, str) or not text.strip():
         return {"status": "failed", "error_code": "form_guidance_invalid_answer", "abort_run": True}
     data["answer"] = {"question": proposal["question"], "text": text.strip()}
+    # 每个业务轮次的答案进入步骤检查点，后续模型同时读取完整历史，不能只保留最后一次回答。
+    data["clarificationHistory"] = [*data.get("clarificationHistory", []), deepcopy(data["answer"])]
     return {"status": "completed", "output": data}
+
+
+async def collect_followup_guidance(context):
+    """仅续问新生成的业务问题，已冻结的字段补齐及暂停草稿仍交给原最终步骤处理。"""
+    data = context.inputs
+    if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
+        return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
+    if (any(key in data for key in ("formCreationConfirmation", "fieldSelection", "completionPending"))
+            or any(key in data["proposal"] for key in ("formCompletion", "conversionGuidance", "fieldGuidance"))):
+        return {"status": "completed", "output": deepcopy(data)}
+    return await collect_guidance(context)

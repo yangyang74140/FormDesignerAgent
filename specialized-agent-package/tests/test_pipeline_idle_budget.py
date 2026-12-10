@@ -71,6 +71,115 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
         return SimpleNamespace(inputs="把姓名标题改为学生姓名", context=host or compact_host(),
             native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)), event_publisher=AsyncMock())
 
+    def clarification_context(self, questions):
+        """使用真实注册步骤和编译器模拟连续业务澄清，模型替身仅提供每轮确定的 IR。"""
+        context = self.context()
+        generated, model_inputs = [], []
+        scope = {"components": ["Input"], "properties": [
+            {"component_name": "Input", "property": "label"}], "node_ids": ["n1"]}
+
+        async def generate(**kwargs):
+            model_inputs.append(deepcopy(kwargs["input_data"]["user_input"]))
+            if kwargs["output_type"] == "internal":
+                ir = {"capability": "form.requirements.analyze", "slots": scope}
+            elif len(generated) < len(questions):
+                question = questions[len(generated)]
+                generated.append(question)
+                ir = {"capability": "proposal.needs_clarification", "slots": {
+                    "request_intent": "other", "summary": "继续确认本次表单需求。",
+                    "question": question, "clarification_kind": "other"}}
+            else:
+                generated.append("ready")
+                ir = property_ir()
+            return kwargs["compiler"](ir, None)
+
+        context.native_capability.generate = AsyncMock(side_effect=generate)
+        context.model_inputs = model_inputs
+        return context
+
+    async def test_followup_questions_wait_on_the_same_pipeline_without_replaying_completed_model_steps(self):
+        questions = ["需要哪类审批表？", "费用类型希望使用什么组件和选项？", "是否生成集团报销审批表？"]
+        answers = ["集团报销审批表", "下拉单选，差旅费 / 办公费 / 其他", "确认生成"]
+        context = self.clarification_context(questions)
+        context.run_id = "original-run"
+        resolved, requests = {}, []
+        steps, position = self.registered_steps(), 0
+
+        class Waiting(RuntimeError):
+            pass
+
+        async def request(**kwargs):
+            key = (context.step_key, kwargs["key"])
+            requests.append((key, deepcopy(kwargs)))
+            if key not in resolved:
+                raise Waiting()
+            return resolved[key]
+
+        context.clarification = SimpleNamespace(request=request)
+
+        async def advance():
+            nonlocal position
+            while position < len(steps):
+                step = steps[position]
+                context.step_key = step["key"]
+                before = context.native_capability.generate.await_count
+                result = await step["handler"](context)
+                self.assertEqual(result["status"], "completed", result)
+                self.assertLessEqual(context.native_capability.generate.await_count - before, 1)
+                context.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
+                position += 1
+
+        for index, (question, answer) in enumerate(zip(questions, answers)):
+            with self.assertRaises(Waiting):
+                await advance()
+            self.assertEqual(requests[-1][1]["question"], question)
+            self.assertEqual(context.native_capability.generate.await_count, 2 + index * 2)
+            checkpoint, wait_request = deepcopy(context.inputs), requests[-1]
+            context.event_publisher.assert_not_awaited()
+            with self.assertRaises(Waiting):
+                await advance()
+            self.assertEqual(requests[-1], wait_request)
+            self.assertEqual(context.inputs, checkpoint)
+            self.assertEqual(context.native_capability.generate.await_count, 2 + index * 2)
+            resolved[wait_request[0]] = {"kind": "text", "text": answer}
+
+        await advance()
+        self.assertEqual(context.run_id, "original-run")
+        self.assertEqual(len(resolved), 3)
+        self.assertEqual(context.inputs["form_proposal"]["status"], "ready")
+        context.event_publisher.assert_awaited_once()
+        final_input = context.model_inputs[-1]
+        self.assertEqual(final_input["original_request"], "把姓名标题改为学生姓名")
+        self.assertEqual([item["text"] for item in final_input["clarification_history"]], answers)
+        self.assertEqual(final_input["clarification_answer"]["text"], "确认生成")
+
+    async def test_ten_round_limit_never_publishes_an_unbound_eleventh_question(self):
+        context = self.clarification_context([f"请补充第{index}项需求" for index in range(1, 12)])
+        context.clarification = SimpleNamespace(request=AsyncMock(return_value={"kind": "text", "text": "业务补充"}))
+        for step in self.registered_steps():
+            result = await step["handler"](context)
+            if result["status"] != "completed":
+                break
+            context.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
+        self.assertEqual(result["error_code"], "form_guidance_round_limit", result)
+        self.assertTrue(result["abort_run"])
+        self.assertIn("10轮", result["summary"])
+        self.assertEqual([call.kwargs["question"] for call in context.clarification.request.await_args_list],
+                         [f"请补充第{index}项需求" for index in range(1, 11)])
+        context.event_publisher.assert_not_awaited()
+
+    async def test_cancellation_skips_all_remaining_rounds_without_generating_again(self):
+        context = self.clarification_context(["确认当前需求？", "不应再出现的问题"])
+        context.clarification = SimpleNamespace(request=AsyncMock(return_value={"kind": "cancelled"}))
+        for step in self.registered_steps():
+            result = await step["handler"](context)
+            self.assertEqual(result["status"], "completed", result)
+            context.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
+        self.assertEqual(context.inputs["form_proposal"]["status"], "no_change")
+        context.clarification.request.assert_awaited_once()
+        self.assertEqual(context.native_capability.generate.await_count, 2)
+        context.event_publisher.assert_awaited_once()
+
     async def test_checkpoint_is_internal_serializable_and_does_not_copy_host_or_credentials(self):
         context = self.context()
         context.context.update(request_token="private-request-token", service_config={"base_url": "private-service"})

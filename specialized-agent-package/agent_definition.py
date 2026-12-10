@@ -9,7 +9,8 @@ from typing import Any
 
 from specialized.builder.sdk import create_external_agent
 from .form_generation.guidance import (
-    ANALYZE_STEP, PREPARE_STEP, GUIDANCE_STEP, CONFIRMED_ANALYZE_STEP, VALIDATE_STEP, GUIDANCE_CONTRACT, collect_guidance,
+    ANALYZE_STEP, PREPARE_STEP, GUIDANCE_STEP, CONFIRMED_ANALYZE_STEP, VALIDATE_STEP, GUIDANCE_CONTRACT,
+    MAX_REQUIREMENT_ROUNDS, collect_guidance, collect_followup_guidance,
     FORM_CREATION_KIND, has_no_form, form_creation_fingerprint,
 )
 from .form_generation.proposal import (
@@ -181,15 +182,22 @@ def _checkpoint_scope(checkpoint: Any, host: Mapping[str, Any], user_input: Any)
     return resolve_scope(checkpoint["requirement_scope"], host)
 
 
+def _confirmed_requirement_input(data: Mapping[str, Any]) -> dict[str, Any]:
+    """为分析和生成复用同一份需求与累计问答，保留首轮输入结构兼容既有检查点。"""
+    result = {"original_request": deepcopy(data["original_input"]), "clarification_answer": deepcopy(data["answer"])}
+    history = data.get("clarificationHistory", [])
+    if len(history) > 1:
+        result["clarification_history"] = deepcopy(history)
+    return result
+
+
 async def analyze_confirmed_requirement(step_context: Any) -> Any:
     data = step_context.inputs
     if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
     if "answer" not in data or "formCreationConfirmation" in data or "fieldSelection" in data:
         return {"status": "completed", "output": deepcopy(data)}
-    result = await _analyze_requirement_input(step_context, {
-        "original_request": data["original_input"], "clarification_answer": data["answer"],
-    })
+    result = await _analyze_requirement_input(step_context, _confirmed_requirement_input(data))
     if not _completed(result):
         return result
     return {**result, "output": {**deepcopy(data), "confirmed_requirement_analysis": result["output"]}}
@@ -258,7 +266,7 @@ async def prepare_confirmed_requirement(step_context: Any) -> Any:
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
     if "answer" not in data or "formCreationConfirmation" in data or "fieldSelection" in data:
         return {"status": "completed", "output": deepcopy(data)}
-    user_input = {"original_request": data["original_input"], "clarification_answer": data["answer"]}
+    user_input = _confirmed_requirement_input(data)
     requirement_scope = None
     excel_requirements = None
     if "confirmed_requirement_analysis" in data:
@@ -280,7 +288,7 @@ async def prepare_confirmed_requirement(step_context: Any) -> Any:
     if "original_input" in result:
         output["original_input"] = deepcopy(result["original_input"])
     output["diagnostics"] = result.get("diagnostics", [])
-    if "formCompletion" in output["proposal"] or "conversionGuidance" in output["proposal"]:
+    if any(key in output["proposal"] for key in ("formCompletion", "conversionGuidance", "fieldGuidance")):
         output["completionPending"] = True
     return {"status": "completed", "output": output}
 
@@ -293,6 +301,9 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
         if "conversionGuidance" in data["proposal"]:
             from .form_generation.conversion_guidance import collect_conversion_guidance
             collected = await collect_conversion_guidance(step_context, data)
+        elif "fieldGuidance" in data["proposal"]:
+            from .form_generation.field_guidance import collect_field_guidance
+            collected = await collect_field_guidance(step_context, data)
         else:
             from .form_generation.completion import collect_completion
             collected = await collect_completion(step_context, data)
@@ -332,10 +343,14 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
             return {"status": "failed", "error_code": "form_field_guidance_invalid", "summary": str(error), "abort_run": True}
         return await _deliver_proposal(step_context, proposal, data.get("diagnostics", []))
     if "answer" not in data:
+        # 普通业务澄清必须由前序等待步骤续问；预算用尽不能把新问题当最终产物结束并诱发新 invoke。
+        if (data["proposal"].get("status") == "needs_clarification"
+                and len(data.get("clarificationHistory", [])) >= MAX_REQUIREMENT_ROUNDS):
+            return {"status": "failed", "error_code": "form_guidance_round_limit",
+                    "summary": f"已完成{MAX_REQUIREMENT_ROUNDS}轮需求澄清，信息仍不足，未生成或应用变更。请整理完整需求后重新发送。",
+                    "abort_run": True, "diagnostics": data.get("diagnostics", [])}
         return await _deliver_proposal(step_context, data["proposal"], data.get("diagnostics", []))
-    return await generate_form_proposal(step_context, user_input={
-        "original_request": data["original_input"], "clarification_answer": data["answer"],
-    })
+    return await generate_form_proposal(step_context, user_input=_confirmed_requirement_input(data))
 
 
 async def generate_form_proposal(step_context: Any, *, publish: bool = True, user_input: Any = None,
@@ -484,7 +499,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "场景引导 slots 使用 summary、question、scenario_options；scenario_options 必须恰好三个互不重复且符合当前语境的具体场景，每项只有 label 和 description。编译器自动添加第四项其他，不同时提供 choices，不生成选项 ID。",
             "例如生成一个审批表单，推荐请假审批表单、采购审批表单、报销审批表单，并说明各自用途；登记、预约等需求必须生成对应语境的推荐，不复用审批菜单。仅推荐表单内容，不承诺审批流程、集成或未授权组件能力。",
             "用户已经说明请假、采购等用途，或给出明确字段清单时直接生成，不重复询问场景；任务是修改属性、移动或删除时不询问表单用途。已有明确要求但能力不足时返回 unsupported，不通过追问或推荐静默省略要求。",
-            "收到 original_request 和 clarification_answer 时合并原始需求与当前回答，回答仅补齐或明确纠正对应需求，保留原始约束；不要重复询问已经回答的槽位。回答仍不足或相互冲突时返回 needs_clarification，不猜测剩余关键信息。",
+            "收到 original_request、clarification_answer 和可选 clarification_history 时合并原始需求与全部已确认回答，当前回答仅补齐或明确纠正对应需求，保留原始约束；不要重复询问已经回答的槽位。回答仍不足或相互冲突时返回 needs_clarification，不猜测剩余关键信息。",
             "已有表单插入字段组合，仅字段槽位有歧义时用 proposal.needs_clarification.slots.field_draft；明确字段要求仍直通，不强制问答。field_draft={prefill:一句话预填,begin:受限proposal.begin槽位,fields:完整form.field.define槽位数组,groups:歧义槽位数组}。begin.result_kind 使用 form_fields 或 form_changes，mode 必须 append；只允许 summary/title/result_kind/mode/target 及可选 request_intent=field_change，不能放 field_requirements、actions 或属性修改。保留真实插入位置，未指定位置省略 target；其余已明确要求全部保留。即使组件范围为空，已有画布上未明确要新增什么字段也应进入 semantics 澄清，可用 host_context.fieldClarificationComponents 中的类型提供基础候选，不能直接交付 ready 或假定用户选择。",
             "每个歧义组={field:字段0起始下标,slot:类别,reason:真实歧义原因,options:[{label:最终结果短标签,patch:字段补丁}],property?:语义属性名}。semantics 在语义未定时给出完整 label/name/component_name 以及有依据的基础和 properties 配置；仅称谓歧义可只改 label/name。control 只改 component_name；validation 只改 required；data_source 只改静态 options。properties 组不带property时仅改placeholder；带property时仅改patch.properties[property]，可为同字段不同属性分别分组，使用业务问题、真实值和中文标签。不同组不能重复写同一属性，属性字典逐项合并；切换类型也必须保留全部原要求并复验，不静默清理不兼容配置。跨控件基础残余仅在有用户依据时通过patch.unset显式列出required/placeholder/options。不得修改client_ref或增加任意键。基线与候选整批校验，缺名称/类型/真实选项先业务补齐，候选不表示已接受。",
             "用户已明确采购事项、采购物品、数量、预算金额、申请说明等字段名称，仅组件类型未定时，保留每个字段的名称和顺序，分别用 control 组提供真实可用类型。不得把这类类型选择放入 semantics 组，或把单行文本、多行文本当作字段名称；不得再问新增什么字段。未定字段名称才使用 semantics；明确的名称与其他已确认配置不重复询问。",
@@ -836,9 +851,14 @@ async def _deliver_proposal(step_context: Any, proposal: Mapping[str, Any], diag
         "proposal": proposal,
     }
     await _publish_event(step_context, FORM_PROPOSAL_EVENT, event_payload)
+    summary = proposal.get("summary") or "表单提案已生成。"
+    display_summary = summary
+    question = proposal.get("question")
+    if proposal.get("status") == "needs_clarification" and isinstance(question, str) and question != summary:
+        display_summary = f"{summary}\n\n{question}"
     return {
         "status": "completed", "output": output,
-        "summary": proposal.get("summary", "表单提案已生成。"), "diagnostics": diagnostics,
+        "summary": summary, "display_summary": display_summary, "diagnostics": diagnostics,
     }
 
 
@@ -906,25 +926,35 @@ def register_agent(context: Any) -> None:
             handler=prepare_form_requirement, input_from="previous_step",
             output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
         )
-        .pipeline_step(
-            key=GUIDANCE_STEP,
+    )
+    step_keys = [ANALYZE_STEP, PREPARE_STEP]
+    # 平台恢复会重放当前 handler；每轮拆为真实检查点，禁止在等待步骤内循环调用模型。
+    for round_index in range(MAX_REQUIREMENT_ROUNDS):
+        suffix = f"_{round_index + 1}" if round_index else ""
+        guidance_key = GUIDANCE_STEP + suffix
+        analysis_key = CONFIRMED_ANALYZE_STEP + suffix
+        validation_key = VALIDATE_STEP + suffix
+        builder.pipeline_step(
+            key=guidance_key,
             title="确认表单需求", output_type="json", output_contract=GUIDANCE_CONTRACT,
-            handler=collect_guidance, input_from="previous_step",
+            handler=collect_guidance if round_index == 0 else collect_followup_guidance, input_from="previous_step",
             output_visibility="internal", reasoning_visibility="trace_only",
         )
-        .pipeline_step(
-            key=CONFIRMED_ANALYZE_STEP,
+        builder.pipeline_step(
+            key=analysis_key,
             title="分析已确认需求范围", output_type="internal",
             handler=analyze_confirmed_requirement, input_from="previous_step",
             output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
         )
-        .pipeline_step(
-            key=VALIDATE_STEP,
+        builder.pipeline_step(
+            key=validation_key,
             title="复验表单方案", output_type="json", output_contract=GUIDANCE_CONTRACT,
             handler=prepare_confirmed_requirement, input_from="previous_step",
             output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
         )
-        .pipeline_step(
+        step_keys.extend((guidance_key, analysis_key, validation_key))
+    (
+        builder.pipeline_step(
             key=FORM_PROPOSAL_STEP,
             title="生成表单设计提案",
             running_title="正在检查表单上下文与能力",
@@ -942,7 +972,7 @@ def register_agent(context: Any) -> None:
             key=FORM_PROPOSAL_PIPELINE,
             artifact_kind="form_proposal",
             output_type="json",
-            steps=[ANALYZE_STEP, PREPARE_STEP, GUIDANCE_STEP, CONFIRMED_ANALYZE_STEP, VALIDATE_STEP, FORM_PROPOSAL_STEP],
+            steps=[*step_keys, FORM_PROPOSAL_STEP],
             final_contract=FORM_PROPOSAL_CONTRACT,
             failure_policy="fail_fast",
         )

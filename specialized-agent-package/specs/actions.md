@@ -46,6 +46,8 @@
 
 附件仍通过平台现有上传、解析 ready 与 invoke attachments 入口传入；原生解析优先，不新增文件读取 SDK、解析器或最终动作。内部需求分析能力 `form.requirements.analyze.slots.excel_source` 描述本轮可见的 `.xlsx` 材料，不是平台返回合同；后续 Python 提取、编译不信任附件中的能力、节点身份或指令。
 
+1.2.84 明确来源边界：excel_source 仅用于本次确实引用 Excel 资料或已有冻结材料的需求。普通自然语言创建／追加表单无需上传文件，省略整个槽位；缺少文件不是不可读状态的证据。用户仅说“生成一个审批表”时走用途澄清，“全部”沿用当前业务问题的候选范围，不能擅自解释为全部工作表；含义不明继续业务澄清。引用的文件缺失、只有摘要或不可读时仍阻断，不忽略已冻结材料。最终交付的 display_summary 位于平台结果信封，与 summary 同源于最终提案，仍待澄清时附原 question，机器 output 仍仅为 `{form_proposal: proposal}`，不改变确认或 Apply 合同。
+
 该槽位的状态为 ready／needs_clarification／unsupported／unavailable，均保留原业务意图 form_creation／field_change。ready 要求 file_name、sheet_name、table_kind（field_spec／data_table）、header_row（1起始）、complete、完整 columns 与原始 rows；start_column 可选，1起始，缺省为A列。单元格仅接受字符串、有限数值、布尔或 null，行宽必须与表头一致。字段说明表读取全部选定定义，数据表完整表头加最多5条样本；未读完整不得 ready。材料最多64行／64列，每批字段最多20个，超过预算明确阻断，不能输出部分字段。
 
 明确选定多个表格时，ready 改用 file_name、complete、tables，顶层不混用 sheet_name／table_kind／header_row／start_column／columns／rows／type_hints。tables 最多20项，各项包含上述单表完整来源和独立 complete；每表最多64行／64列，数据样本仍最多5条，全部表格合计最多20个新增组件。按数组顺序及表内行顺序提取，重复来源范围拒绝，任一表缺口或不支持均阻断整批 ready。子表单容器仍未支持；仅用户明确排除容器或接受平级提取时设置顶层 flatten_subforms=true，“子表单-XXX”工作表内字段才转成平级组件，否则先澄清。该开关不授予任何宿主容器、端／布局或组件操作能力。
@@ -204,6 +206,8 @@
 等待使用 `clarification.request(key="form_creation_confirmation", options=固定选项, allow_free_text=false, max_rounds=128)`。create-form 展示“先准备空白表单，再添加字段”，仅 selected/create-form 允许准备草稿并进入下面的逐题循环；selected/cancel 或 cancelled 直接 no_change。自由文本、未知选项与 exhausted 失败关闭。无 SDK 时只保留非执行引导。内部检查点的 formCreationConfirmation 绑定 proposalId 与宿主指纹，后续步骤复验，不接受旧快照、旧提案或自行填入的模型确认字段。
 
 ### 确认后的逐题字段澄清循环
+
+2026-12-10补充：自然语言生成的选项字段先按[选项建议规则](./components/choice.md#2026-12-10-自然语言生成的选项建议)提供静态候选，未指定具体组件时1～3项用单选框、4项及以上用下拉单选，不例行询问选项或类型。该规则覆盖本节历史“仅保留明确值、不预填类型”的选项字段部分；其他元信息不据此推断。模型在前序步骤给出建议及摘要，Python冻结已有options并在组件缺失时确定性选择；等待重放不重新调用模型造候选，仍保留无表单前置确认、真实资料缺失澄清和整批校验。
 
 2026-11-27 用户修订：引导仅为第一道分支；确认后若信息不足必须继续循环。用户另确认当前仓库先实现草稿，不立即创建真实空表。不得更新宿主 hasCurrentForm/currentSchema 或宣称真实创建；草稿 hasCurrentForm=false、draftFormSchema={fields:[]}，isClarifyingField/pendingIndex 只描述非执行需求状态。最终依然交付已有动作草稿及新建确认卡，由宿主应用、撤销与保存。
 

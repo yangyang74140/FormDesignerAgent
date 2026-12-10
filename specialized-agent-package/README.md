@@ -26,6 +26,12 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 ## 业务规范与维护入口
 
+### 1.2.86 原 Run 多轮业务澄清
+
+复验再次返回普通 `needs_clarification` 时，不再直接发布提案并结束 Run。按用户确认，每个任务最多10轮业务澄清；各轮使用独立的等待、分析、复验步骤和平台原生中断，保留原始需求及累计问答，客户端通过原 Run 的 stream / resolve 继续，不另发 invoke。已完成分析和生成从检查点恢复，当前等待步骤重放不调用模型；信息齐备后的剩余步骤直接透传，不额外分析。最终只发布一次完整提案。第10轮回答后仍需业务澄清则以 `form_guidance_round_limit` 明确中止，不将第11道未绑定问题发布为最终产物。
+
+平台原生等待配置统一使用128轮容量，给“其他”补充及既有字段逐题补齐留出空间；它不改变10轮业务澄清上限。字段补齐、组件转换、取消和暂停仍沿用冻结草稿及既有预算，不被后续普通澄清步骤重复提交。该修复需要上传新版插件并发布服务；本地 SDK 替身测试不能证明现有线上 Run 已迁移，旧 Run 的完成状态不会被新版包改写。
+
 ### 2026-12-09 选择组件选项数字编码
 
 四类选择组件的新增、转换与已授权 options 修改使用唯一数字字符串保存值，选项中文名称仍为 label。例如“唱歌、跳舞、运动”在没有既有数字编码或种子时生成 `"1"、"2"、"3"`。已有唯一数字串（含0与前导零）保留，非数字值从 `max(1,nextValueSeed,已有数字最大值+1)` 顺序分配；重复原值、非法身份与安全整数溢出明确拒绝。静态默认值同步映射，不由模型猜码。XLSX来源原值保留，最终提案按相同规则编码；覆盖历史性别同名值与非数字编码原样写入约定。
@@ -336,7 +342,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 1.2.55 修复新建表单被误标为 `knowledge_only` 后中止的问题。仅询问组件或属性规则属于知识说明；待确认的表单提案、当前值查询及对应业务澄清均不属于该范围。若编译器判定知识说明范围与生成的 IR 冲突，丢弃该 IR，使用同一原始需求、澄清答案和完整宿主快照重新分析并生成一次，记录 `FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY`。仍冲突则保留 `form_requirement_scope_mismatch`，不发布提案。普通规则范围错误和能力拒绝不会触发此重试，授权及整批校验不放宽。
 
-`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_analysis`（轻量规则范围分析检查点）、`form_requirement_preparation`（读取范围内规则，生成并编译提案或问题）、`form_requirement_confirmation`（平台等待式澄清）、`form_confirmed_requirement_analysis`（仅普通场景答案需要重新分析）、`form_proposal_revalidation`（基于已分析答案内部生成与编译，冻结新缺口）、原 `form.proposal.generate` 最终步骤（按冻结 IR 补齐或交付）。前五步只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。1.2.36 将场景回答后的生成与后续等待分开；1.2.74 再将分析和生成拆成真实检查点，正常直通仍是两次模型调用，不增加调用数。等待恢复、已冻结字段答案与取消不额外分析；具体步骤 key 以注册常量为准。
+`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_analysis`（轻量规则范围分析检查点）、`form_requirement_preparation`（读取范围内规则，生成并编译提案或问题），再按最多10轮执行 `form_requirement_confirmation`（平台等待式澄清）、`form_confirmed_requirement_analysis`（仅普通业务答案需要重新分析）、`form_proposal_revalidation`（基于已分析答案内部生成与编译，冻结新缺口），最后执行原 `form.proposal.generate`（按冻结 IR 补齐或交付）。首轮 key 保持不变，后续轮次追加 `_2` 至 `_10`，仅改变当前轮检查点身份，不改变 Run。所有前置步骤只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。1.2.36 将场景回答后的生成与后续等待分开；1.2.74 再将分析和生成拆成真实检查点，1.2.86 为后续普通业务问题增加独立检查点。正常直通仍是两次模型调用，不增加调用数；等待恢复、已冻结字段答案与取消不额外分析。
 
 ### 提案确认前的结构完整性（1.2.36）
 
@@ -370,9 +376,9 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 “生成一个审批表单”等缺少业务用途、也没有明确字段清单的请求，模型返回 `proposal.needs_clarification`，以 `scenario_options` 提供三个符合当前语境的 `{label,description}`。编译器检查数量、非空、重复和保留入口，分配稳定 ID 并追加“其他”，形成四项 `clarificationOptions`。审批场景示例为请假、采购、报销；其他主题动态生成，不能照搬审批菜单。语境匹配由模型规则和示例约束，真实模型效果须平台验收。明确用途或字段时直接生成；属性、目标歧义不强制凑四项，继续使用已有 question/choices。能力不足仍 unsupported，不静默缩减需求。
 
-等待步骤使用 SDK `context.clarification.request`，稳定 key 为 `form_requirement`，最多配置三轮。选择“其他”时在独立 key `form_requirement_other` 收集文本；这是第二次请求，仍允许自由文本。候选在前置检查点冻结，等待步骤重入只重放同一问题与答案，不调用模型。普通选择只按冻结候选 ID 解析标签，不能提交候选 value 覆盖语义。回答和原始输入一起交给原生成器，最新可获得的本轮宿主 context 仍是编译依据。用户取消返回非执行 no_change（平台若已终止 Run 则不会继续 handler）。
+等待步骤使用 SDK `context.clarification.request`，稳定 key 为当前 pipeline step 范围内的 `form_requirement`；后续业务轮次使用独立 step，不在同一 key 下换题。选择“其他”时在独立 key `form_requirement_other` 收集文本；这是第二次原生请求，仍允许自由文本。候选在前置检查点冻结，等待步骤重入只重放同一问题与答案，不调用模型。普通选择只按冻结候选 ID 解析标签，不能提交候选 value 覆盖语义。回答、原始输入与累计 `clarificationHistory` 一起交给原生成器，最新可获得的本轮宿主 context 仍是编译依据。用户取消返回非执行 no_change（平台若已终止 Run 则不会继续 handler）。
 
-场景分支支持一个引导问题及可选的“其他”文本补充；补齐后若仍有新歧义，最终返回非执行 needs_clarification，不无限追问或猜测。缺失宿主上下文不向业务用户追问技术参数。SDK 未提供澄清入口时保留非执行提案，消费端可展示问题，不假装已创建 interrupt。原始需求、问题和答案只通过步骤检查点传递，不使用模块全局会话状态、不自行创建新 Run。
+场景分支每轮支持一个引导问题及可选的“其他”文本补充；补齐后若仍有新歧义，在原 Run 的下一轮检查点继续原生澄清，最多10轮，不无限追问或猜测。缺失宿主上下文不向业务用户追问技术参数。SDK 未提供澄清入口时保留非执行提案，消费端可展示问题，不假装已创建 interrupt。原始需求、问题和答案只通过步骤检查点传递，不使用模块全局会话状态、不自行创建新 Run。
 
 平台负责 `interrupt.waiting(type=clarification)`、resolve、轮次、终态和恢复；表单 Agent 不自行发布这些事件。回答只确认需求，最终 actions 仍须用户另行确认后由宿主验证应用。原 Run 恢复不保证画布实时刷新，宿主必须继续校验 revision；冲突时刷新上下文重生成。resolve 在接口参考中标为部分可用，本地 SDK 替身测试不代表线上链路已部署。
 
