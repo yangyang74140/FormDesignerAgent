@@ -131,6 +131,36 @@ class PropertyDisplayTests(unittest.TestCase):
         self.assertIn(actions["options"]["actionId"], actions["defaultValue"]["dependsOn"])
         self.assertEqual(actions["options"]["preconditions"]["before"]["value"]["dataSource"], tree)
 
+    def test_paragraph_themes_use_chinese_display_labels_with_original_enum_values(self):
+        from test_capability_profile import host as profile_host, policy, property_ir, change as property_change, compile_proposal
+
+        labels = {"blue": "蓝色", "green": "绿色", "red": "红色", "orange": "橙色", "darkBlue": "深蓝色", "grey": "灰色"}
+        rules = COMPONENTS.get_component_rules("CustomParagraph")
+        self.assertEqual(rules.property_metadata("paragraphType")["options"],
+                         [{"value": value, "label": value} for value in labels])
+        for value in labels:
+            with self.subTest(value=value):
+                context = profile_host()
+                previous = "green" if value == "blue" else "blue"
+                context["currentSchema"]["fields"][0].update(componentName="CustomParagraph", componentCategory="helper", props={
+                    "label": "测试描述文字", "paragraphType": previous,
+                    "backgroundColor": "#111111", "fontColor": "#222222", "borderColor": "#333333",
+                })
+                context["nodePolicies"]["existing"] = policy("CustomParagraph")
+                original = deepcopy(context)
+                result = compile_proposal(context, property_ir(
+                    property_change("paragraphType", value), property_change("fontColor", "#166534")))
+                self.assertEqual(result["status"], "ready", result)
+                theme, color = result["actions"]
+                self.assertEqual(theme["display"]["property"], {
+                    "version": "1.0", "label": "段落样式",
+                    "options": [{"value": key, "label": label} for key, label in labels.items()],
+                })
+                self.assertEqual(theme["payload"]["value"], value)
+                self.assertEqual(theme["preconditions"]["before"], {"exists": True, "value": previous})
+                self.assertEqual(color["dependsOn"], [theme["actionId"]])
+                self.assertEqual(context, original)
+
     def test_creation_emits_the_same_rule_metadata_for_flat_semantic_props(self):
         from test_field_creation_properties import context, field, items
         from test_form_proposal import compile_items

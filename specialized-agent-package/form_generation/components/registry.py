@@ -86,7 +86,8 @@ class ComponentRules:
         if not rule or not rule.label:
             return {}
         metadata = {"version": "1.0", "label": rule.label}
-        options = [{"value": deepcopy(value), "label": label} for value, label in rule.options if label.strip()]
+        options = [{"value": deepcopy(value), "label": label}
+                   for value, label in (rule.display_options or rule.options) if label.strip()]
         if options:
             metadata["options"] = options
         if rule.value_format:

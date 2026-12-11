@@ -220,7 +220,7 @@ class ExistingCanvasTests(unittest.TestCase):
         actions = result["actions"]
         self.assertEqual([action["action"] for action in actions], ["form.update_component", "form.update_component_options", "form.remove_component", "form.move_component"])
         expected_payloads = deepcopy([item["slots"]["payload"] for item in items[1:]])
-        expected_payloads[1]["options"] = [{"label": "保密", "value": "1"}]
+        expected_payloads[1]["options"][0]["value"] = "1"
         self.assertEqual([action["payload"] for action in actions], expected_payloads)
         fields = apply_field_actions(context["currentSchema"]["fields"], actions)
         self.assertEqual([field["props"]["label"] for field in fields], ["姓名", "备注", "学生编号", "性别", "出生日期", "班级"])

@@ -26,6 +26,15 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
             self.agent.register_agent(SimpleNamespace())
         return [call.kwargs for call in builder.pipeline_step.call_args_list]
 
+    def test_diagnostics_do_not_change_registered_timeouts_or_visibility(self):
+        steps = self.registered_steps()
+        rounds = self.agent.MAX_REQUIREMENT_ROUNDS
+        self.assertEqual([step["timeout_ms"] for step in steps if "timeout_ms" in step],
+                         [120000] * (3 + 2 * rounds))
+        self.assertEqual([step["output_visibility"] for step in steps],
+                         ["internal"] * (2 + 3 * rounds) + ["final_artifact"])
+        self.assertTrue(all(step["reasoning_visibility"] == "trace_only" for step in steps))
+
     async def test_two_successful_model_calls_have_a_real_checkpoint_before_idle_timeout(self):
         host = compact_host()
         original = deepcopy(host)
@@ -71,12 +80,14 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
         return SimpleNamespace(inputs="把姓名标题改为学生姓名", context=host or compact_host(),
             native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)), event_publisher=AsyncMock())
 
-    def clarification_context(self, questions):
+    def clarification_context(self, questions, *, property_only=False):
         """使用真实注册步骤和编译器模拟连续业务澄清，模型替身仅提供每轮确定的 IR。"""
         context = self.context()
         generated, model_inputs = [], []
         scope = {"components": ["Input"], "properties": [
             {"component_name": "Input", "property": "label"}], "node_ids": ["n1"]}
+        if property_only:
+            scope["proposal_kinds"] = ["property_changes"]
 
         async def generate(**kwargs):
             model_inputs.append(deepcopy(kwargs["input_data"]["user_input"]))
@@ -152,6 +163,33 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final_input["original_request"], "把姓名标题改为学生姓名")
         self.assertEqual([item["text"] for item in final_input["clarification_history"]], answers)
         self.assertEqual(final_input["clarification_answer"]["text"], "确认生成")
+
+    async def test_followup_property_generation_keeps_history_and_trace(self):
+        context = self.clarification_context(["需要什么标题？", "是否保留其他配置？"], property_only=True)
+        before = deepcopy(context.context)
+        context.clarification = SimpleNamespace(request=AsyncMock(side_effect=[
+            {"kind": "text", "text": "学生姓名"}, {"kind": "text", "text": "保留"},
+        ]))
+        profiles = []
+        for step in self.registered_steps():
+            calls = context.native_capability.generate.await_count
+            result = await step["handler"](context)
+            self.assertEqual(result["status"], "completed", result)
+            if context.native_capability.generate.await_count > calls:
+                records = [item for item in result["diagnostics"]
+                           if item.get("code") == "FORM_GENERATION_TRACE"]
+                self.assertEqual(records[-1]["nativeCalls"], 1)
+                profiles.extend(item["generationProfile"] for item in records if "generationProfile" in item)
+            context.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
+        self.assertEqual(profiles, ["existing_properties"] * 3)
+        self.assertEqual(context.native_capability.generate.await_count, 6)
+        self.assertEqual(context.clarification.request.await_count, 2)
+        self.assertEqual([answer["text"] for answer in context.model_inputs[-1]["clarification_history"]],
+                         ["学生姓名", "保留"])
+        self.assertEqual(context.inputs["form_proposal"]["status"], "ready")
+        self.assertEqual(context.inputs["form_proposal"]["actions"][0]["payload"]["value"], "学生姓名")
+        self.assertEqual(context.context, before)
+        context.event_publisher.assert_awaited_once()
 
     async def test_ten_round_limit_never_publishes_an_unbound_eleventh_question(self):
         context = self.clarification_context([f"请补充第{index}项需求" for index in range(1, 12)])
@@ -257,7 +295,9 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
         context.native_capability.generate.side_effect = None
         context.native_capability.generate.return_value = failure
         result = await self.agent.analyze_form_requirement(context)
-        self.assertEqual(result, {**failure, "abort_run": True})
+        original_diagnostics = [item for item in result["diagnostics"] if item.get("code") != "FORM_GENERATION_TRACE"]
+        self.assertEqual({**result, "diagnostics": original_diagnostics}, {**failure, "abort_run": True})
+        self.assertEqual(failure["diagnostics"], [{"code": "original-diagnostic"}])
         context.native_capability.generate.assert_awaited_once()
 
     async def test_resume_and_already_frozen_results_bypass_analysis(self):

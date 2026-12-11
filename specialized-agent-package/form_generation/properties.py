@@ -634,7 +634,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         message = f"{property_context}校验失败：{error.message}" if property_context and error.code == "INVALID_VALUE" else error.message
         proposal.update(status="needs_clarification" if error.clarify else "unsupported", summary=message, diagnostics=[{"code": error.code, "message": message}])
         if error.clarify:
-            proposal.update(question=message, choices=[])
+            proposal.update(question=message, choices=[],
+                            clarificationKind="target" if error.code == "TARGET_REQUIRED" else "property")
         proposal.pop("result", None)
         proposal.pop("presentation", None)
         return proposal

@@ -324,8 +324,7 @@ class CapabilityProfileTests(unittest.TestCase):
         self.assertEqual([action["payload"]["props"]["label"] for action in actions], ["姓名", "性别", "兴趣"])
         for action, field in zip(actions[1:], fields[1:]):
             self.assertEqual(action["payload"]["props"]["options"], [
-                {"label": option["label"], "value": str(index)}
-                for index, option in enumerate(field["options"], 1)])
+                {**option, "value": str(index)} for index, option in enumerate(field["options"], 1)])
         self.assertEqual(context, before)
 
     def test_real_profile_authorizes_creation_properties_and_keeps_restrictions(self):
