@@ -7,6 +7,18 @@ from .components import COMPONENT_ALIASES, FIELD_COMPONENTS, get_component_rules
 from .components.validation import validate_schema
 from .creation import requires_name
 
+EXCEL_MATERIAL_RULE = (
+    "XLSX由平台原生解析，模型消费解析后的文本或表格，不要求取得原始XLSX二进制。"
+    "原生解析文本只要保留真实文件名、工作表、行列对应关系及完整选定范围，就是可用材料；不能仅因是文本抽取结果要求重新上传。"
+    "附件ID、文件卡片或摘要不等于完整表格。预览字符数及上限不等于文件总长度，也不能单凭该标记断言截断或完整；"
+    "根据实际表头、选定字段行及范围覆盖判断，不能猜测未读内容。"
+    "确有截断时，只能使用本轮已公开且获授权的平台读取能力补读；没有此能力或补读后仍缺内容，明确说明平台未提供完整解析内容及缺失范围，"
+    "不虚构读取工具、SDK参数或已补读事实，不把系统材料缺口变成重复上传或业务澄清。"
+    "完整材料先逐行转换成excel_source，再由Python提取字段并整批编译，最终交付form_proposal确认提案；不能只返回执行计划、操作教程或普通文本。"
+    "必须保留选定范围内每一条非空数据行及其来源顺序；不能因为字段标题以“示例：”开头就自行删除、跳过或判为模板示例。"
+    "只有原生解析结果明确标记该行非数据，或用户明确排除该行时才可不导入。字段长度是来源信息，不是必填配置，不得要求补长度才能生成。"
+)
+
 SOURCE_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["status", "request_intent"],
@@ -125,7 +137,10 @@ def _extract_tables(source, result):
     if len(result["fields"]) > 20:
         result.update(status="unsupported", question="本轮全部选定工作表合计最多提取20个字段，请缩小范围；未生成部分提案。")
     elif problems:
-        result["status"] = "unsupported" if any(item["status"] == "unsupported" for item in problems) else "needs_clarification"
+        result["status"] = next(status for status in ("unavailable", "unsupported", "needs_clarification")
+                                if any(item["status"] == status for item in problems))
+        if any(item.get("code") == "EXCEL_CONTENT_INCOMPLETE" for item in problems):
+            result["code"] = "EXCEL_CONTENT_INCOMPLETE"
         result["question"] = "\n".join(
             f'“{item["source"]["sheet_name"]}”：{item["question"]}' for item in problems)
     return result
@@ -148,7 +163,9 @@ def extract_excel_requirements(source):
     if not source["file_name"].lower().endswith(".xlsx"):
         raise ValueError("本入口仅支持 .xlsx 表单需求材料。")
     if not source["complete"]:
-        result.update(status="needs_clarification", question="尚未读全字段定义或完整表头，请明确要使用的工作表和表格范围后继续。")
+        result.update(status="unavailable", code="EXCEL_CONTENT_INCOMPLETE",
+                      question="平台尚未提供所选范围的完整表头或全部字段定义，暂不能生成完整字段提案。"
+                               "请由接入端补齐该范围的原生解析内容后重试；已上传文件无需仅因预览不完整而重复上传。")
         return result
     if "tables" in source:
         return _extract_tables(source, result)
@@ -261,7 +278,7 @@ def excel_proposal_ir(requirements, host):
     if status != "ready":
         unsupported = status in {"unsupported", "unavailable"}
         slots = {"summary": requirements["question"], "request_intent": "other",
-                 "code": "EXCEL_SOURCE_UNAVAILABLE" if status == "unavailable" else
+                 "code": requirements.get("code", "EXCEL_SOURCE_UNAVAILABLE") if status == "unavailable" else
                          "EXCEL_REQUIREMENT_UNSUPPORTED" if unsupported else "EXCEL_INFORMATION_REQUIRED"}
         if not unsupported:
             slots.update(question=requirements["question"], clarification_kind="other")

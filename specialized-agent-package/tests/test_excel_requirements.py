@@ -100,6 +100,22 @@ class ExcelExtractionTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(result["fields"], [{"label": "备注", "name": "bz", "component_name": "Input.TextArea"}])
 
+    def test_example_prefix_rows_are_preserved_and_field_length_is_not_required(self):
+        raw = source(columns=["数据库表名", "字段名称", "数据库字段名称", "字段类型", "字段长度", "选项"],
+                     rows=[
+                         ["hlaiscbdcs", "测试导入的数据", "test123", "多行文本", 2000, ""],
+                         ["hlaiscbdcs", "123465", "time111", "时间", "", ""],
+                         ["hlaiscbdcs", "示例：入职日期", "example_date", "日期", "", ""],
+                     ])
+        result = EXCEL.extract_excel_requirements(raw)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["fields"], [
+            {"label": "测试导入的数据", "name": "test123", "component_name": "Input.TextArea"},
+            {"label": "123465", "name": "time111", "component_name": "TimePicker"},
+            {"label": "示例：入职日期", "name": "example_date", "component_name": "DatePicker"},
+        ])
+        self.assertEqual(result["locations"], ["字段说明!B2", "字段说明!B3", "字段说明!B4"])
+
     def test_subform_fields_require_explicit_flattening(self):
         for multiple in (False, True):
             raw = import_template_source()
@@ -116,7 +132,7 @@ class ExcelExtractionTests(unittest.TestCase):
 
     def test_multi_table_scope_and_completeness_cannot_produce_partial_ready(self):
         for change, expected in (
-            (lambda raw: raw["tables"][1].update(complete=False), "needs_clarification"),
+            (lambda raw: raw["tables"][1].update(complete=False), "unavailable"),
             (lambda raw: raw["tables"][1]["rows"][0].__setitem__(5, "男、其他"), "needs_clarification"),
             (lambda raw: raw["tables"][1]["rows"][1].__setitem__(3, "未知控件"), "unsupported"),
             (lambda raw: raw["tables"][1].update(rows=[
@@ -163,7 +179,7 @@ class ExcelExtractionTests(unittest.TestCase):
 
     def test_incomplete_ambiguous_and_unsupported_material_never_becomes_partial_ready(self):
         cases = [
-            (source(complete=False), "needs_clarification"),
+            (source(complete=False), "unavailable"),
             (source(columns=["姓名", "姓名"], rows=[["张三", "李四"]], table_kind="data_table"), "needs_clarification"),
             (source(columns=["姓名", ""], rows=[["张三", ""]], table_kind="data_table"), "needs_clarification"),
             (source(rows=[["部门", "下拉单选", "是", "研发、销售", ""]]), "needs_clarification"),
@@ -238,6 +254,88 @@ class ExcelPipelineTests(unittest.IsolatedAsyncioTestCase):
 
         context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
         return context
+
+    async def test_parsed_text_example_reaches_final_field_proposal_without_raw_workbook(self):
+        import json
+        host = compact_host()
+        before = deepcopy(host)
+
+        async def generate(**kwargs):
+            example = next(item for item in kwargs["examples"]
+                           if isinstance(item["input"], dict)
+                           and item["input"].get("user_request") == "根据上传的导入表追加字段")
+            rules = "\n".join(kwargs["prompt_rules"])
+            self.assertIn("不能因为字段标题以“示例：”开头", rules)
+            self.assertIn("字段长度是来源信息，不是必填配置", rules)
+            self.assertEqual(kwargs["input_data"]["user_input"], example["input"])
+            return kwargs["compiler"](deepcopy(example["output"]), None)
+
+        context = SimpleNamespace(context=host, event_publisher=AsyncMock(),
+            clarification=SimpleNamespace(request=AsyncMock()),
+            native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)))
+        # The fixture represents model-visible parsed text, not a platform attachment API.
+        context.inputs = {
+            "user_request": "根据上传的导入表追加字段",
+            "native_parsed_material": "文件：表单导入.xlsx；工作表：主表；完整选定范围A1:F4。\n"
+                "|数据库表名|字段名称|数据库字段名称|字段类型|字段长度|选项|\n"
+                "|---|---|---|---|---|---|\n"
+                "|hlaiscbdcs|测试导入的数据|test123|多行文本|2000||\n"
+                "|hlaiscbdcs|123465|time111|时间|||\n"
+                "|hlaiscbdcs|示例：入职日期|example_date|日期|||",
+        }
+        for handler in (self.agent.analyze_form_requirement, self.agent.prepare_form_requirement,
+                        self.agent.collect_guidance, self.agent.analyze_confirmed_requirement,
+                        self.agent.prepare_confirmed_requirement):
+            result = await handler(context)
+            self.assertEqual(result["status"], "completed", result)
+            context.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
+        result = await self.agent.generate_confirmed_proposal(context)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["presentation"]["kind"], "shared.form-change-confirm")
+        self.assertEqual([a["payload"]["componentName"] for a in proposal["actions"]],
+                         ["Input.TextArea", "TimePicker", "DatePicker"])
+        self.assertEqual([a["payload"]["props"] for a in proposal["actions"]],
+                         [{"label": "测试导入的数据", "name": "test123"},
+                          {"label": "123465", "name": "time111"},
+                          {"label": "示例：入职日期", "name": "example_date"}])
+        self.assertEqual(set(result["output"]), {"form_proposal"})
+        self.assertEqual(context.context, before)
+        context.native_capability.generate.assert_awaited_once()
+        context.clarification.request.assert_not_awaited()
+        context.event_publisher.assert_awaited_once()
+
+    async def test_incomplete_selected_content_blocks_whole_batch_without_business_questions(self):
+        for multiple in (False, True):
+            with self.subTest(multiple=multiple):
+                raw = import_template_source() if multiple else source(complete=False)
+                if multiple:
+                    raw["tables"][1]["complete"] = False
+                context = self.context([raw])
+                before = deepcopy(context.context)
+                prepared = await self.agent.prepare_form_requirement(context)
+                self.assertEqual(prepared["status"], "completed", prepared)
+                proposal = prepared["output"]["proposal"]
+                self.assertEqual(proposal["status"], "unsupported", proposal)
+                self.assertNotIn("actions", proposal)
+                self.assertNotIn("question", proposal)
+                self.assertIn("完整表头或全部字段定义", proposal["summary"])
+                self.assertIn("无需", proposal["summary"])
+                self.assertEqual(proposal["diagnostics"][0]["code"], "EXCEL_CONTENT_INCOMPLETE")
+                extraction = next(d for d in prepared["output"]["diagnostics"]
+                                  if d.get("code") == "EXCEL_REQUIREMENTS_EXTRACTED")
+                self.assertEqual(extraction["requirementStatus"], "unavailable")
+                self.assertFalse(extraction["sourceComplete"])
+                context.inputs = prepared["output"]
+                collected = await self.agent.collect_guidance(context)
+                self.assertEqual(collected["status"], "completed", collected)
+                context.inputs = collected["output"]
+                delivered = await self.agent.generate_confirmed_proposal(context)
+                self.assertEqual(delivered["display_summary"], proposal["summary"])
+                self.assertEqual(context.context, before)
+                context.native_capability.generate.assert_awaited_once()
+                context.clarification.request.assert_not_awaited()
+                context.event_publisher.assert_awaited_once()
 
     async def test_uploaded_template_compiles_five_flat_components_with_real_profile(self):
         raw = import_template_source()

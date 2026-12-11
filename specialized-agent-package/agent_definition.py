@@ -32,6 +32,7 @@ from .form_generation.modes import CapabilityUnavailable
 from .form_generation.components.validation import Rejected
 from .form_generation.reference import DESCRIPTION_KIND, component_reference_index
 from .form_generation.components.definitions._shared.choice import CHOICE_GENERATION_RULE
+from .form_generation.excel_requirements import EXCEL_MATERIAL_RULE
 
 FORM_DOMAIN_RULE = (
     "当前是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成能力。"
@@ -45,7 +46,7 @@ FORM_DOMAIN_RULE = (
     "用户上传.xlsx作为表单需求资料时，可从字段说明表或首行表头的数据表提取新增字段，仍走原生澄清和整批编译，不转成Excel输出任务。"
     "普通自然语言生成或追加表单不需要上传文件；仅本次需求确实引用Excel资料时才检查附件可读性。"
     "未引用附件时不能以没有Excel阻止生成，也不询问工作表或表头行。回答全部只对应当前问题的业务候选，不表示全部工作表。"
-    + CHOICE_GENERATION_RULE
+    + EXCEL_MATERIAL_RULE + CHOICE_GENERATION_RULE
 )
 
 
@@ -431,15 +432,22 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
 
     if "excel_requirements" in analysis_output:
         from .form_generation.excel_requirements import excel_proposal_ir
+        from .form_generation.json_requirements import json_proposal_ir
         requirements = analysis_output["excel_requirements"]
-        result = compile_platform_proposal(excel_proposal_ir(requirements, host_context), host_context,
+        is_json = requirements.get("source_kind") == "json"
+        proposal_ir = json_proposal_ir if is_json else excel_proposal_ir
+        result = compile_platform_proposal(proposal_ir(requirements, host_context), host_context,
                                           require_request_intent=True,
                                           form_creation_confirmed=form_creation_confirmed,
                                           preserve_unspecified_properties=True)
         result["original_input"] = {"original_request": deepcopy(original_input),
-                                    "excel_source": deepcopy(requirements["source"])}
+                                    ("json_source" if is_json else "excel_source"): deepcopy(requirements["source"])}
         result["diagnostics"] = [*context_diagnostics, *result.get("diagnostics", []), {
-            "code": "EXCEL_REQUIREMENTS_EXTRACTED",
+            "code": "JSON_REQUIREMENTS_EXTRACTED" if is_json else "EXCEL_REQUIREMENTS_EXTRACTED",
+            "sourceStatus": requirements["source"]["status"],
+            "requirementStatus": requirements["status"],
+            "sourceComplete": requirements["source"].get("complete") and all(
+                table["complete"] for table in requirements["source"].get("tables", [])),
             "tableKind": requirements["source"].get("table_kind"),
             "fieldCount": len(requirements["fields"]),
         }]
@@ -915,6 +923,8 @@ def register_agent(context: Any) -> None:
             "新增一个字段",
             "创建一份员工入职登记表",
             "根据上传的xlsx字段说明表生成表单",
+            "根据上传的导入表追加字段",
+            "根据表格中的数据追加字段",
             "把Excel数据表的表头转换为新增字段",
             "把当前字段改为必填，并在它后面插入备注字段",
             "将这个未保存的单选字段转换为多选",
@@ -932,6 +942,10 @@ def register_agent(context: Any) -> None:
                 "新建时一次性返回包含全部字段的唯一 form.add_component 动作草稿",
                 "所有字段名、选项、组件和动作通过 Python 编译器校验",
                 "修改现有表单使用最小增量动作并保留无关配置",
+                "附件转字段仍命中design_form并通过其output_policy运行表单提案Pipeline；"
+                "计划或普通文本回复不能代替最终form_proposal，不声称直接写入画布或已导入。"
+                "平台已提供完整原生解析文本时直接提取，无需原始XLSX二进制；"
+                "字段长度仅作来源，不生成长度校验，不自行排除“示例：”开头的非空字段行或去重删字段。",
             ],
             risk_level="normal",
         ),

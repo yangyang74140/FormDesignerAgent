@@ -25,7 +25,7 @@ class RequirementSourceTests(unittest.IsolatedAsyncioTestCase):
             for example in kwargs["examples"]:
                 if example["input"] not in (
                     "生成一个审批表", "新增上传附件字段，使用附件组件",
-                ) and not isinstance(example["input"], dict):
+                ) and not (isinstance(example["input"], dict) and "clarification_answer" in example["input"]):
                     continue
                 seen.append(example["input"])
                 result = kwargs["compiler"](deepcopy(example["output"]), None)
