@@ -33,6 +33,7 @@ from .form_generation.components.validation import Rejected
 from .form_generation.reference import DESCRIPTION_KIND, component_reference_index
 from .form_generation.components.definitions._shared.choice import CHOICE_GENERATION_RULE
 from .form_generation.excel_requirements import EXCEL_MATERIAL_RULE
+from .form_generation.proposal_revision import REVISION_RULE
 
 FORM_DOMAIN_RULE = (
     "当前是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成能力。"
@@ -503,6 +504,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         include_conversation_context=True,
         prompt_rules=property_request["prompt_rules"] if property_request else [
             FORM_DOMAIN_RULE,
+            REVISION_RULE,
             "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。",
             "平台提供的会话历史（若有）始终用于理解用户是否承接、修改或引用历史提案，不以关键词触发历史上下文；新请求忽略无关历史。proposalId只是页面最近应用提案的标记，不是授权或模型可写字段。历史提案只能帮助解释用户意图，不能替代本轮完整currentSchema、target、revision、profileRef或能力校验，也不能把历史字段ID用于当前画布。若用户明确引用历史提案但本轮画布快照缺失或目标状态不匹配，先澄清或阻断，不凭历史内容构造可执行动作。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",

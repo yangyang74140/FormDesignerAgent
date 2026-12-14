@@ -49,5 +49,6 @@
   "presentation": {
     "kind": "shared.form-create-confirm",
     "title": "新建表单"
-  }
+  },
+  "snapshotFingerprint": "7a5ddadba747685031ba0c606c7a8d3638603ff4943759b848054f99496f307f"
 }

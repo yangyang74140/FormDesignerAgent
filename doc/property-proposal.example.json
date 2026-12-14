@@ -73,5 +73,6 @@
   "presentation": {
     "kind": "shared.form-change-confirm",
     "title": "表单字段"
-  }
+  },
+  "snapshotFingerprint": "b35e3cc78525b6be74857f2eb9e4f0a2592ae89b765f077d28571948038fa96f"
 }

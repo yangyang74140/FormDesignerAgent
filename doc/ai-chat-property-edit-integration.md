@@ -1,5 +1,46 @@
 # 单一动作草稿：Agent、ai-chat 与设计器宿主接入
 
+## 2026-12-14 未应用提案续改与验收
+
+Agent 1.3.11新增显式pending基准，不改变平台接口。每轮仍用相同主体和conversation_id发起invoke，并传真实完整最新context；`proposalDraft`可选，值为用户当前编辑后、选定的完整ready提案，含唯一actions及原snapshotFingerprint。Agent不从聊天摘要恢复缺失动作。应用成功才更新`proposalId`/`proposal_id`及executionResult；生成、编辑和勾选不更新应用标记。两个非空标记不一致时Agent拒绝。
+
+指定本地 ai-chat 与设计器宿主源码已接入下列链路，验收范围见下表；源码和本地构建通过不代表已经发包或部署：
+
+1. 保存该提案生成时的指纹和当前可编辑草稿。续改时同步同一完整草稿，保留全部actions，以display.selectedByDefault反映勾选；全不选也不丢失原动作、before和依赖。不能只传proposal_id或初次生成、尚未包含用户编辑的旧载荷。本轮要操作哪个历史版本须可确定；切换版本时提供对应完整提案，不将多个版本拼接为已应用Schema。
+2. 当前草稿指纹绑定生成时真实完整快照。未应用且画布未变可继续；画布含未保存内容、revision或授权变化时阻断旧基准，基于新快照重新生成，不删锁、不自行计算或替换指纹。
+3. 新提案通过baseProposalId关联旧卡片；按proposalId去重展示新完整草稿，旧卡不可应用。移除全部建议返回带baseProposalId的no_change，消费端停用对应旧卡并仅清除匹配草稿；普通no_change不清其他草稿。Agent输出元数据由消费端显式处理。
+4. Apply成功清除相应pending基准，携真实回执、已应用动作及新revision/节点映射更新上下文。失败或取消不得写成功标记；部分选择按既有依赖与位置规则复验。Apply幂等、撤销及保存仍独立。
+5. 原Run等待问题澄清时按interrupt.waiting的run_id/interrupt_id/actions走resolve；已完成提案后的新问题才新建同会话Run。已答澄清的历史展示不等同于模型可恢复的业务状态。
+
+ai-chat 公开 `ChatSessionProps.onFormProposalDraftChange?: (event: FormProposalDraftEvent) => void`。事件为 `{conversationId,runId,proposal:ActionProposal}`，或 `{conversationId,runId,proposal:null,baseProposalId}`；主入口和 `/form` 导出该类型。仅当前实时会话的成功Run发出完整ready草稿或明确关联的清除通知；编辑与勾选变更去重发送，旧Run、历史回放和重复渲染不覆盖当前草稿。Apply仍沿用原有提案与真实回执通道。
+
+`getContext?: (conversationId?: string) => AgentRequestContext` 在发送前接收实际目标会话，尚无会话ID时传undefined，兼容原零参数回调。宿主按会话保存草稿、按controller生命周期隔离表单目标，每轮从Store获取最新真实全量快照。成功回执原样放入executionResult，保留真实appliedActionIds、revision及已有节点映射；不另造已应用动作清单。撤销回传真实undone回执，幂等重放不回退最新成功标记。当前草稿仅保存在会话内存，**刷新恢复尚未实现**。
+
+验收按以下层次记录，不能合并为“全部完成”：
+
+| 层次 | 操作与预期 | 当前证据 |
+| --- | --- | --- |
+| Agent编译 | 空白和已有画布生成报销类型/备注提案，不应用；续问改标题为类型并必填，返回完整两动作，画布不变，mode保持 | 包含在1.3.11全量991项通过结果中；正式ZIP完成源码、CRC及相对导入校验 |
+| Agent生产handler | 真实form_context.v2进入需求分析和方案生成；两个模型调用均请求会话上下文，分析收到应用标记和完整草稿；回调空context不污染冻结基准 | 模拟Native Capability回调的生产handler回归，不是真实模型调用 |
+| 属性/多轮 | pending属性续改保留其他动作与真实before；卡片编辑保留；三轮基准关联；删除建议不删除画布节点 | 自动化回归 |
+| 拒绝分支 | 缺完整提案/指纹、同revision未保存修改、revision变化、已应用标记、依赖缺失、伪造before、核心字段缺口 | 自动化回归，不得有可应用动作 |
+| 平台历史 | 同conversation实际调用两轮，检查选中历史版本的完整产物是否可读及模型实际输入；不能只凭include_conversation_context=true判通过 | 待真实平台验证 |
+| ai-chat草稿 | 编辑、勾选/全取消、指纹/before/依赖保留、失败保留、旧卡不可应用、会话/Run隔离、关联清除和去重 | 新增聚焦测试5/5通过；真实Agent编译的initial/revised/cleared三份产物识别通过 |
+| 宿主状态 | 完整草稿透传、真实快照、精确清除、会话/目标隔离、真实Apply与撤销回执 | property-host.integration与AgentChatPanel测试20/20通过 |
+| SDK三轮链路 | 首轮不应用→同conversation续改→真实宿主Apply→下轮仅发送成功proposalId、回执和新画布，不再发送pending | 真实ChatSession SDK与模拟SSE集成，选定5项通过；28项未选择，不是真实平台服务 |
+| 类型与构建 | ai-chat公共类型、主包JS/d.ts及宿主消费一致 | ai-chat两项typecheck、build与build:all通过；designer及designer-app typecheck、designer build通过 |
+| 浏览器/部署/刷新 | 真实模型两轮续问、在线Apply、浏览器交互、发布部署、刷新后恢复 | 真实服务与浏览器未验收；未发包或部署；刷新草稿恢复未实现 |
+
+可复现命令：
+
+- Agent：`python3 -B package_agent.py`。
+- ai-chat：`node --import ./tests/register.mjs --test tests/form/proposal-draft-notification.test.mjs`；`pnpm typecheck:form`；`pnpm typecheck`；`pnpm build:all`。
+- 设计器：`pnpm --filter @ai-form/designer exec vitest run tests/ai/property-host.integration.test.tsx tests/ai/AgentChatPanel.test.tsx`；`pnpm --filter @ai-form/designer exec vitest run tests/ai/form-proposal.integration.test.tsx -t 'continues an unapplied live proposal|applies a streamed property proposal with missing optional identities|shows the real host .* error only after applying|serializes a fresh authoritative context'`；`pnpm --filter @ai-form/designer typecheck`；`pnpm --filter @ai-form/designer-app typecheck`；`pnpm --filter @ai-form/designer build`。
+
+已知基线问题独立保留，不能声称前端全量绿灯：ai-chat `pnpm format:check`仍因未修改的`src/assistants/form/component-list-test.json`失败，改动文件格式检查通过；Node18加载既有UI测试时存在依赖ESM/CJS错误，Node26执行相关三文件为25/27，两项既有断言分别与HEAD中的括号文字及示例身份不符。宿主扩大选跑时，既有new-form用例的Flow动作版本和Grid选项编码断言与当前实现不一致，未修改无关业务。中途ai-chat缺失导入的构建产物已修复并重新build:all，宿主最终SDK集成使用的是修复后的稳定产物。三仓均未提交、推送或切分支。
+
+真实接口参考仅说明context自由透传和conversation_id串联会话，没有承诺完整提案JSON必然进入模型历史。本路径通过显式完整草稿降低该依赖；后续要自动从历史产物补读时，必须以真实已公开且获授权的接口接入。请求体仍受现有网关体积限制，不能靠裁剪真实画布或pending动作规避。
+
 契约更新：2026-11-24；Agent 目标包版本：1.2.19。
 
 **Agent 与 ai-chat 使用单一 actions 草稿；ai-chat 支持真实 context 中的 formDraftCapabilities、属性 bridge.apply({proposal, applyRequestId}) 和 appliedActionIds 回执，不需要 register。2026-11-23 属性回执修复已将用户指定的本地设计器接入这一契约：仅 PC Flow 已支持的属性处理器，应用时复验最终草稿并原子提交；不表示已部署，也不开放未实现的查询卡、撤销卡、规则、联动或复制。** 下列清单是完整接入和验收要求，未勾选项不表示某项目最新代码一定未实现，亦不构成部署证明。

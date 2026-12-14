@@ -2,6 +2,20 @@
 
 这是本次实施的单一动作契约。这些是表单动作，不复用页面动作的 payload 或执行器。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有属性处理器的解析、复验和原子应用；不能以 Agent ready 推断其他动作可执行，也不能据此宣称已部署。
 
+## 未应用提案续改（1.3.11）
+
+此为项目业务上下文和内部IR，不扩展平台invoke、SDK或最终Apply协议。宿主仍每轮提供完整真实画布、target/revision和form_context.v2；上下文可选 `proposalDraft` 为选定版本的完整可编辑ready提案。它必须保留生成时 `snapshotFingerprint`、target、contractVersion、mode、actions及依赖、before与展示信息。不能把提案候选Schema覆盖currentSchema，不能只传proposalId、摘要或选择ID列表；用户编辑与勾选必须先按现有唯一草稿规则处理。
+
+`context.proposalId`（兼容 `proposal_id`）只记录最近成功应用提案；两个非空标记冲突拒绝，不把“生成成功”当作“应用成功”。需求分析 `base_proposal_id` 必须匹配本轮完整pending草稿；读规则或另起新需求不选择基准。没有可用完整草稿时不靠模型记忆补造可执行内容。平台是否将完整历史JSON注入模型须另行验证；本实现不虚构产物补读工具。
+
+内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`，payload为该动作修改后的完整载荷；不改原动作名、ID、目标节点、clientRef和位置，属性建议也不换目标语义。未修改动作由Python保留。新增建议作为本批普通受控动作编译，优先使用显式位置的form.add_component。字段缺核心信息拒绝，不返回部分ready。
+
+Python复验快照指纹、目标、revision、pending状态和动作结构后，整批走现有新增/语义属性/统一变更校验，重新计算展示与真实before；原before与现值不一致拒绝。原依赖保留；移除被依赖动作拒绝；仅整批纯新增、root index连续且独立时重算移除后的下标，复杂位置或混合删除子集拒绝。移除所有建议返回带baseProposalId的no_change，消费端据此停用对应旧卡并清除该草稿，不生成form.remove_component；普通无关联no_change不清除其他待确认草稿。指纹不授权、不替代宿主Apply复验，历史身份也不成为当前节点。
+
+空白画布上的新建续改只允许纯新增，仍输出form_agent_proposal.v1/replace_empty_form/shared.form-create-confirm；已有画布续改仍输出form_change_proposal.v1/append/shared.form-change-confirm。本轮真实双确认、原子/动作版本、目录及语义新增授权保持，mode不随模型自行切换。输出仍为 `{form_proposal:proposal}`，可选 `snapshotFingerprint` 与 `baseProposalId` 仅为基准关联元数据，唯一actions不变。copy操作重新读取真实来源；事务undo草稿不进入此续改路径。组件转换仍受既有转换澄清与绑定/引用校验，不视为草稿编辑自动授权。
+
+明确错误包括：DRAFT_NOT_AVAILABLE、INVALID_PROPOSAL_DRAFT、DRAFT_ALREADY_APPLIED、DRAFT_SNAPSHOT_CHANGED、DRAFT_TARGET_CHANGED、INVALID_DRAFT_EDIT、DRAFT_DEPENDENCY_REQUIRED、DRAFT_POSITION_UNSAFE、DRAFT_MODE_CONFLICT、DRAFT_BEFORE_MISMATCH、DRAFT_FIELD_INCOMPLETE、DRAFT_FIELD_LIMIT和PROPOSAL_MARKER_CONFLICT。错误不携带可应用动作；其他语义或结构错误沿用既有编译失败路径。旧提案缺少指纹时阻断确定性续改，不伪造历史来源。
+
 ## 2026-11-25 PC 双确认与统一变更
 
 本节规定当前唯一可写契约；动作本体语义保持不变。

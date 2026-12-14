@@ -1,0 +1,234 @@
+"""Continue a pending proposal without treating it as the live canvas."""
+from copy import deepcopy
+import hashlib
+import json
+from collections.abc import Mapping
+
+from .modes import CapabilityUnavailable
+
+
+REVISION_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["proposal_id", "updates", "remove_action_ids"],
+    "properties": {
+        "proposal_id": {"type": "string", "minLength": 1},
+        "updates": {"type": "array", "maxItems": 64, "items": {
+            "type": "object", "additionalProperties": False, "required": ["action_id", "payload"],
+            "properties": {"action_id": {"type": "string"}, "payload": {"type": "object"}}}},
+        "remove_action_ids": {"type": "array", "maxItems": 64, "uniqueItems": True,
+                              "items": {"type": "string"}},
+    },
+}
+REVISION_RULE = (
+    "proposalDraft是宿主显式携带的未应用完整草稿，不是当前画布。需求承接该草稿时，"
+    "proposal.begin.slots.draft_revision填写proposal_id、updates和remove_action_ids；"
+    "updates按原actionId提交该动作修改后的完整payload，未修改动作由Python保留，不重新生成或遗漏。"
+    "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
+    "新增建议使用已授权form.add_component及明确target附在同一plan_items，不能把草稿clientRef当作当前画布node_id。"
+    "保留本轮真实授权、完整快照及最终确认；只讨论规则或另起新需求时不填写draft_revision。"
+    "明确引用的历史提案若没有完整可读内容，说明缺口或澄清目标，不猜测旧字段和动作。"
+)
+
+
+def snapshot_fingerprint(context):
+    keys = ("snapshotScope", "schemaVersion", "target", "currentSchema", "canvas", "capabilities",
+            "nodePolicies", "resolvedProperties", "fieldNameRules", "optionRules",
+            "supportedActionVersions", "supportedProposalVersions")
+    value = {key: context.get(key) for key in keys}
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                    separators=(",", ":")).encode()).hexdigest()
+
+
+def pending_proposal(context, proposal_id):
+    proposal = context.get("proposalDraft")
+    if not isinstance(proposal, Mapping) or proposal.get("proposalId") != proposal_id:
+        raise CapabilityUnavailable("DRAFT_NOT_AVAILABLE", "未取得所引用提案的完整待确认草稿，请同步该版本后再继续。")
+    if (proposal.get("protocol") != "form-agent.v1" or proposal.get("status") != "ready"
+            or proposal.get("mode") not in ("append", "replace_empty_form")
+            or proposal.get("contractVersion") not in ("form_agent_proposal.v1", "form_change_proposal.v1")):
+        raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "当前材料不是可续改的完整待确认表单提案。")
+    expected_contract = ("form_agent_proposal.v1" if proposal["mode"] == "replace_empty_form" else "form_change_proposal.v1")
+    if proposal["contractVersion"] != expected_contract:
+        raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "草稿模式与提案契约不一致。")
+    if context.get("proposalId") == proposal_id:
+        raise CapabilityUnavailable("DRAFT_ALREADY_APPLIED", "该提案已应用，请依据最新画布继续修改。")
+    if proposal.get("snapshotFingerprint") != snapshot_fingerprint(context):
+        raise CapabilityUnavailable("DRAFT_SNAPSHOT_CHANGED", "画布、修订或授权已变化，不能直接续改旧草稿，请基于最新画布重新生成。")
+    from .proposal import _proposal_target
+    expected = _proposal_target(context)
+    if not isinstance(proposal.get("target"), Mapping) or any(
+            proposal["target"].get(key) != value for key, value in expected.items()):
+        raise CapabilityUnavailable("DRAFT_TARGET_CHANGED", "草稿的目标或基础修订与当前画布不一致。")
+    actions = proposal.get("actions")
+    if not isinstance(actions, list) or not actions or len(actions) > 64:
+        raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "待确认草稿缺少完整动作或超出批次限制。")
+    from .drafts import set_action_draft
+    try:
+        copy = deepcopy(proposal)
+        set_action_draft(copy, copy["actions"], mode=proposal["mode"], action_version=proposal["actionVersion"],
+                         kind=proposal["presentation"]["kind"], title=proposal["presentation"]["title"])
+        for action in actions:
+            if not isinstance(action.get("display"), Mapping) or type(action["display"].get("selectedByDefault")) is not bool:
+                raise ValueError("草稿动作缺少明确选择状态")
+            action_item(action)
+    except (KeyError, TypeError, ValueError) as error:
+        raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "待确认草稿动作、依赖或展示结构不完整。") from error
+    return deepcopy(proposal)
+
+
+def action_item(action):
+    from .action_rules import ACTION_KINDS
+    payload = action["payload"]
+    if not isinstance(payload, Mapping):
+        raise ValueError("草稿动作payload必须为对象")
+    if action["action"] == "form.apply_property_change":
+        if set(payload) - {"nodeId", "componentName", "property", "operation", "value", "sourceNodeId", "sourceProperty"}:
+            raise ValueError("属性草稿包含未支持的执行参数")
+        operation = payload["operation"]
+        slots = {"node_id": payload["nodeId"], "property": payload["property"], "operation": operation}
+        if operation == "copy":
+            slots.update(source_node_id=payload["sourceNodeId"], source_property=payload["sourceProperty"])
+        elif "value" in payload:
+            slots["value"] = deepcopy(payload["value"])
+        return {"capability": "form.property.change", "slots": slots}
+    if action["action"] not in ACTION_KINDS:
+        raise ValueError("此草稿动作尚不支持续改")
+    if action["action"] == "form.add_component":
+        from .creation import requires_name
+        props = payload.get("props")
+        if (not isinstance(props, Mapping) or any(
+                not isinstance(props.get(key), str) or not props[key].strip()
+                for key in (("label", "name") if requires_name(payload.get("componentName")) else ("label",)))):
+            raise CapabilityUnavailable("DRAFT_FIELD_INCOMPLETE", "草稿新增字段必须保留字段标题和适用的数据库字段名称。")
+    return {"capability": action["action"],
+            "slots": {"action_id": action["actionId"], "payload": deepcopy(payload)}}
+
+
+def revision_items(slots, items, context):
+    revision = slots["draft_revision"]
+    if (not isinstance(revision, Mapping) or set(revision) != {"proposal_id", "updates", "remove_action_ids"}
+            or not isinstance(revision["proposal_id"], str) or not revision["proposal_id"].strip()
+            or not isinstance(revision["updates"], list) or len(revision["updates"]) > 64
+            or not isinstance(revision["remove_action_ids"], list) or len(revision["remove_action_ids"]) > 64
+            or any(not isinstance(value, str) or not value for value in revision["remove_action_ids"])
+            or len(set(revision["remove_action_ids"])) != len(revision["remove_action_ids"])
+            or any(not isinstance(edit, Mapping) or set(edit) != {"action_id", "payload"}
+                   or not isinstance(edit["action_id"], str) or not isinstance(edit["payload"], Mapping)
+                   for edit in revision["updates"])):
+        raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "草稿修改必须提供真实提案标识、完整修改项和待移除动作列表。")
+    original = pending_proposal(context, revision["proposal_id"])
+    by_id = {action["actionId"]: action for action in original["actions"]}
+    removed = set(revision["remove_action_ids"])
+    updates = {}
+    for edit in revision["updates"]:
+        action_id = edit["action_id"]
+        if (action_id in updates or action_id in removed or action_id not in by_id
+                or not isinstance(edit["payload"], Mapping)):
+            raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "草稿修改目标重复、不存在或同时被删除。")
+        updates[action_id] = edit["payload"]
+    if removed - by_id.keys():
+        raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "要移除的建议不属于本次待确认草稿。")
+    actions = []
+    for original_action in original["actions"]:
+        if original_action["actionId"] in removed:
+            continue
+        action = deepcopy(original_action)
+        if set(action.get("dependsOn", [])) & removed:
+            raise CapabilityUnavailable("DRAFT_DEPENDENCY_REQUIRED", "其他建议仍依赖被移除的动作，请先处理依赖。")
+        if action["actionId"] in updates:
+            payload = updates[action["actionId"]]
+            for key in ("nodeId", "fieldId", "clientRef", "target"):
+                if payload.get(key) != action["payload"].get(key):
+                    raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写动作的节点身份或位置；请另行明确新增或移动需求。")
+            if action["action"] == "form.apply_property_change" and any(
+                    payload.get(key) != action["payload"].get(key) for key in ("componentName", "property")):
+                raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "单项属性建议不能替换为另一字段或配置项。")
+            action["payload"] = deepcopy(payload)
+        actions.append(action)
+    if removed and actions:
+        targets = [action["payload"].get("target") for action in original["actions"]]
+        if (not all(action["action"] == "form.add_component" for action in original["actions"])
+                or any(not isinstance(target, Mapping) or target.get("kind") != "root"
+                       or type(target.get("index")) is not int for target in targets)
+                or [target["index"] for target in targets] != list(range(targets[0]["index"], targets[0]["index"] + len(targets)))):
+            raise CapabilityUnavailable("DRAFT_POSITION_UNSAFE", "该混合或复杂位置草稿不能安全移除部分建议，请重新生成整批方案。")
+        for index, action in enumerate(actions, targets[0]["index"]):
+            action["payload"]["target"]["index"] = index
+    additions = [deepcopy(item) for item in items if item.get("capability") != "proposal.begin"]
+    return original, actions, [*(action_item(action) for action in actions), *additions]
+
+
+def compile_revision(base, slots, items, context):
+    from . import proposal as compiler
+    from .drafts import set_action_draft
+    original, retained, work = revision_items(slots, items, context)
+    if not work:
+        base.update(status="no_change", summary="已移除全部待确认建议，画布未改变。",
+                    baseProposalId=original["proposalId"])
+        return compiler._completed(base)
+    if original["mode"] == "replace_empty_form":
+        if not compiler._is_blank_canvas(context) or any(item["capability"] not in {
+                "form.add_component", "form.field.define"} for item in work):
+            raise CapabilityUnavailable("DRAFT_MODE_CONFLICT", "新建草稿只能在真实空白画布上续改纯新增建议。")
+    base["status"] = "ready"
+    result = compiler._compile_changes(base, {**slots, "mode": "append", "result_kind": "form_changes"}, work, context)
+    if result.get("status") != "ready":
+        return compiler._completed(result)
+    actions = result["actions"]
+    if len(actions) != len(work):
+        raise CapabilityUnavailable("DRAFT_BATCH_INCOMPLETE", "续改未能保留完整批次，未生成可应用提案。")
+    names = compiler._existing_field_names(context)
+    nodes = compiler.node_index(context["currentSchema"])
+    count = sum(compiler._is_field_node(node) for node in context["currentSchema"]["fields"])
+    maximum = compiler._positive_int(compiler._field_name_rules(context).get("maxFields"), 32)
+    from .creation import requires_name
+    for action in actions:
+        payload = action["payload"]
+        if action["action"] == "form.remove_component":
+            node = nodes.get(payload.get("nodeId") or payload.get("fieldId"))
+            if node:
+                count -= compiler._is_field_node(node)
+                names.discard(node.get("props", {}).get("name"))
+        if action["action"] == "form.add_component":
+            props = payload["props"]
+            if requires_name(payload["componentName"]):
+                compiler._validate_field_name(props.get("name"), context, names)
+                names.add(props["name"])
+            if compiler._is_field_node(payload):
+                count += 1
+                if count > maximum:
+                    raise CapabilityUnavailable("DRAFT_FIELD_LIMIT", "续改后的字段总数超过宿主限制。")
+    final_ids = [action["actionId"] for action in retained]
+    for index in range(len(retained), len(actions)):
+        action_id = f"revision-new-{index + 1:03d}"
+        while action_id in final_ids:
+            action_id += "-new"
+        final_ids.append(action_id)
+    id_map = {action["actionId"]: action_id for action, action_id in zip(actions, final_ids)}
+    for index, action in enumerate(actions):
+        action["actionId"] = final_ids[index]
+    for index, action in enumerate(actions):
+        dependencies = [id_map.get(value, value) for value in action.get("dependsOn", [])]
+        if index < len(retained):
+            before = retained[index].get("preconditions")
+            if before != action.get("preconditions"):
+                raise CapabilityUnavailable("DRAFT_BEFORE_MISMATCH", "草稿原状态与当前字段不一致，不能继续应用旧建议。")
+            dependencies.extend(retained[index].get("dependsOn", []))
+            action["display"]["selectedByDefault"] = retained[index]["display"]["selectedByDefault"]
+        action["dependsOn"] = list(dict.fromkeys(dependencies))
+    version, kind, mode = result["actionVersion"], compiler.CHANGE_KIND, "append"
+    if original["mode"] == "replace_empty_form":
+        mode, kind = "replace_empty_form", compiler.CREATE_KIND
+        version = ("1.0" if version == compiler.CHANGE_VERSION
+                   else compiler.creation_version(context, mode))
+        caps = context["capabilities"]
+        if not compiler.declared(caps.get("supportedPresentationKinds"), kind):
+            raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "宿主未授权新建提案确认。")
+        if "propertyEditing" in caps and not compiler.declared(context.get("supportedProposalVersions"), compiler.FORM_PROPOSAL_CONTRACT):
+            raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "宿主未授权新建提案协议。")
+        compiler._require_profile_action_version(context, "form.add_component", version)
+        result["contractVersion"] = compiler.FORM_PROPOSAL_CONTRACT
+    compiler._validate_action_sequence(actions, context)
+    set_action_draft(result, actions, mode=mode, action_version=version, kind=kind,
+                     title=slots.get("title") or original["presentation"]["title"])
+    result["baseProposalId"] = original["proposalId"]
+    return compiler._completed(result)

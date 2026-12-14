@@ -27,6 +27,8 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
             "proposalId": context.get("proposalId", ""),
+            "executionResult": deepcopy(context.get("executionResult", {})),
+            "proposalDraft": deepcopy(context.get("proposalDraft")),
             "formPropertyIndex": property_index(),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
                 "hostDeclared": name in catalog and catalog[name].get("supported") is not False,
@@ -83,7 +85,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
             "form_properties": list(property_index()) if context.get("capabilities", {}).get("formConfig") else [],
         }
     result = {key: deepcopy(context[key]) for key in (
-        "requestId", "proposalId", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
+        "requestId", "proposalId", "proposalDraft", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
         "supportedActionVersions", "executionResult", "history", "rules", "linkages") if key in context}
     result["canvas"] = canonical_canvas(context.get("canvas"))
     nodes = set(scope.get("node_ids", []))

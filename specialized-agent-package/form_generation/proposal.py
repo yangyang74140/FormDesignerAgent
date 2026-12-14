@@ -250,6 +250,9 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
                 schema["required"].append("request_intent")
     if not components:
         capabilities = [entry for entry in capabilities if entry["capability"] != _FIELD_CAPABILITY]
+    if context is not None and context.get("proposalDraft"):
+        from .proposal_revision import REVISION_SCHEMA
+        state_schemas["proposal.begin"]["properties"]["draft_revision"] = deepcopy(REVISION_SCHEMA)
     return capabilities + action_capabilities() + property_capabilities() + reference_capabilities()
 
 
@@ -311,7 +314,10 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     return {
         "snapshotScope": source.get("snapshotScope"),
         "requestId": _text(source.get("requestId")),
-        "proposalId": _text(source.get("proposalId")),
+        "proposalId": _text(source.get("proposalId") or source.get("proposal_id")),
+        "proposalMarkerConflict": bool(source.get("proposalMarkerConflict")) or bool(
+            source.get("proposalId") and source.get("proposal_id") and source["proposalId"] != source["proposal_id"]),
+        "proposalDraft": deepcopy(source.get("proposalDraft")),
         "schemaVersion": _text(source.get("schemaVersion") or schema.get("schemaVersion"), FORM_SCHEMA_VERSION),
         "target": _first_mapping(source, "target"),
         "currentSchema": schema,
@@ -339,6 +345,10 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
                                         preserve_unspecified_properties=preserve_unspecified_properties,
                                         conversion_decisions=_conversion_decisions)
         from .conversion_guidance import require_conversion_guidance
+        if result.get("output", {}).get("form_proposal", {}).get("status") == "ready":
+            from .proposal_revision import snapshot_fingerprint
+            result["output"]["form_proposal"]["snapshotFingerprint"] = snapshot_fingerprint(
+                normalize_host_context(step_context))
         return require_conversion_guidance(ir_payload, step_context, result, _conversion_decisions)
     except FormInformationRequired as error:
         return freeze_completion(ir_payload, normalize_host_context(step_context), error,
@@ -399,6 +409,12 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     }
     if context.get("requestId"):
         base["requestId"] = context["requestId"]
+
+    if state == "begin" and context.get("proposalMarkerConflict"):
+        raise CapabilityUnavailable("PROPOSAL_MARKER_CONFLICT", "proposalId与proposal_id不一致，请同步真实应用标记。")
+    if state == "begin" and "draft_revision" in slots:
+        from .proposal_revision import compile_revision
+        return compile_revision(base, slots, items, context)
 
     if any(item.get("capability") == DESCRIPTION_CAPABILITY for item in items) and (state != "begin" or slots.get("result_kind") != DESCRIPTION_KIND):
         raise ValueError("form.component.describe 必须使用 component_description，不得混入修改或当前值查询")
