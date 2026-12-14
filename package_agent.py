@@ -16,6 +16,15 @@ import zipfile
 
 
 REQUIRED_FILES = ("manifest.yaml", "bootstrap.py", "agent_definition.py", "README.md", "release_config.json")
+MAX_ARCHIVE_SIZE_BYTES = 1024 * 1024
+ARCHIVE_COMPRESSION_LEVEL = 9
+
+
+def write_archive(path, contents):
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=ARCHIVE_COMPRESSION_LEVEL) as archive:
+        for name, content in contents.items():
+            archive.writestr(name, content)
 
 
 def validate_archive(path):
@@ -63,6 +72,9 @@ def validate_archive(path):
                     target = "/".join(parts + module.split("."))
                     if f"{target}.py" not in names and f"{target}/__init__.py" not in names:
                         raise ValueError(f"{name}: missing relative import {target}.py")
+    size = Path(path).stat().st_size
+    if size >= MAX_ARCHIVE_SIZE_BYTES:
+        raise ValueError(f"ZIP is {size} bytes; upload archives must be smaller than {MAX_ARCHIVE_SIZE_BYTES} bytes")
 
 
 def source_files(source):
@@ -164,9 +176,7 @@ def main(argv=None):
     with tempfile.NamedTemporaryFile(dir=output.parent, prefix=f".{output.name}.", suffix=".tmp", delete=False) as stream:
         temporary = Path(stream.name)
     try:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, text in contents.items():
-                archive.writestr(name, text.encode("utf-8"))
+        write_archive(temporary, {name: text.encode("utf-8") for name, text in contents.items()})
         validate_archive(temporary)
         if validation_fingerprint(root, source) != fingerprint:
             raise RuntimeError("Sources changed during packaging; the existing ZIP was kept.")

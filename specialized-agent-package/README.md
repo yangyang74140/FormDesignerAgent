@@ -9,7 +9,8 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 - `manifest.yaml`：员工身份、人设、执行边界和委派说明。
 - `bootstrap.py`：平台要求的 `register_specialized_agent(context)` 入口。
-- `agent_definition.py`：表单专属 replace 意图、Plan、结构化输出和单一提案 Pipeline。
+- `agent_definition.py`：表单专属 replace 意图、Plan、结构化输出和逐组件提案 Pipeline 注册。
+- `form_generation/component_workflow.py`：稳定骨架、有限独立组件步骤、依赖分组、当前组件澄清及最终整批汇总。
 - `form_generation/proposal.py`：统一提案入口、状态路由和字段动作编译。
 - `form_generation/drafts.py`：单一动作草稿封装、动作 ID 与依赖结构校验。
 - `form_generation/guidance.py`：场景推荐校验、检查点输入与平台等待式澄清、答案映射和取消。
@@ -25,11 +26,45 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 - `form_generation/host.py`：宿主组件目录和节点身份读取。
 - `specs/`：本 Agent 的动作、属性和组件业务规范。
 
+## 1.3.2 新增标题重复声明修复
+
+逐组件新增菜单不再把当前组所有键以 `{}` 补进扩展 `properties`。基础五键 `label/name/required/placeholder/options` 只使用同名基础槽位；扩展语义只保留本轮真实创建授权已经提供的类型与值约束，不补未知或未授权键。原始 `props` 同样排除基础五键及已走语义入口的同一配置，后续组仍只允许当前扩展语义片段。
+
+此前模型可以按错误菜单只输出 `properties.label`，原生补齐又从稳定骨架写入基础 `label`，导致编译器按约定返回 `PROPERTY_CONFLICT`。修复从菜单源头阻止这种生成结果，保留基础／扩展及别名重复的拒绝，不做同值去重或隐式覆盖，不改变最终提案协议或宿主授权。回归按实际菜单选择字段标题位置，覆盖姓名、年龄、性别、兴趣、学科五字段、当前组件选项澄清及单份最终草稿；也验证冻结值、错误类型、非法枚举和缺失创建授权仍拒绝。
+
+本次只修复配置冲突，不包含506个预注册空步骤的执行及展示优化；旧Run／检查点不自动修复。须上传激活1.3.2并重新发起原需求后验收，不能据本地替身测试宣称线上已生效。
+
+## 1.3.1 学生表生成失败修复
+
+针对首个组件生成时的 `component_fragment_scope_mismatch`：新增骨架里的字段 `title` 在属性分组和明确值冻结前统一为正式 `label`（含同义键冲突校验），仅作为新增内部规划别名，不扩展既有属性动作或最终输出；表单名称仍使用规划的顶层 `title`。规划提示同步明确这一区别。
+
+四类选择组件首组已规划但未提供真实 `options` 时，先保留内部未完成片段，由独立原生澄清步骤按当前字段补齐；已冻结选项不重复问且不能被改写。该缺口不再直接终止 Run，也不表示组件已完成；真实选项、宿主新增授权、其他配置遗漏及最终整批校验仍必须通过，不编造兴趣或学科选项。本地回归覆盖姓名、年龄、性别、兴趣、学科五字段及仅对后三者补选项；仍须上传激活新包后进行真实平台验收。
+
+## 1.3.9 合并兼容修复
+
+合并逐组件工作流与远端会话／附件改进：当前注册链保留平台会话历史、完整 JSON／XLSX 材料提取和原 Run 累计业务问答；普通业务澄清共享10轮上限，保留等待重放、取消、暂停与一次最终交付。静态能力基线改用无损压缩表示，真实能力与指纹不变，上传 ZIP 仍须严格小于1 MiB。以下旧版本记录仅描述当时实现，不代表旧内部检查点兼容或线上已部署。
+
+## 1.3.0 逐组件检查点流程
+
+执行顺序改为：**规划组件骨架 → 逐组件／属性依赖组生成 → 当前组件缺口澄清 → 回填内部草稿 → 全部完成后整批编译 → 唯一确认草稿**。每批最多20个组件，超过上限明确拒绝，不裁切需求。规划保留组件顺序、稳定引用及完整要求，不提前写入画布；后续修改基于最新完整快照，仅生成相关组件的必要动作。
+
+每个生成、澄清阶段均预注册为独立平台步骤。合并版固定1124个槽位（22个规划／前置步骤、20×〔1个核心信息步骤＋18×3个配置工作轮步骤〕、汇总及最终交付），属性依赖簇不拆分，每组件最多8个属性组；额外工作轮承接当前组追问，尚有待补齐信息时不重复生成。同一任务的场景与普通业务追问共享最多10轮预算，累计问题与回答随检查点进入后续模型；第10轮后仍有业务歧义则以 `form_guidance_round_limit` 中止，不发布第11题或部分提案。字段结构逐题补齐保留独立预算。显式暂停或配置工作轮耗尽保留非执行草稿，不截断要求，可基于完整相同画布恢复续跑；恢复不清零已用业务澄清预算。真实平台对该注册规模的接受情况、调度与成本尚未验证，本地 Mock SDK 注册通过不是容量证明。
+
+生成完成先返回检查点，澄清恢复只重入当前步骤，不重跑已完成的模型生成。内部骨架与分组结果使用 `internal` 输出，不承载可应用 `form_proposal`，也不逐组件发布 `form.proposal.completed`。进展只来自平台真实 `pipeline.step.*` 事件；日志、模型文字、计划映射和输出收口均不冒充步骤完成。未使用的预注册槽位不等于生成了组件，也不按槽位总数计算组件百分比。
+
+最终流水线仍为 `form_proposal_generation`，最终步骤仍为 `form.proposal.generate`，全部结果汇总后复用现有编译器和真实能力校验。只有整批满足结构、身份、授权、引用、依赖及候选状态校验才生成可确认草稿，业务澄清不放宽这些门禁。ai-chat 编辑并提交唯一 actions，宿主独立复验、原子应用、一步撤销，保存另行处理；最终协议未因内部流程改变。开发阶段不提供旧内部骨架、检查点和恢复数据的兼容解析。
+
+新内部检查点版本为 `component-work.v1`。暂停或工作轮耗尽时，非执行提案可携 `componentWork`；恢复输入必须且只能为 `{"resume_component_workflow": 上次componentWork完整对象}`，并由宿主另附完整最新 context，不能夹带新需求。恢复比对完整画布、revision、能力、节点策略及其余绑定事实，仅允许顶层请求号更新；通过后重新整批编译并绑定本次请求，不改写旧 ready 草稿。已取消、画布或授权变化、旧版本、删减状态和冻结配置冲突均不能借恢复绕过检查。
+
+第一版不等同于旧引导全部交互迁移：新需求排队／跨需求切换及中文复核的返回、重新推荐流程尚未完整接入；使用明确的暂停／取消入口，修改已冻结要求应重新发起需求。XLSX 范围选择只支持原工作表保序子集，不开放任意行列改写或补造材料。模型首次提取全部原文要求的准确性仍需真实请求验收，Python 冻结已提取值不等于证明自然语言没有漏译。
+
+源码测试和本地事件演示不等于真实平台模型、SDK检查点持久化或三端部署验收。ai-chat 须加载支持真实步骤状态的构建，Agent 须上传并激活新包；未完成这些操作前不能将旧运行效果视为本流程验证。
+
 ## 业务规范与维护入口
 
 ### JSON 字段材料（初步支持）
 
-需求分析可将平台实际提供的完整 `.json` 文本转录为内部 `json_source`，Python 严格解析并提取顶层 `fields` 中的组件类型、标题、数据库字段名称、必填、占位符和简单选项，再进入现有字段澄清和整批编译；不是新的平台附件接口。缺失内容、重复键、非法 JSON 和超出 20 项的范围不会生成部分提案；来源身份不写入新增节点。容器字段须明确同意平级提取；不能迁移的其他节点、字段或表单配置明确阻断。`json_source` 的完整性依赖平台实际提供材料和模型转录，本地校验不能证明传输或转录完整。
+当前逐组件注册链也接入平台实际提供的完整 `.json` 文本：工作规划保留内部 `json_source`，Python 严格解析并提取顶层 `fields` 中的组件类型、标题、数据库字段名称、必填、占位符和简单选项，冻结成字段种子后进入现有整批编译与最终确认，不为每个种子字段再调用模型重造内容；不是新的平台附件接口。JSON 和 XLSX 来源互斥。缺失内容、重复键、非法／不支持 JSON 配置和超出20项的范围不会生成部分提案；来源身份不写入新增节点。容器字段须用户明确同意仅作平级提取；明确拒绝时保留原结构并返回不可执行结果，不再反复询问或调用模型重规划。澄清只能改变受控展平选项，原文件内容及元数据保持不变。`json_source` 的完整性依赖平台实际提供材料和模型转录，本地校验不能证明传输或转录完整。
 
 当前不支持通用 JSON Schema、业务数据推断、伪代码解析、复杂选项、保留布局或导入整棵组件树；包括根级表单 `props` 的真实设计器 Schema 暂不能完整导入。现有字段重名、宿主能力和选项校验仍生效，不覆盖已有字段，不将新增模拟成更新或转换。最终仍输出现有动作提案，应用、撤销和保存由宿主负责；本地实现不代表平台已部署或附件链路已联调。
 
@@ -379,7 +414,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 
 更新真实导出的能力基线时，须同步以上引用、`doc/*-context.example.json` 以及固定真实引用的生产回归测试，不通过兼容旧引用或修改生成的指纹绕过版本校验。选择组件的新增／转换测试保留原始需求作为输入，最终提案按数字编码断言；已保存字段的普通选项编辑测试使用既有数字编码，旧非数字编码另验拒绝改码。
 
-包内 `capability_profiles.py` 来自真实设计器全builtin注册的四模式构造结果，保存组件、create/原始writableProps、逐属性operations、真实handler、动作和展示协议、propertyEditing及命名约束。按本轮canvas选择模式，并施加可选 `restrictions={capabilities?,supportedActionVersions?,supportedProposalVersions?}`。缺项继承；数组只能子集，布尔只能关闭，未知字段或扩权整批拒绝。null只可删除组件、该组件create/原始writableProps、具体属性或逐动作版本授权；不能删除devices/layouts、命名约束或禁用开关。fieldNameRules/optionRules/unsupportedIntents不可通过子集放宽。完整规则见[profile合同](./specs/properties.md#静态能力profile合同2026-12-04)。
+包内 `capability_profiles.py` 来自真实设计器全builtin注册的四模式构造结果，保存组件、create/原始writableProps、逐属性operations、真实handler、动作和展示协议、propertyEditing及命名约束。生成文件使用标准库 LZMA／Base85 无损存储以满足上传包大小限制，导入后还原同一份完整 JSON 数据；能力、校验规则及真实指纹不变。按本轮canvas选择模式，并施加可选 `restrictions={capabilities?,supportedActionVersions?,supportedProposalVersions?}`。缺项继承；数组只能子集，布尔只能关闭，未知字段或扩权整批拒绝。null只可删除组件、该组件create/原始writableProps、具体属性或逐动作版本授权；不能删除devices/layouts、命名约束或禁用开关。fieldNameRules/optionRules/unsupportedIntents不可通过子集放宽。完整规则见[profile合同](./specs/properties.md#静态能力profile合同2026-12-04)。
 
 profileRef同时绑定四模式能力和属性规则集合。37类/698条真实执行定义（204份去重合同）仍由 `execution_contracts.py` 保存；中文名／说明继续由 `PropertyRule` 同源维护。普通规则知识不自动授权，只有匹配profile才恢复真实静态基线；节点权限、操作开关和PC Flow门禁独立保留。不兼容v1／完整目录，不允许请求覆盖静态版本、Schema或处理器；引用不匹配明确拒绝，需构建期同步，运行时不读取其他项目。
 
@@ -402,7 +437,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 1.2.55 修复新建表单被误标为 `knowledge_only` 后中止的问题。仅询问组件或属性规则属于知识说明；待确认的表单提案、当前值查询及对应业务澄清均不属于该范围。若编译器判定知识说明范围与生成的 IR 冲突，丢弃该 IR，使用同一原始需求、澄清答案和完整宿主快照重新分析并生成一次，记录 `FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY`。仍冲突则保留 `form_requirement_scope_mismatch`，不发布提案。普通规则范围错误和能力拒绝不会触发此重试，授权及整批校验不放宽。
 
-`design_form` intent 指向单一 `form_proposal_generation` Pipeline，依次执行 `form_requirement_analysis`（轻量规则范围分析检查点）、`form_requirement_preparation`（读取范围内规则，生成并编译提案或问题），再按最多10轮执行 `form_requirement_confirmation`（平台等待式澄清）、`form_confirmed_requirement_analysis`（仅普通业务答案需要重新分析）、`form_proposal_revalidation`（基于已分析答案内部生成与编译，冻结新缺口），最后执行原 `form.proposal.generate`（按冻结 IR 补齐或交付）。首轮 key 保持不变，后续轮次追加 `_2` 至 `_10`，仅改变当前轮检查点身份，不改变 Run。所有前置步骤只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。1.2.36 将场景回答后的生成与后续等待分开；1.2.74 再将分析和生成拆成真实检查点，1.2.86 为后续普通业务问题增加独立检查点。正常直通仍是两次模型调用，不增加调用数；等待恢复、已冻结字段答案与取消不额外分析。
+`design_form` intent 指向单一 `form_proposal_generation` Pipeline，当前注册采用[逐组件检查点流程](#130-逐组件检查点流程)：`form_work_plan` 规划骨架，独立前置等待与回答解释，再逐组件生成、澄清和汇总，最后通过 `form_work_assemble` 与 `form.proposal.generate` 整批校验交付。规划、片段生成及业务回答解释均设置 `include_conversation_context=true`；原始需求和本任务累计问答独立保存在检查点中，历史提案不替代当前画布或授权。前置场景与组件普通业务澄清共享10轮上限，等待重入不重跑已完成模型，每个步骤最多一次模型调用。所有前置步骤只输出 internal 数据，最终仍只有 `{form_proposal: proposal}` 与一次 `form.proposal.completed`。旧 `form_requirement_analysis` 等 helper 留作独立回归，不再注册为第二条生成链；旧内部检查点不兼容。
 
 ### 提案确认前的结构完整性（1.2.36）
 
@@ -436,7 +471,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 “生成一个审批表单”等缺少业务用途、也没有明确字段清单的请求，模型返回 `proposal.needs_clarification`，以 `scenario_options` 提供三个符合当前语境的 `{label,description}`。编译器检查数量、非空、重复和保留入口，分配稳定 ID 并追加“其他”，形成四项 `clarificationOptions`。审批场景示例为请假、采购、报销；其他主题动态生成，不能照搬审批菜单。语境匹配由模型规则和示例约束，真实模型效果须平台验收。明确用途或字段时直接生成；属性、目标歧义不强制凑四项，继续使用已有 question/choices。能力不足仍 unsupported，不静默缩减需求。
 
-等待步骤使用 SDK `context.clarification.request`，稳定 key 为当前 pipeline step 范围内的 `form_requirement`；后续业务轮次使用独立 step，不在同一 key 下换题。选择“其他”时在独立 key `form_requirement_other` 收集文本；这是第二次原生请求，仍允许自由文本。候选在前置检查点冻结，等待步骤重入只重放同一问题与答案，不调用模型。普通选择只按冻结候选 ID 解析标签，不能提交候选 value 覆盖语义。回答、原始输入与累计 `clarificationHistory` 一起交给原生成器，最新可获得的本轮宿主 context 仍是编译依据。用户取消返回非执行 no_change（平台若已终止 Run 则不会继续 handler）。
+旧引导 helper 的等待步骤使用 SDK `context.clarification.request`，稳定 key 为当前 pipeline step 范围内的 `form_requirement`；当前逐组件注册使用组件／配置组／轮次组成的稳定 key，前置范围使用独立 step；不会在同一等待身份下换题。选择“其他”时在独立 key `form_requirement_other` 收集文本；这是第二次原生请求，仍允许自由文本。候选在前置检查点冻结，等待步骤重入只重放同一问题与答案，不调用模型。普通选择只按冻结候选 ID 解析标签，不能提交候选 value 覆盖语义。回答、原始输入与累计 `clarificationHistory` 一起交给原生成器，最新可获得的本轮宿主 context 仍是编译依据。用户取消返回非执行 no_change（平台若已终止 Run 则不会继续 handler）。
 
 场景分支每轮支持一个引导问题及可选的“其他”文本补充；补齐后若仍有新歧义，在原 Run 的下一轮检查点继续原生澄清，最多10轮，不无限追问或猜测。缺失宿主上下文不向业务用户追问技术参数。SDK 未提供澄清入口时保留非执行提案，消费端可展示问题，不假装已创建 interrupt。原始需求、问题和答案只通过步骤检查点传递，不使用模块全局会话状态、不自行创建新 Run。
 

@@ -35,8 +35,12 @@ class JsonRequirementsTests(unittest.TestCase):
         item = {"fields": [{"componentName": "Input", "props": {"label": "姓名", "name": "n", "custom": 1}}]}
         self.assertEqual(module.extract_json_requirements(source(item))["status"], "unsupported")
         self.assertEqual(module.extract_json_requirements(source(item, complete=False))["status"], "unavailable")
-        self.assertEqual(module.extract_json_requirements(source(item, content='{"fields":[],"fields":[]}'))["status"],
-                         "needs_clarification")
+        invalid = module.extract_json_requirements(source(item, content='{"fields":[],"fields":[]}'))
+        self.assertEqual(invalid["status"], "unsupported")
+        self.assertEqual(invalid["code"], "JSON_INVALID")
+        empty = module.extract_json_requirements(source({"fields": []}))
+        self.assertEqual(empty["status"], "unsupported")
+        self.assertEqual(empty["code"], "JSON_FIELDS_EMPTY")
 
     def test_nested_fields_require_explicit_flattening(self):
         document = {"fields": [{"componentName": "SectionGroup", "componentCategory": "container",

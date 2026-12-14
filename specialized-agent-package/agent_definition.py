@@ -1,4 +1,4 @@
-"""单层 Flow 表单 Agent：模型生成受控 IR，Python 编译完整提案。"""
+"""单层 Flow 表单 Agent：逐组件检查点生成，整批编译唯一确认草稿。"""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from .form_generation.components.validation import Rejected
 from .form_generation.reference import DESCRIPTION_KIND, component_reference_index
 from .form_generation.components.definitions._shared.choice import CHOICE_GENERATION_RULE
 from .form_generation.excel_requirements import EXCEL_MATERIAL_RULE
+from .form_generation.component_workflow import register_component_workflow
 
 FORM_DOMAIN_RULE = (
     "当前是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成能力。"
@@ -941,7 +942,8 @@ def register_agent(context: Any) -> None:
             success_criteria=[
                 FORM_DOMAIN_RULE,
                 "读取 requestId、schemaVersion、target、currentSchema、selection、canvas、capabilities 和动作版本",
-                "新建时一次性返回包含全部字段的唯一 form.add_component 动作草稿",
+                "先规划稳定组件骨架，再逐组件及属性依赖组生成、澄清并返回平台检查点；每批最多20个组件",
+                "全部组件完成后整批编译，只交付一份包含全部要求的 actions 确认草稿，不提前应用",
                 "所有字段名、选项、组件和动作通过 Python 编译器校验",
                 "修改现有表单使用最小增量动作并保留无关配置",
                 "附件转字段仍命中design_form并通过其output_policy运行表单提案Pipeline；"
@@ -963,72 +965,15 @@ def register_agent(context: Any) -> None:
         out_of_scope=["容器嵌套或 Grid 画布操作", "直接操作 DOM 或 React 状态", "直接保存表单", "修改业务记录", "任意 SQL 或 JavaScript 执行"],
         intents=[design_intent],
     )
-    (
-        builder
-        .use_replace_intent(families=[form_family])
-        .use_plan(plan_template_key="standard_generation", strategy="intent_family", enabled=True)
-        .output_structured(kind="form_proposal", schema=FORM_PROPOSAL_CONTRACT, schema_version="1")
-        .pipeline_step(
-            key=ANALYZE_STEP,
-            title="分析表单需求范围", output_type="internal",
-            handler=analyze_form_requirement, input_from="original_input",
-            output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
-        )
-        .pipeline_step(
-            key=PREPARE_STEP,
-            title="生成并校验表单方案", output_type="json", output_contract=GUIDANCE_CONTRACT,
-            handler=prepare_form_requirement, input_from="previous_step",
-            output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
-        )
-    )
-    step_keys = [ANALYZE_STEP, PREPARE_STEP]
-    # 平台恢复会重放当前 handler；每轮拆为真实检查点，禁止在等待步骤内循环调用模型。
-    for round_index in range(MAX_REQUIREMENT_ROUNDS):
-        suffix = f"_{round_index + 1}" if round_index else ""
-        guidance_key = GUIDANCE_STEP + suffix
-        analysis_key = CONFIRMED_ANALYZE_STEP + suffix
-        validation_key = VALIDATE_STEP + suffix
-        builder.pipeline_step(
-            key=guidance_key,
-            title="确认表单需求", output_type="json", output_contract=GUIDANCE_CONTRACT,
-            handler=collect_guidance if round_index == 0 else collect_followup_guidance, input_from="previous_step",
-            output_visibility="internal", reasoning_visibility="trace_only",
-        )
-        builder.pipeline_step(
-            key=analysis_key,
-            title="分析已确认需求范围", output_type="internal",
-            handler=analyze_confirmed_requirement, input_from="previous_step",
-            output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
-        )
-        builder.pipeline_step(
-            key=validation_key,
-            title="复验表单方案", output_type="json", output_contract=GUIDANCE_CONTRACT,
-            handler=prepare_confirmed_requirement, input_from="previous_step",
-            output_visibility="internal", reasoning_visibility="trace_only", timeout_ms=120000,
-        )
-        step_keys.extend((guidance_key, analysis_key, validation_key))
-    (
-        builder.pipeline_step(
-            key=FORM_PROPOSAL_STEP,
-            title="生成表单设计提案",
-            running_title="正在检查表单上下文与能力",
-            completed_title="表单设计提案已生成",
-            failed_title="表单设计提案生成失败",
-            output_type="json",
-            output_contract=FORM_PROPOSAL_CONTRACT,
-            handler=generate_confirmed_proposal,
-            input_from="previous_step",
-            output_visibility="final_artifact",
-            reasoning_visibility="trace_only",
-            timeout_ms=120000,
-        )
-        .output_pipeline(
-            key=FORM_PROPOSAL_PIPELINE,
-            artifact_kind="form_proposal",
-            output_type="json",
-            steps=[*step_keys, FORM_PROPOSAL_STEP],
-            final_contract=FORM_PROPOSAL_CONTRACT,
-            failure_policy="fail_fast",
-        )
-        .register()
-    )
+    builder.use_replace_intent(families=[form_family])
+    builder.use_plan(plan_template_key="standard_generation", strategy="intent_family", enabled=True)
+    builder.output_structured(kind="form_proposal", schema=FORM_PROPOSAL_CONTRACT, schema_version="1")
+    steps = register_component_workflow(builder, domain_rule=FORM_DOMAIN_RULE, deliver=_deliver_proposal)
+    builder.output_pipeline(
+        key=FORM_PROPOSAL_PIPELINE,
+        artifact_kind="form_proposal",
+        output_type="json",
+        steps=steps,
+        final_contract=FORM_PROPOSAL_CONTRACT,
+        failure_policy="fail_fast",
+    ).register()

@@ -59,8 +59,8 @@ def extract_json_requirements(source):
         data = json.loads(source["content"], object_pairs_hook=_duplicates,
                           parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"非法数字 {value}")))
     except (ValueError, RecursionError) as error:
-        result.update(status="needs_clarification",
-                      question=f"材料不是完整的有效 JSON（{error}）；请明确字段内容或提供有效 JSON。")
+        result.update(status="unsupported", code="JSON_INVALID",
+                      question=f"材料不是完整的有效 JSON（{error}）；没有生成部分提案。")
         return result
     if not isinstance(data, dict) or not isinstance(data.get("fields"), list):
         result.update(status="unsupported", question="目前仅支持包含 fields 数组的 JSON；没有生成部分提案。")
@@ -126,7 +126,8 @@ def extract_json_requirements(source):
     except (ValueError, RecursionError) as error:
         result.update(status="unsupported", question=f"{error} 未生成部分提案。")
     if result["status"] == "ready" and not result["fields"]:
-        result.update(status="needs_clarification", question="JSON 没有可提取的字段，请说明所需字段。")
+        result.update(status="unsupported", code="JSON_FIELDS_EMPTY",
+                      question="JSON 没有可提取的字段；没有生成部分提案。")
     if result["status"] == "ready" and len(result["fields"]) > 20:
         result.update(status="unsupported", question="本轮最多提取20个字段，请缩小范围；没有生成部分提案。")
     return result

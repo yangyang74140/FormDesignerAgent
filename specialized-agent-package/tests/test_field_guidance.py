@@ -1,4 +1,4 @@
-"""Frozen slot answers must reach the registered compiler without an LLM rerun."""
+"""Frozen slot answers must reach the compiler without an LLM rerun."""
 
 from copy import deepcopy
 import json
@@ -284,13 +284,9 @@ class RegisteredFieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
 
-    async def test_registered_pipeline_freeze_answer_compile_no_second_generation(self):
-        builder = MagicMock()
-        for method in ("use_replace_intent", "use_plan", "output_structured", "pipeline_step", "output_pipeline"):
-            getattr(builder, method).return_value = builder
-        with patch.object(self.agent, "create_external_agent", return_value=builder):
-            self.agent.register_agent(SimpleNamespace())
-        steps = [call.kwargs["handler"] for call in builder.pipeline_step.call_args_list]
+    async def test_frozen_field_helpers_freeze_answer_compile_no_second_generation(self):
+        steps = [self.agent.prepare_form_requirement, self.agent.collect_guidance,
+                 self.agent.generate_confirmed_proposal]
         context = FieldGuidanceTests().context()
         context.clarification.request_group.side_effect = lambda **kw: answer_inline(kw["questions"], "家属联系人")
         context.inputs = "在事由后加联系人和备注，称谓和提示尚未确定"

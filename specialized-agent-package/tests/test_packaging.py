@@ -37,10 +37,22 @@ class PackagingTests(unittest.TestCase):
             for path in files
         }
         contents.update(overrides or {})
-        with zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for name, content in contents.items():
                 if name not in omitted:
                     archive.writestr(prefix + name, content)
+
+    def test_upload_archive_stays_under_the_platform_size_limit(self):
+        self.write_archive()
+        self.assertLess(self.archive_path.stat().st_size, PACKAGING.MAX_ARCHIVE_SIZE_BYTES)
+        PACKAGING.validate_archive(self.archive_path)
+
+    def test_rejects_archive_at_the_platform_size_limit(self):
+        self.write_archive()
+        with zipfile.ZipFile(self.archive_path, "a", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("overflow.bin", b"x" * PACKAGING.MAX_ARCHIVE_SIZE_BYTES)
+        with self.assertRaisesRegex(ValueError, "upload archives must be smaller than"):
+            PACKAGING.validate_archive(self.archive_path)
 
     def test_upload_archive_loads_entrypoint_in_two_revision_namespaces(self):
         self.write_archive()
@@ -99,8 +111,16 @@ class PackagingTests(unittest.TestCase):
                 self.assertIs(definition.compile_form_proposal, compiler.compile_form_proposal)
                 self.assertTrue(str(bootstrap.__file__).startswith(str(self.archive_path)))
                 context = SimpleNamespace()
+                first_step = len(builder.pipeline_step.call_args_list)
                 bootstrap.register_specialized_agent(context)
                 sdk.create_external_agent.assert_called_with(context)
+                steps = [call.kwargs for call in builder.pipeline_step.call_args_list[first_step:]]
+                self.assertEqual(steps[0]["key"], "form_work_plan")
+                self.assertEqual(steps[-1]["key"], "form.proposal.generate")
+                self.assertTrue(all(entry["output_visibility"] == "internal" for entry in steps[:-1]))
+                self.assertEqual(steps[-1]["output_visibility"], "final_artifact")
+                self.assertEqual(builder.output_pipeline.call_args.kwargs["steps"],
+                                 [entry["key"] for entry in steps])
                 from test_form_field_list import blank_context
 
                 async def generate(**kwargs):

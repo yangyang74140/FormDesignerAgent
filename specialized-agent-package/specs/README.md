@@ -29,6 +29,7 @@
 ```text
 form_generation/
 ├── proposal.py          # 统一编译入口、字段动作编译与顺序
+├── component_workflow.py # 稳定骨架、逐组件独立步骤、当前缺口澄清与整批汇总
 ├── properties.py        # 属性提案编排、宿主授权、批次依赖
 ├── drafts.py            # 单一动作草稿、动作 ID 与依赖结构校验
 ├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验
