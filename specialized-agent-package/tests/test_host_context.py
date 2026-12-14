@@ -40,6 +40,7 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
                     step = SimpleNamespace(inputs="生成学生表", context=host)
 
                     async def generate(**kwargs):
+                        self.assertTrue(kwargs["include_conversation_context"])
                         compiler = kwargs["compiler"]
                         ir = kwargs["examples"][0]["output"]
                         return compiler(ir_payload=ir, context=callback) if keyword else compiler(ir, callback)
@@ -124,6 +125,7 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
         secret = "private-business-data-not-for-diagnostics"
         host = self.host()
         host["requestId"] = secret
+        host["proposalId"] = secret
         host["target"]["schemaId"] = secret
         host["currentSchema"]["props"] = {"description": secret}
         host["request_token"] = secret
@@ -145,6 +147,7 @@ class HostContextBoundaryTests(IsolatedAsyncioTestCase):
         self.assertEqual(traces[0]["input_type"], "SimpleNamespace")
         self.assertEqual(traces[0]["context_type"], "dict")
         self.assertIn("currentSchema", traces[0]["keys"])
+        self.assertTrue(traces[0]["present"]["proposalId"])
         self.assertEqual(traces[1]["keys"], ["host_context"])
         serialized = json.dumps(result["diagnostics"])
         self.assertNotIn(secret, serialized)

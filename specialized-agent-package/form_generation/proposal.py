@@ -288,7 +288,7 @@ def host_context_diagnostic(context: Any, stage: str) -> dict[str, Any]:
         "keys": keys,
         "present": {
             key: key in source if isinstance(source, Mapping) else False
-            for key in ("requestId", "target", "currentSchema", "capabilities", "supportedActionVersions")
+            for key in ("requestId", "proposalId", "target", "currentSchema", "capabilities", "supportedActionVersions")
         },
         "capability_resolution": capability_resolution,
     }
@@ -311,6 +311,7 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     return {
         "snapshotScope": source.get("snapshotScope"),
         "requestId": _text(source.get("requestId")),
+        "proposalId": _text(source.get("proposalId")),
         "schemaVersion": _text(source.get("schemaVersion") or schema.get("schemaVersion"), FORM_SCHEMA_VERSION),
         "target": _first_mapping(source, "target"),
         "currentSchema": schema,

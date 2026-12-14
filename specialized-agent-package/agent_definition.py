@@ -500,9 +500,11 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         compiler=compile_with_host_snapshot,
         output_type="json",
         output_contract=FORM_PROPOSAL_CONTRACT,
+        include_conversation_context=True,
         prompt_rules=property_request["prompt_rules"] if property_request else [
             FORM_DOMAIN_RULE,
             "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。",
+            "平台提供的会话历史（若有）始终用于理解用户是否承接、修改或引用历史提案，不以关键词触发历史上下文；新请求忽略无关历史。proposalId只是页面最近应用提案的标记，不是授权或模型可写字段。历史提案只能帮助解释用户意图，不能替代本轮完整currentSchema、target、revision、profileRef或能力校验，也不能把历史字段ID用于当前画布。若用户明确引用历史提案但本轮画布快照缺失或目标状态不匹配，先澄清或阻断，不凭历史内容构造可执行动作。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
             "表单容器全局配置仅在PC Flow且host_context.capabilities.formConfig明确授权时支持。使用form_actions或与字段混合的form_changes + append，每项配置一条form.update_form_config，slots.payload仅含{changes:{已加载语义键:值}}。允许columns、rowHeight、labelPosition、labelWidth、textAlign、titlePrefix/titleSuffix、margin/padding、backgroundColor、border的本轮已授权子集，不输出nodeId，不把容器伪装成字段，不直接传styles对象、CSS或路径。Python按真实规则写入根级schema.props，生成before、v3动作版本和中文展示。纯容器配置不新增字段，空fields的真实Schema也可单独设置；不能为满足至少一个字段而补字段。",
             "formConfig.properties按需提供真实valueSchema、rules、stored和展示语义。标题前后缀含enabled/symbol/scope/fieldIds；符号只能使用Unicode标点或符号，不包含文字数字空白。指定字段用完整快照的真实已有ID，需在本批后仍存在，不用clientRef或当前selection替代全局目标。margin/padding用top/right/bottom/left的非负整数px，border用width/style/color/radius，backgroundColor只接受真实Schema格式。只改复合子项时保留未要求改变的真实存储或经宿主导出的默认值，不能自行补零或重置其他配置；未能确定的子项通过简短业务问题澄清，不能交付部分ready。全局配置不逐字段覆盖局部值；预览继承优先级沿用宿主，不承诺所有字段显示必然改变。含字段的混合请求仍保留字段完整性及无表单前置引导。",

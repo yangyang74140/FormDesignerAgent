@@ -210,11 +210,16 @@ class CompactContextTests(unittest.TestCase):
 
     def test_demand_view_loads_only_requested_rules_and_preserves_snapshot(self):
         host = compact_host()
+        host["proposalId"] = "internal-confirmation-binding"
         before = deepcopy(host)
         scope = {"components": ["Input"], "properties": [{"component_name": "Input", "property": "label"}], "node_ids": ["n1"]}
         visible = MODEL.model_host_context(host, scope)
         self.assertEqual(list(visible["capabilities"]["components"]), ["Input"])
         self.assertEqual(list(visible["capabilities"]["components"]["Input"]["properties"]), ["label"])
+        self.assertEqual(visible["proposalId"], host["proposalId"])
+        self.assertEqual(visible["requestId"], host["requestId"])
+        self.assertEqual(visible["target"], host["target"])
+        self.assertEqual(MODEL.requirement_context(host)["proposalId"], host["proposalId"])
         self.assertNotIn("properties", visible["capabilities"]["components"]["Input"]["create"])
         self.assertNotIn("creationPropsSchema", json.dumps(visible))
         self.assertLess(size(visible), size(PROPOSAL.normalize_host_context(host)) // 5)

@@ -19,6 +19,7 @@ class RequirementSourceTests(unittest.IsolatedAsyncioTestCase):
         seen = []
 
         async def generate(**kwargs):
+            self.assertTrue(kwargs["include_conversation_context"])
             self.assertIn("普通自然语言需求无需文件", kwargs["task"])
             source_schema = kwargs["allowed_capabilities"][0]["slots_schema"]["properties"]["excel_source"]
             self.assertIn("没有附件不等于附件不可读", source_schema["description"])

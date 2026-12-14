@@ -472,7 +472,7 @@ DESIGNER_CAPABILITY_PROFILE_EXPORT=/绝对路径/designer-capability-profile.jso
 
 ### 生成与交付约束
 
-1. 从 handler 的 `step_context.context` 归一化并隔离本轮宿主快照，不从历史对话补猜画布状态。生成器接收快照副本，编译器通过本轮闭包使用同一份权威快照；不再依赖 Native Capability 回调的第二个参数重新读取宿主状态，避免回调结构不同或旧数据造成误报、串单。
+1. 从 handler 的 `step_context.context` 归一化并隔离本轮宿主快照，不从历史对话补猜画布状态。需求分析和方案生成的子编排模型调用显式设置 `include_conversation_context=True`，将平台会话历史加入本次模型请求；无关历史由提示规则排除。生成器接收宿主快照副本，编译器通过本轮闭包使用同一份权威快照；不依赖 Native Capability 回调的第二个参数重新读取宿主状态。模型上下文同时投影平台提供的 `proposalId`，用于辨认页面最近应用提案的关系；它不是需求或授权。历史提案不能替代本轮快照、目标、修订或能力。
 2. Native Capability 只生成受控 IR，根对象统一为 `{"plan_items":[{"capability":"...","slots":{...}}]}`；一个 `proposal.*` 状态，新建时再生成若干 `form.field.define`。
 3. Python 编译器完成字段名、选项、组件、可写属性、单层 Flow、已有画布锚点和动作版本校验。平台回调仍使用文档签名 (ir_payload, context)，支持位置和关键字调用；第二个参数只用于脱敏诊断。handler 快照缺失 currentSchema 时返回 HOST_CONTEXT_REQUIRED 澄清；网络 capabilities 必须是匹配的 form_context.v2 profileRef，完整快照和具体能力错误按实际诊断返回 unsupported。网络顶层 supportedActionVersions 已禁止传入，动作版本由 profile 恢复并受 restrictions 收窄。编译器不从回调借用其他上下文，不生成动作；其余业务校验失败返回 failed、form_proposal_validation_failed、具体原因及 abort_run: true，阻止平台继续通用 final_response；不把无效提案作为成功结果。未知运行时异常仍交由平台处理。
 4. Native Capability 的返回值先归一化为步骤结果字典，兼容普通映射和通过属性暴露 `status/output/diagnostics` 的 SDK 结果对象，避免因非 dict 返回值跳过后处理。失败结果保留 `error_code/artifact_ref` 及原始诊断，统一设置 `abort_run: true`；缺少最终提案也按失败终止。提示词始终约束设计器表单场景，失败后不转问 Excel、CSV 或重复索要已明确的字段。handler 的最终 `output` 仅为 `{ form_proposal: proposal }`；对校验通过且可展示的 `ready` 结果，Python 在原提案的 `presentation.kind` 使用对应注册组件 ID，不复制提案为 `component.props.proposal`，不接受模型任意指定组件 ID。平台标准 `pipeline.step.output.completed` 的事件类型和步骤键不变。
