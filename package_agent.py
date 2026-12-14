@@ -16,7 +16,9 @@ import zipfile
 
 
 REQUIRED_FILES = ("manifest.yaml", "bootstrap.py", "agent_definition.py", "README.md", "release_config.json")
-MAX_ARCHIVE_SIZE_BYTES = 1024 * 1024
+MAX_UPLOAD_REQUEST_SIZE_BYTES = 1024 * 1024
+UPLOAD_ENVELOPE_RESERVE_BYTES = 32 * 1024
+MAX_ARCHIVE_SIZE_BYTES = MAX_UPLOAD_REQUEST_SIZE_BYTES - UPLOAD_ENVELOPE_RESERVE_BYTES
 ARCHIVE_COMPRESSION_LEVEL = 9
 
 
@@ -74,7 +76,9 @@ def validate_archive(path):
                         raise ValueError(f"{name}: missing relative import {target}.py")
     size = Path(path).stat().st_size
     if size >= MAX_ARCHIVE_SIZE_BYTES:
-        raise ValueError(f"ZIP is {size} bytes; upload archives must be smaller than {MAX_ARCHIVE_SIZE_BYTES} bytes")
+        raise ValueError(f"ZIP is {size} bytes; upload archives must be smaller than {MAX_ARCHIVE_SIZE_BYTES} bytes "
+                         f"to reserve {UPLOAD_ENVELOPE_RESERVE_BYTES} bytes for multipart upload framing "
+                         f"under the {MAX_UPLOAD_REQUEST_SIZE_BYTES}-byte request budget")
 
 
 def source_files(source):

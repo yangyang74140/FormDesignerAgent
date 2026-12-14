@@ -24,7 +24,7 @@ from .component_json_source import (freeze_attachment_source, frozen_json_source
 MAX_COMPONENTS = 20
 MAX_GROUPS = 8
 MAX_REQUIREMENT_ROUNDS = 10
-MAX_WORK_ROUNDS = MAX_GROUPS + MAX_REQUIREMENT_ROUNDS
+MAX_WORK_STEPS = MAX_COMPONENTS * MAX_GROUPS + MAX_REQUIREMENT_ROUNDS + 1
 _CONVERSATION_RULE = (
     "平台会话历史（若有）用于理解承接、修改和引用，忽略无关历史；proposalId只是最近应用标记，不是授权。"
     "历史产物、节点身份不能替代本轮完整currentSchema、target、revision、profileRef与能力校验。"
@@ -33,7 +33,7 @@ _CONVERSATION_RULE = (
 WORK_PLAN_STEP = "form_work_plan"
 PREFLIGHT_STEP = "form_work_preflight"
 ASSEMBLE_STEP = "form_work_assemble"
-_VERSION = "component-work.v1"
+_VERSION = "component-work.v2"
 _OPERATIONS = ("create", "property_changes", "form_actions", "property_query", "property_undo",
                "component_description", "form_config", "unsupported", "no_change")
 _CONFIRMED_SCHEMA = {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": False,
@@ -103,10 +103,37 @@ class _RoundLimit(ValueError):
     pass
 
 
+class _FragmentMissing(ValueError):
+    def __init__(self, item, group_index, missing, seen):
+        rules = get_component_rules(item["component_name"]) if item["component_name"] in PROPERTY_COMPONENTS else None
+        from .creation import BASIC_PROPERTIES, FIELD_LABELS
+        registered = (set(rules.properties) if rules else set()) | (BASIC_PROPERTIES if item["operation"] == "create" else set())
+        labels = [(rules.property_metadata(prop).get("label") if rules else None) or FIELD_LABELS.get(prop, prop)
+                  for prop in sorted(missing & registered)]
+        if missing - registered:
+            labels.append("未登记配置")
+        super().__init__(f'当前组件工作组遗漏明确要求的配置（{"、".join(labels)}），不能当作部分完成。')
+        self.diagnostic = {"code": "FORM_COMPONENT_FRAGMENT_MISSING", "validationRevision": "creation-gaps.v2",
+            "itemId": item["itemId"], "componentName": item["component_name"], "operation": item["operation"],
+            "groupIndex": group_index, "missingProperties": sorted(missing & registered),
+            "providedProperties": sorted(seen & registered), "unknownPropertyCount": len(missing - registered)}
+
+
+class _UnknownPlanProperties(ValueError):
+    def __init__(self, item, unknown):
+        super().__init__("新增组件骨架包含未登记配置，请依据组件属性目录重新规划；未省略要求。")
+        self.diagnostic = {"code": "FORM_COMPONENT_PLAN_PROPERTIES_INVALID", "validationRevision": "plan-properties.v1",
+            "itemId": item["itemId"], "componentName": item["component_name"], "operation": item["operation"],
+            "unknownPropertyCount": len(unknown)}
+
+
 def _failed(error, code="component_workflow_invalid"):
     if isinstance(error, _RoundLimit):
         code = "form_guidance_round_limit"
-    return {"status": "failed", "error_code": code, "summary": str(error), "abort_run": True}
+    result = {"status": "failed", "error_code": code, "summary": str(error), "abort_run": True}
+    if isinstance(error, (_FragmentMissing, _UnknownPlanProperties)):
+        result["diagnostics"] = [deepcopy(error.diagnostic)]
+    return result
 
 
 def _check_requirement_budget(data):
@@ -273,8 +300,41 @@ def _freeze_values(item, values):
     item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
 
 
+def _normalize_creation_identity(item):
+    if item["operation"] != "create":
+        return
+    confirmed = []
+    for entry in item.get("confirmed", []):
+        if entry["property"] != "component_name":
+            confirmed.append(entry)
+            continue
+        component = entry["value"]
+        if not isinstance(component, str) or not component.strip():
+            raise ValueError("新增组件的明确类型必须是非空组件名称。")
+        if item.get("component_name") and item["component_name"] != component:
+            raise ValueError("新增组件的明确类型与骨架类型冲突。")
+        item["component_name"] = component
+    item["confirmed"] = confirmed
+    item["properties"] = [prop for prop in item["properties"] if prop != "component_name"]
+
+
+def _group_item_properties(item):
+    item["properties"] = list(dict.fromkeys(_item_property(item, prop) for prop in item["properties"]))
+    known = _known_values(item)
+    item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
+    item["properties"] = list(dict.fromkeys([*item["properties"], *known]))
+    if item["operation"] == "create" and item.get("component_name") in PROPERTY_COMPONENTS:
+        from .creation import BASIC_PROPERTIES
+        registered = set(get_component_rules(item["component_name"]).properties) | BASIC_PROPERTIES
+        unknown = set(item["properties"]) - registered
+        if unknown:
+            raise _UnknownPlanProperties(item, unknown)
+    item["groups"] = _item_groups(item)
+
+
 def _canonical_item(value, host, index):
     item = deepcopy(value)
+    _normalize_creation_identity(item)
     nodes = node_index(host.get("currentSchema", {}))
     node_id = item["node_id"]
     if node_id:
@@ -290,12 +350,8 @@ def _canonical_item(value, host, index):
     for reference in item.get("references", []):
         if reference["node_id"] not in nodes:
             raise ValueError("复制或引用来源必须是真实已有节点。")
-    item["properties"] = list(dict.fromkeys(_item_property(item, prop) for prop in item["properties"]))
-    known = _known_values(item)
-    item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
-    item["properties"] = list(dict.fromkeys([*item["properties"], *known]))
-    groups = _item_groups(item)
-    item.update(itemId=f"component_{index:02d}", groups=groups, fragments=[], completedGroups=0, status="pending")
+    item.update(itemId=f"component_{index:02d}", fragments=[], completedGroups=0, status="pending")
+    _group_item_properties(item)
     return item
 
 
@@ -418,7 +474,7 @@ async def _plan(context, domain_rule):
             "只输出{capability:form.work.plan,slots:{summary,request_intent,mode,items}}，明确表单名保留在可选title。items严格1至20项；超过20项明确失败，不能截断、合并独立字段或遗漏要求。不能输出schema/actions或执行任何写入。",
             "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；items不承载最终字段值。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，不把同一组件分成多项。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
-            "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；properties与confirmed.property使用相同正式语义键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements逐组件完整保留用户的明确值、保留约束、位置及未支持要求；不因能力不足删除要求。属性键按propertyIndex识别，创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config项，不能扫写全部字段。",
+            "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property仅使用propertyIndex中的正式属性语义键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements逐组件完整保留用户的明确值、保留约束、位置及未支持要求；不因能力不足删除要求。属性键按propertyIndex识别，创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config项，不能扫写全部字段。",
             "无表单仍按用户原意给request_intent。仅字段操作=field_change，后续先原生确认才准备草稿；form_creation不需重复场景确认。用途或字段范围未定可填question并保留完整已知要求，由独立回答解释步骤补齐计划，不把平台task_plan当成用户要求。",
             "XLSX必须用excel_source严格复用本轮平台原生解析的真实SOURCE_SCHEMA材料；JSON必须用json_source严格复用本轮平台原生解析的完整JSON文本，不读本地文件或虚构附件。两种来源互斥，已冻结材料不能遗漏或改写。字段说明表保留全部表头/字段行/选项原编码/明确必填，数据表完整表头作候选且最多5行样本只辅助类型，不据样本猜必填、选项、默认值。JSON仅支持已登记的字段子集；内容不完整或含不支持配置整批阻断不返回部分ready。JSON嵌套结构仅在用户明确确认后可提取为平级字段，并保留原始JSON内容。范围未定或材料缺失不能忽略附件走普通生成。多表顺序、子表展平确认、按钮来源name限制及全部20组件上限保持。",
             "知识说明、当前值查询、撤销、删除、移动、转换、容器配置保留原种类及全部要求，不因新工作流静默改成新增或属性修改。"]))
@@ -751,10 +807,7 @@ async def _identity(context, component_index):
                         error = str(failure)
                 else:
                     raise _Stop("incomplete")
-            item["properties"] = list(dict.fromkeys(_item_property(item, prop) for prop in item["properties"]))
-            known = _known_values(item)
-            item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
-            item["groups"] = _item_groups(item)
+            _group_item_properties(item)
         return _completed(data, "已确认当前组件名称和类型，保留全部已知要求。")
     except _Stop as stop:
         return _stop(data, stop)
@@ -874,7 +927,7 @@ def _shape(value, schema):
 def _validate_fragment(ir, item, group, host, group_index, menu):
     if not isinstance(ir, dict) or set(ir) != {"plan_items"} or not isinstance(ir["plan_items"], list) or not ir["plan_items"]:
         raise ValueError("当前组件片段必须且只能包含非空plan_items，不输出最终提案。")
-    entries = ir["plan_items"]
+    entries = deepcopy(ir["plan_items"])
     schemas = {entry["capability"]: entry["slots_schema"] for entry in menu}
     states = [entry for entry in entries if isinstance(entry, dict) and str(entry.get("capability", "")).startswith("proposal.")]
     if any(entry["capability"] == "proposal.no_change" for entry in states) and item["operation"] != "no_change":
@@ -893,6 +946,19 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
         if capability == "form.field.define":
             if len(entries) - len(states) != 1:
                 raise ValueError("一个组件组只允许一个新增字段片段。")
+            from .creation import BASIC_PROPERTIES
+            rules = get_component_rules(item["component_name"])
+            frozen = {key: item[key] for key in ("label", "component_name", "name")
+                      if group_index == 0 and item.get(key) is not None}
+            frozen.update({prop: value for prop, value in _known_values(item).items() if prop in group})
+            present = (set(slots) | set(slots.get("properties", {}))
+                       | {rules.canonical_property(key) for key in slots.get("props", {})})
+            # Restore only omitted frozen values; supplied values still face conflict and duplicate checks.
+            for prop, value in frozen.items():
+                if prop not in present:
+                    bucket = slots if prop in BASIC_PROPERTIES or prop == "component_name" else slots.setdefault("properties", {})
+                    bucket[prop] = deepcopy(value)
+            _shape(slots, schemas[capability])
             for key in ("label", "component_name"):
                 if key in slots and item.get(key) is not None and slots[key] != item[key]:
                     raise ValueError("当前组件片段改写了骨架已明确的标题或类型。")
@@ -947,8 +1013,25 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
         from .components import OPTION_COMPONENTS
         if item["component_name"] in OPTION_COMPONENTS:
             missing.discard("options")  # Native field collection must ask for real missing options.
+        if requires_name(item["component_name"]) and not item.get("name") and "name" not in _known_values(item):
+            missing.discard("name")  # Python assigns an unnamed field after its business title is complete.
+    if not states and missing and item["operation"] == "create":
+        from .creation import BASIC_PROPERTIES
+        from .host import writable_props
+        schema = schemas["form.field.define"]["properties"]
+        allowed = set(schema.get("properties", {}).get("properties", {}))
+        if group_index == 0:
+            allowed.update((BASIC_PROPERTIES - {"name"}) & set(schema) & set(writable_props(
+                item["component_name"], host["capabilities"], creation=True, context=host)))
+        if missing <= allowed:
+            rules = get_component_rules(item["component_name"])
+            labels = "、".join(rules.property_metadata(prop).get("label", prop) for prop in group if prop in missing)
+            states = [{"capability": "proposal.needs_clarification", "slots": {
+                "summary": "当前组件仍缺少业务配置，尚未完成。",
+                "question": f'请补充“{item["label"]}”的{labels}。'}}]
+            entries = states + entries
     if not states and missing and item["operation"] in {"create", "property_changes", "property_query", "form_config"}:
-        raise ValueError("当前组件工作组遗漏明确要求的配置，不能当作部分完成。")
+        raise _FragmentMissing(item, group_index, missing, seen)
     known = _known_values(item)
     actual = {}
     for entry in entries:
@@ -983,7 +1066,7 @@ def _make_pending(item, component_index, group_index, entries):
         for entry in candidates:
             slots = entry["slots"]
             if entry["capability"] == "form.field.define":
-                values.update({key: value for key, value in slots.items() if key in {"required", "placeholder"}})
+                values.update({key: value for key, value in slots.items() if key in {"label", "required", "placeholder"}})
                 if slots.get("options"):
                     values["options"] = slots["options"]
                 values.update(slots.get("properties", {}))
@@ -1394,6 +1477,9 @@ async def _collect_explicit_gap(facade, data, item, pending, host):
     """Use registered business schemas when the missing property is unambiguous."""
     group = item["groups"][pending["group"]]
     known = _known_values(item)
+    if (item["operation"] == "create" and requires_name(item["component_name"])
+            and not item.get("name") and "name" not in known):
+        group = [prop for prop in group if prop != "name"]
     if item["operation"] not in {"create", "property_changes"} or not group or all(prop in known for prop in group):
         return False
     from .creation import BASIC_PROPERTIES, creation_definitions, validate_creation_definition
@@ -1657,29 +1743,46 @@ async def _accept_group(context, component_index, group_index, domain_rule):
         return _failed(error)
 
 
-async def _work_round(context, component_index, round_index, phase, domain_rule):
+async def _advance_work(context, domain_rule):
+    """Drain native work, returning a checkpoint immediately after each model call."""
     try:
         data, _ = _checkpoint(context, resolve=False)
-        if data.get("halt") or data.get("terminalIR") or component_index >= len(data["items"]):
-            return _completed(data, "本工作轮无需处理。")
-        if any(item["status"] != "complete" for item in data["items"][:component_index]):
-            return _completed(data, "前一组件待继续，后续组件未生成。")
-        item = data["items"][component_index]
-        group_index = item["completedGroups"]
-        pending = data.get("pending")
-        if group_index >= len(item["groups"]):
-            return _completed(data, "当前组件全部配置已完成。")
-        if pending and pending["component"] != component_index:
-            raise ValueError("当前工作轮不能处理另一组件的待澄清信息。")
-        if phase == "generate":
-            if pending:
-                return _completed(data, "保留当前未完成片段，下一澄清步骤继续；不重跑模型。")
-            return await _generate_group(context, component_index, group_index, domain_rule)
-        if not pending:
-            return _completed(data, "当前工作轮没有待处理片段。")
-        if phase == "clarify":
-            return await _clarify_group(context, component_index, group_index)
-        return await _accept_group(context, component_index, group_index, domain_rule)
+        for _ in range(MAX_COMPONENTS * (MAX_GROUPS + 1)):
+            if data.get("halt") or data.get("terminalIR"):
+                return _completed(data, "组件工作已停止，等待整批校验交付。")
+            component_index = next((index for index, item in enumerate(data["items"])
+                                    if item["status"] != "complete"), None)
+            if component_index is None:
+                return _completed(data, "全部组件配置已完成，等待整批校验。")
+            item = data["items"][component_index]
+            if data.get("pending") is None and item["operation"] == "create" and (not item.get("label") or not item.get("component_name")):
+                result = await _identity(_PlanContext(context, data), component_index)
+                if result.get("status") != "completed":
+                    return result
+                data = result["output"]
+                if data.get("halt") or data.get("terminalIR"):
+                    return result
+                item = data["items"][component_index]
+            group_index = item["completedGroups"]
+            pending = data.get("pending")
+            if pending is None:
+                return await _generate_group(_PlanContext(context, data), component_index, group_index, domain_rule)
+            if (pending["component"], pending["group"]) != (component_index, group_index):
+                raise ValueError("待澄清片段不属于当前组件配置组。")
+            result = await _clarify_group(_PlanContext(context, data), component_index, group_index)
+            if result.get("status") != "completed":
+                return result
+            data = result["output"]
+            if data.get("halt") or data.get("terminalIR"):
+                return result
+            interpreted = "answer" in data["pending"]
+            result = await _accept_group(_PlanContext(context, data), component_index, group_index, domain_rule)
+            if result.get("status") != "completed" or interpreted:
+                return result
+            data = result["output"]
+            if data.get("pending"):
+                return result
+        raise ValueError("当前组件工作队列未在有界原生步骤内推进，未交付部分草稿。")
     except (Rejected, ValueError, TypeError, KeyError) as error:
         return _failed(error)
 
@@ -1960,22 +2063,11 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
         register(f"form_work_preflight_{round_index}", "继续确认当前业务范围", _preflight)
         register(f"form_work_plan_answer_{round_index}", "解释累计业务范围回答", replan)
     register("form_work_target_confirmation", "核验组件目标", _preflight)
-    for component_index in range(MAX_COMPONENTS):
-        async def identity(context, c=component_index):
-            return await _identity(context, c)
-        register(f"form_component_{component_index + 1:02d}_identity", f"第{component_index + 1}个组件·核心信息", identity)
-        for group_index in range(MAX_WORK_ROUNDS):
-            prefix = f"form_component_{component_index + 1:02d}_group_{group_index + 1:02d}"
-            async def generate(context, c=component_index, g=group_index):
-                return await _work_round(context, c, g, "generate", domain_rule)
-            async def clarify(context, c=component_index, g=group_index):
-                return await _work_round(context, c, g, "clarify", domain_rule)
-            async def accept(context, c=component_index, g=group_index):
-                return await _work_round(context, c, g, "accept", domain_rule)
-            title = f"第{component_index + 1}个组件·第{group_index + 1}组"
-            register(prefix + "_generate", title + "配置生成", generate)
-            register(prefix + "_clarify", title + "问题澄清", clarify)
-            register(prefix + "_accept", title + "草稿汇总", accept)
+    async def advance(context):
+        return await _advance_work(context, domain_rule)
+
+    for index in range(MAX_WORK_STEPS):
+        register(f"form_work_advance_{index + 1:03d}", f"组件配置工作轮{index + 1}", advance)
     register(ASSEMBLE_STEP, "统一校验整批草稿", _assemble)
     register(FORM_PROPOSAL_STEP, "生成表单设计提案", finish, final=True)
     return keys

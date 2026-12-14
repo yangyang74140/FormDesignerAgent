@@ -1,6 +1,7 @@
 """Frozen slot answers must reach the compiler without an LLM rerun."""
 
 from copy import deepcopy
+import hashlib
 import json
 from types import SimpleNamespace
 import unittest
@@ -135,6 +136,14 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         field = first["output"]["fieldSelection"]["fields"][0]
         self.assertRegex(field["name"], r"^input_[a-z0-9]{4}$")
         context.clarification.request.assert_not_awaited()
+
+    def test_pinyin_storage_preserves_complete_original_mapping(self):
+        initials = load_compiler_module("_pinyin_initials").CHARS_BY_INITIAL
+        canonical = json.dumps(initials, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(len(initials), 23)
+        self.assertEqual(sum(map(len, initials.values())), 44348)
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(),
+                         "c113c7f06f8ac82cb33e96db4894e295542bbd9723da3c03f822392cef512697")
 
     def test_component_fallback_normalizes_component_key(self):
         name = field_names.generate_field_name("API", "Input.TextArea", {}, set(), answer_key="example")
