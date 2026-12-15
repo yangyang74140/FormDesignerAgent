@@ -32,6 +32,17 @@ class ProfileSyncTests(unittest.TestCase):
         self.assertEqual(SYNC.render_profiles(source), SYNC.PROFILE_OUTPUT.read_text(encoding="utf-8"))
         self.assertEqual(source, before)
 
+    def test_generated_profile_restores_exact_verified_data_and_references(self):
+        source = export()
+        restored = {}
+        exec(compile(SYNC.render_profiles(source), str(SYNC.PROFILE_OUTPUT), "exec"), restored)
+        self.assertEqual(restored["CAPABILITY_PROFILES"], source["modes"])
+        self.assertEqual(restored["PROFILE_REF"], source["profileRef"])
+        self.assertEqual(restored["PROPERTY_RULES_REF"], source["propertyRulesRef"])
+        self.assertEqual(SYNC.fingerprint({"profileVersion": source["profileVersion"],
+            "propertyRulesRef": restored["PROPERTY_RULES_REF"], "modes": restored["CAPABILITY_PROFILES"]}),
+            source["profileRef"])
+
     def test_object_order_does_not_change_output_or_digest(self):
         def reverse(value):
             if isinstance(value, dict):

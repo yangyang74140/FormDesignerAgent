@@ -7,7 +7,7 @@
 | 问题 | 规范 | 运行时位置 |
 | --- | --- | --- |
 | 动作名称、payload、定位、顺序与失败 | [表单动作](./actions.md) | `form_generation/action_rules/` |
-| 未应用提案续改、基准、快照与保留动作 | [续改契约](./actions.md#未应用提案续改139) | `proposal_revision.py`、需求分析及提案编译入口 |
+| 未应用提案续改、基准、快照与保留动作 | [续改契约](./actions.md#未应用提案续改1311) | `proposal_revision.py`、`component_workflow.py` 规划及共享工作步骤、提案编译入口 |
 | 组件列表、组件属性与单项规则知识说明 | [说明查询契约](./properties.md#组件与属性知识说明2026-11-30) | `form_generation/reference.py`、组件注册规则 |
 | 公共属性、面板标准中文名、语义值、授权、清空与依赖 | [属性规则](./properties.md) | `form_generation/components/common.py`、`registry.py`、`properties.py` |
 | 哪些组件支持生成或属性修改 | [组件目录](./components/README.md) | `form_generation/components/` |
@@ -30,6 +30,7 @@
 ```text
 form_generation/
 ├── proposal.py          # 统一编译入口、字段动作编译与顺序
+├── component_workflow.py # 稳定骨架、逐组件独立步骤、当前缺口澄清与整批汇总
 ├── properties.py        # 属性提案编排、宿主授权、批次依赖
 ├── drafts.py            # 单一动作草稿、动作 ID 与依赖结构校验
 ├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验

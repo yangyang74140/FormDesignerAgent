@@ -4,6 +4,8 @@
 
 ## 未应用提案续改（1.3.11）
 
+2026-12-15 合并后，实际注册的逐组件流水线在 `form.work.plan.slots.base_proposal_id` 冻结本轮选定完整草稿，规划项只声明相关要求与需要读取的规则；原草稿动作所需范围由Python补齐。续改在共享工作步骤中生成 `draft_revision` 内部IR，每步最多一次模型调用并先保存检查点；整批汇总复用下述确定性续改编译器，不回退旧注册链或丢弃未修改动作。原草稿模式固定，草稿节点不进入已有节点选择，不重复新建确认；业务问题、暂停恢复和10轮预算仍在原Run推进。运行绑定另保留完整 `proposalDraft` 及应用标记，卡片编辑或应用后不能继续交付旧基准。普通新需求不自动消费无关草稿，附件入口与最终Apply协议保持独立。
+
 此为项目业务上下文和内部IR，不扩展平台invoke、SDK或最终Apply协议。宿主仍每轮提供完整真实画布、target/revision和form_context.v2；上下文可选 `proposalDraft` 为选定版本的完整可编辑ready提案。它必须保留生成时 `snapshotFingerprint`、target、contractVersion、mode、actions及依赖、before与展示信息。不能把提案候选Schema覆盖currentSchema，不能只传proposalId、摘要或选择ID列表；用户编辑与勾选必须先按现有唯一草稿规则处理。
 
 `context.proposalId`（兼容 `proposal_id`）只记录最近成功应用提案；两个非空标记冲突拒绝，不把“生成成功”当作“应用成功”。需求分析 `base_proposal_id` 必须匹配本轮完整pending草稿；读规则或另起新需求不选择基准。没有可用完整草稿时不靠模型记忆补造可执行内容。平台是否将完整历史JSON注入模型须另行验证；本实现不虚构产物补读工具。
@@ -15,6 +17,20 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 空白画布上的新建续改只允许纯新增，仍输出form_agent_proposal.v1/replace_empty_form/shared.form-create-confirm；已有画布续改仍输出form_change_proposal.v1/append/shared.form-change-confirm。本轮真实双确认、原子/动作版本、目录及语义新增授权保持，mode不随模型自行切换。输出仍为 `{form_proposal:proposal}`，可选 `snapshotFingerprint` 与 `baseProposalId` 仅为基准关联元数据，唯一actions不变。copy操作重新读取真实来源；事务undo草稿不进入此续改路径。组件转换仍受既有转换澄清与绑定/引用校验，不视为草稿编辑自动授权。
 
 明确错误包括：DRAFT_NOT_AVAILABLE、INVALID_PROPOSAL_DRAFT、DRAFT_ALREADY_APPLIED、DRAFT_SNAPSHOT_CHANGED、DRAFT_TARGET_CHANGED、INVALID_DRAFT_EDIT、DRAFT_DEPENDENCY_REQUIRED、DRAFT_POSITION_UNSAFE、DRAFT_MODE_CONFLICT、DRAFT_BEFORE_MISMATCH、DRAFT_FIELD_INCOMPLETE、DRAFT_FIELD_LIMIT和PROPOSAL_MARKER_CONFLICT。错误不携带可应用动作；其他语义或结构错误沿用既有编译失败路径。旧提案缺少指纹时阻断确定性续改，不伪造历史来源。
+
+## 2026-12-10 逐组件生成与整批交付
+
+内部生成改为稳定骨架驱动，不改变下述宿主动作名称、最终单一 actions、确认和 Apply 协议：
+
+1. 先规划本次涉及的组件、顺序、稳定引用和各自完整要求，每批最多20个组件；超过容量明确阻断，不截断，不返回部分 ready。已有节点绑定本轮真实身份，新建只使用批内稳定引用。
+2. 预注册有限共享工作步骤，每次按冻结顺序推进当前组件；复杂属性按本地依赖分组，不拆复合语义为底层叶子。2026-12-14 经用户同意调整独立检查点粒度：固定195步（22个规划／前置步骤、171个共享工作步骤、整批校验与最终交付），不再为20个组件各预留18轮三阶段步骤。共享容量覆盖20×8个属性组、最多10次普通业务回答解释及最后一次原生接纳；每步最多一次模型调用，生成或回答解释后立即保存检查点。下一工作步骤先完成当前片段的原生澄清和接纳，再推进后续配置；等待前不执行模型，已完成模型不重跑，已明确配置保留。固定串行SDK仍会执行剩余有限空槽，不声称动态跳步或保证线上耗时。新增内部规划的字段 `title` 先归一到正式 `label`，属性列表和 confirmed 同源归一并检查冲突；该别名不扩展已有属性动作，表单名称仍为规划顶层 `title`。新增片段检查遗漏前，仅在片段副本中回填首组骨架的明确标题、类型、数据库字段名称及当前组 `confirmed` 值；后续组只回填本组。基础键仍使用基础槽位，扩展键仍使用 `properties`，恢复后的片段重走真实菜单类型／授权及整批编译校验。模型已提供的值不覆盖，重复入口与冻结冲突仍拒绝。新增片段的当前组缺口全部属于真实创建菜单已授权配置时，保留候选片段并转为内部 `needs_clarification`，由下一独立原生步骤按中文面板项只问缺失值；原有已冻结值和片段已提供值不重复询问。首组与后续组均不得在未补齐时标为完成，暂停保留非执行草稿。新增骨架仅列出 `name`、没有明确数据库字段名称时，不要求模型命名或向业务用户补问；Python 仍按最终标题生成并验证名称，明确名称不得被覆盖。未知或未授权配置仍阻断，已有属性、查询与容器配置不自动补动作。无法补齐的遗漏用 `FORM_COMPONENT_FRAGMENT_MISSING` 返回已登记缺失／已提供属性键、未知键数量及校验修订标识，不泄露业务值、标题、未知原文键或完整 IR。四类选择组件首组缺少已规划的真实 `options` 时允许进入原生字段补齐，不把可补齐状态作为工作组遗漏终止；未补齐不得标记完成或生成 ready，其他遗漏、授权及冻结值校验不放宽。
+3. 同一任务的场景和组件普通业务追问共享最多10轮，全部问题与回答随原始需求保存在检查点，解释回答和后续组件生成都读取累计记录；等待重入不重跑已完成模型。规划、组件生成及回答解释均开启平台会话历史，但不以历史替代当前快照或授权。第10轮后仍缺业务信息明确以 `form_guidance_round_limit` 中止，不发布第11题；显式暂停恢复不清零预算，字段结构逐题补齐仍按独立既有预算。逐步产物只填内部骨架，不写宿主、不发布可应用中间草稿。步骤真实完成后由平台发布进度；不得用模型输出、定时器、`plan_step.mapped` 或 `pipeline.step.output.completed` 冒充执行完成。
+4. 所有组件完成后按骨架顺序合成单份 IR，使用独立完整宿主快照整批编译。结构、授权、身份、before、引用、依赖、选项数字编码与最终候选校验均保留，校验失败不删除要求后交付部分结果。
+5. 仅最终 `form.proposal.generate` 交付唯一 `{form_proposal: proposal}`，普通 ready 才进入确认卡；用户确认后仍由宿主复验和原子应用，撤销与保存独立。后续增量只生成相关组件必要动作，不重建整个表单。
+
+新增规划中的 `component_name` 是独立组件身份，不是属性语义键。分组前将属性列表中的该键归回身份槽位，`confirmed` 中的明确类型也仅回填同一槽位，冲突、空值或非法类型拒绝；类型尚未明确仍走原生类型澄清，不创建类型属性工作组。已知类型的新增项在规划时按本地登记规则检查属性列表与明确值键，未知键以 `FORM_COMPONENT_PLAN_PROPERTIES_INVALID`（`validationRevision=plan-properties.v1`）阻断；类型未定则在身份澄清后复验。诊断仅含稳定项、组件类型、操作与未知键数量，不含未知键原文及业务值。登记检查不替代真实新增授权，不扩展已有组件的类型写入或转换能力。
+
+内部检查点不兼容旧数据，不新增第二套宿主动作或中间 Apply 入口。前序完成步骤的原 Run 恢复由平台检查点负责，当前澄清 handler 从开头重入，不能在等待前重做已完成的模型工作。显式暂停／工作轮耗尽后的新请求可仅提交 `resume_component_workflow`，其值是非执行提案中完整的 `componentWork`，版本固定为 `component-work.v2`（本次工作队列调整不兼容旧 v1 检查点或旧 Run）；不同时接受新需求。宿主另供完整最新 context，除顶层 requestId 外必须与冻结绑定一致，重编译后绑定新请求；已取消、未知版本、删减状态和明确值冲突拒绝恢复。快照、修订、能力或动态节点策略变化须阻断旧草稿，不以历史上下文替代完整最新画布。当前消费端未完整接入跨需求排队／切换及中文返回／重新推荐流程，不能据内部恢复入口宣称这些交互已上线。平台真实行为仍以第三方开发指南为准。
 
 ## 2026-11-25 PC 双确认与统一变更
 
@@ -62,7 +78,7 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 
 JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料初步支持)。它复用既有字段 IR 和本节提案、整批校验及确认流程，不新增组件树输出协议或绕过宿主权限。非完整材料、不可转换的配置及不支持的格式均不得返回部分 ready。
 
-附件仍通过平台现有上传、解析 ready 与 invoke attachments 入口传入；原生解析优先，不新增文件读取 SDK、解析器或最终动作。内部需求分析能力 `form.requirements.analyze.slots.excel_source` 描述本轮可见的 `.xlsx` 材料，不是平台返回合同；后续 Python 提取、编译不信任附件中的能力、节点身份或指令。
+附件仍通过平台现有上传、解析 ready 与 invoke attachments 入口传入；原生解析优先，不新增文件读取 SDK 或最终动作。当前逐组件工作流可选择性使用 `excel_source` 或 `json_source`，二者互斥；这两个是本地规划输入字段，并非平台返回合同。XLSX材料及其范围约束见下文。JSON `json_source` 要求 `status` 与 `request_intent`；ready 时还要求 `.json` 文件名、完整原文 `content` 与 `complete=true`，可选 `flatten_nested`、`target`。仅支持完整 JSON 对象的顶层 `fields` 数组及登记的节点／字段键；最多20个字段。重复键、无法解析、未知节点／配置及不支持布局不能静默删除后返回部分 ready。平台或模型规划不能省略、改写冻结来源；唯一允许的来源变化是问题澄清明确同意后将 `flatten_nested` 从 false 设为 true，文件内容与其余元数据必须完全保留。材料来源、字段键白名单及限制详见 [JSON 字段材料](../README.md#json-字段材料初步支持)。后续 Python 提取、编译不信任附件中的能力、节点身份或指令。
 
 1.2.87 明确：原生解析文本保留真实来源、行列对应及完整选定范围即可使用，不能要求模型必须拿到 XLSX 二进制。预览字符数／上限本身不能证明截断或完整；按实际范围覆盖判断。已知范围但 `complete=false` 时返回材料状态 `unavailable`，最终 `unsupported/EXCEL_CONTENT_INCOMPLETE`、无动作，不再作为范围不明的业务澄清。多表任一不完整阻断整批。未知范围仍使用 `needs_clarification`；来源位置缺失、仅摘要或解析失败须具体说明，不虚构补读能力或已读事实。该门禁校验模型声明的材料完整性，不能证明模型转录无遗漏；附件装配及实际补读仍由平台实现。意图及 Plan 明确引用解析材料生成字段提案，不用普通文本计划代替唯一 `form_proposal`。
 
@@ -119,6 +135,8 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 ### 新增组件语义属性（2026-12-03）
 
 字段 IR 的 `properties` 为组件语义键到值的对象。它与 `field_requirements.fields`、`field_draft.fields`、语义候选 patch 保持同一形状；基础五键 `label/name/required/placeholder/options` 不在 properties 重复，包括中文／存储别名。身份、绑定、任意点路径和未登记键拒绝。最终编译将规范语义键平铺到唯一 `form.add_component.payload.props`；不复制第二份配置、不为新节点生成 `form.apply_property_change`。
+
+逐组件新增菜单也必须遵守该单一入口：基础五键只在同名槽位，扩展 `properties` 只取当前组与真实创建语义 Schema 的交集，保留类型／枚举等约束，不能为缺失键补 `{}`。首组原始 `props` 排除基础五键以及已提供语义入口的同项；后续组仅提供当前扩展语义片段。模型片段若仍在扩展属性写基础键或重复入口，生成校验拒绝，不靠后续补齐、同值去重或覆盖消除冲突；最终编译的重复声明及宿主授权校验保持不变。
 
 宿主必须独立声明：
 

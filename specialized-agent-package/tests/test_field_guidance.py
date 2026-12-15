@@ -1,6 +1,7 @@
-"""Frozen slot answers must reach the registered compiler without an LLM rerun."""
+"""Frozen slot answers must reach the compiler without an LLM rerun."""
 
 from copy import deepcopy
+import hashlib
 import json
 from types import SimpleNamespace
 import unittest
@@ -135,6 +136,14 @@ class FieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
         field = first["output"]["fieldSelection"]["fields"][0]
         self.assertRegex(field["name"], r"^input_[a-z0-9]{4}$")
         context.clarification.request.assert_not_awaited()
+
+    def test_pinyin_storage_preserves_complete_original_mapping(self):
+        initials = load_compiler_module("_pinyin_initials").CHARS_BY_INITIAL
+        canonical = json.dumps(initials, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(len(initials), 23)
+        self.assertEqual(sum(map(len, initials.values())), 44348)
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(),
+                         "c113c7f06f8ac82cb33e96db4894e295542bbd9723da3c03f822392cef512697")
 
     def test_component_fallback_normalizes_component_key(self):
         name = field_names.generate_field_name("API", "Input.TextArea", {}, set(), answer_key="example")
@@ -284,13 +293,9 @@ class RegisteredFieldGuidanceTests(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
 
-    async def test_registered_pipeline_freeze_answer_compile_no_second_generation(self):
-        builder = MagicMock()
-        for method in ("use_replace_intent", "use_plan", "output_structured", "pipeline_step", "output_pipeline"):
-            getattr(builder, method).return_value = builder
-        with patch.object(self.agent, "create_external_agent", return_value=builder):
-            self.agent.register_agent(SimpleNamespace())
-        steps = [call.kwargs["handler"] for call in builder.pipeline_step.call_args_list]
+    async def test_frozen_field_helpers_freeze_answer_compile_no_second_generation(self):
+        steps = [self.agent.prepare_form_requirement, self.agent.collect_guidance,
+                 self.agent.generate_confirmed_proposal]
         context = FieldGuidanceTests().context()
         context.clarification.request_group.side_effect = lambda **kw: answer_inline(kw["questions"], "家属联系人")
         context.inputs = "在事由后加联系人和备注，称谓和提示尚未确定"

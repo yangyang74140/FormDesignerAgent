@@ -2,6 +2,7 @@
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 
 from compiler_package import load_fixture_compiler_module
 from test_form_field_list import blank_context, assert_non_executable
@@ -218,6 +219,198 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         test_compact_context.RealDemandPipelineTests.setUpClass.__func__(cls)
+
+    def registered_runner(self, host, original, responses, *, answers=(), base=True, work_item=None):
+        from test_component_workflow import ComponentWorkflowTests, item, plan
+        work_plan = plan(work_item or item(label="报销类型", properties=["label"]),
+                         **({"base_proposal_id": original["proposalId"]} if base else {}))
+        run = ComponentWorkflowTests().runner(work_plan, responses, context=host, answers=answers)
+        builder = MagicMock()
+        with patch.object(self.agent, "create_external_agent", return_value=builder):
+            self.agent.register_agent(SimpleNamespace())
+        run.registrations = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
+        run.keys = builder.output_pipeline.call_args.kwargs["steps"]
+        return run
+
+    async def finish_registered(self, run):
+        from test_component_workflow import ComponentWorkflowTests
+        return await ComponentWorkflowTests().finish(run)
+
+    async def test_registered_shared_queue_preserves_blank_and_existing_pending_drafts(self):
+        for blank in (False, True):
+            with self.subTest(blank=blank):
+                host = profile_host()
+                if blank:
+                    host["currentSchema"]["fields"] = []
+                    host["canvas"]["isBlank"] = True
+                    host["selection"] = {}
+                original = generate(host)
+                host["proposalDraft"] = deepcopy(original)
+                host["proposalDraft"]["actions"][1]["display"]["selectedByDefault"] = False
+                host["requestId"] = "registered-follow-up"
+                before = deepcopy(host)
+                payload = deepcopy(original["actions"][0]["payload"])
+                payload["props"].update(label="类型", required=True)
+                ir = revision_ir(original, [{"action_id": original["actions"][0]["actionId"], "payload": payload}])
+                run = self.registered_runner(host, original, [ir])
+                result = await self.finish_registered(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+                self.assertEqual(proposal["mode"], original["mode"])
+                self.assertEqual(proposal["actions"][0]["payload"], payload)
+                self.assertEqual(proposal["actions"][1]["payload"], original["actions"][1]["payload"])
+                self.assertFalse(proposal["actions"][1]["display"]["selectedByDefault"])
+                self.assertEqual(host, before)
+                self.assertEqual(len(run.keys), 195)
+                self.assertEqual(len(run.calls), 2)
+                self.assertTrue(all(call["include_conversation_context"] for call in run.calls))
+                self.assertTrue(all(call["output_type"] == "internal" for call in run.calls))
+                run.step.clarification.request.assert_not_awaited()
+                run.step.event_publisher.assert_awaited_once()
+
+    async def test_registered_property_revision_keeps_before_and_unmodified_action(self):
+        from test_component_workflow import item
+        host = profile_host()
+        original = self.agent.compile_form_proposal(
+            property_ir(change("label", "报销类型"), change("required", True)), host)["output"]["form_proposal"]
+        host["proposalDraft"] = deepcopy(original)
+        host["requestId"] = "registered-property-follow-up"
+        payload = deepcopy(original["actions"][0]["payload"])
+        payload["value"] = "类型"
+        run = self.registered_runner(host, original,
+            [revision_ir(original, [{"action_id": original["actions"][0]["actionId"], "payload": payload}])],
+            work_item=item("property_changes", label="原姓名", node="existing", properties=["label"]))
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"], payload)
+        self.assertEqual(proposal["actions"][0]["preconditions"], original["actions"][0]["preconditions"])
+        self.assertEqual(proposal["actions"][1]["payload"], original["actions"][1]["payload"])
+
+    async def test_registered_removal_and_addition_recompile_the_complete_batch(self):
+        for remove_all in (False, True):
+            with self.subTest(remove_all=remove_all):
+                host = profile_host()
+                original = generate(host)
+                host["proposalDraft"] = deepcopy(original)
+                removed = original["actions"] if remove_all else original["actions"][:1]
+                additions = [] if remove_all else [{"capability": "form.add_component", "slots": {"payload": {
+                    "clientRef": "extra", "componentName": "Input", "props": {"label": "用途", "name": "purpose"},
+                    "target": {"kind": "root", "index": original["actions"][-1]["payload"]["target"]["index"]}}}}]
+                run = self.registered_runner(host, original, [
+                    revision_ir(original, removed=[action["actionId"] for action in removed], additions=additions)])
+                result = await self.finish_registered(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+                if remove_all:
+                    self.assertEqual(proposal["status"], "no_change")
+                    assert_non_executable(self, proposal)
+                else:
+                    self.assertEqual(proposal["status"], "ready", proposal)
+                    self.assertEqual(len(proposal["actions"]), 2)
+                    self.assertTrue(all(action["action"] == "form.add_component" for action in proposal["actions"]))
+
+    async def test_registered_revision_cannot_drop_or_switch_selected_baseline(self):
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        for mutate in (
+            lambda ir: ir["plan_items"][0]["slots"].pop("draft_revision"),
+            lambda ir: ir["plan_items"][0]["slots"]["draft_revision"].update(proposal_id="other"),
+        ):
+            ir = revision_ir(original)
+            mutate(ir)
+            run = self.registered_runner(host, original, [ir])
+            result = await self.finish_registered(run)
+            self.assertEqual(result["status"], "failed", result)
+            run.step.event_publisher.assert_not_awaited()
+
+    async def test_registered_revision_rejects_stale_baseline_and_midrun_draft_changes(self):
+        from test_component_workflow import ComponentWorkflowTests
+        for when in ("before", "after-plan", "after-generation"):
+            with self.subTest(when=when):
+                host = profile_host()
+                original = generate(host)
+                host["proposalDraft"] = deepcopy(original)
+                if when == "before":
+                    host["target"]["revision"] = "changed"
+                run = self.registered_runner(host, original, [revision_ir(original)])
+                if when != "before":
+                    helper = ComponentWorkflowTests()
+                    limit = run.keys.index("form_work_advance_001") + 1 if when == "after-generation" else 1
+                    for key in run.keys[:limit]:
+                        result = await helper.run_step(run, key)
+                        self.assertEqual(result["status"], "completed", result)
+                    run.keys = run.keys[limit:]
+                    run.step.context["proposalDraft"]["actions"][0]["payload"]["props"]["label"] = "卡片新编辑"
+                result = await self.finish_registered(run)
+                self.assertEqual(result["status"], "failed", result)
+                run.step.event_publisher.assert_not_awaited()
+
+    async def test_registered_revision_clarifies_in_same_run_and_keeps_answer_history(self):
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        clarification = {"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
+            "request_intent": "field_change", "summary": "需要确认标题", "question": "新的标题是什么？"}}]}
+        payload = deepcopy(original["actions"][0]["payload"])
+        payload["props"]["label"] = "类型"
+        run = self.registered_runner(host, original, [clarification,
+            revision_ir(original, [{"action_id": original["actions"][0]["actionId"], "payload": payload}])],
+            answers=[{"kind": "text", "text": "类型"}])
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(run.calls), 3)
+        self.assertEqual(run.calls[-1]["input_data"]["clarification_history"],
+                         [{"question": "新的标题是什么？", "text": "类型"}])
+        run.step.clarification.request.assert_awaited_once()
+        run.step.event_publisher.assert_awaited_once()
+
+    async def test_registered_new_request_ignores_unrelated_pending_draft(self):
+        from test_component_workflow import creation
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        host["proposalDraft"]["snapshotFingerprint"] = "unrelated-stale"
+        run = self.registered_runner(host, original, [creation("报销类型")], base=False)
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 1)
+        self.assertNotIn("baseProposalId", proposal)
+
+    async def test_registered_revision_pause_and_resume_preserve_question_and_baseline(self):
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        clarification = {"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
+            "request_intent": "field_change", "summary": "需要确认标题", "question": "新的标题是什么？"}}]}
+        run = self.registered_runner(host, original, [clarification, revision_ir(original)],
+            answers=[{"kind": "selected", "selected_option_id": "workflow:pause"}, {"kind": "text", "text": "保持原样"}])
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "needs_clarification")
+        self.assertEqual(proposal["question"], "新的标题是什么？")
+        assert_non_executable(self, proposal)
+        self.assertEqual(len(run.calls), 2)
+        run.step.inputs = {"resume_component_workflow": deepcopy(proposal["componentWork"])}
+        run.step.context["requestId"] = "resumed-revision"
+        run.step.event_publisher.reset_mock()
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+        self.assertEqual(len(proposal["actions"]), 2)
+        self.assertEqual(len(run.calls), 3)
 
     async def test_analysis_and_generation_use_pending_draft_with_real_v2_context(self):
         host = profile_host()

@@ -86,19 +86,23 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())
         steps = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
-        self.assertEqual(list(steps)[:5], [self.agent.ANALYZE_STEP, self.agent.PREPARE_STEP, self.agent.GUIDANCE_STEP,
-                                          self.agent.CONFIRMED_ANALYZE_STEP, self.agent.VALIDATE_STEP])
+        self.assertEqual(next(iter(steps)), "form_work_plan")
         self.assertEqual(list(steps)[-1], self.agent.FORM_PROPOSAL_STEP)
-        self.assertEqual(steps[self.agent.ANALYZE_STEP]["input_from"], "original_input")
-        self.assertEqual(steps[self.agent.ANALYZE_STEP]["output_type"], "internal")
-        self.assertEqual(steps[self.agent.PREPARE_STEP]["input_from"], "previous_step")
-        self.assertEqual(steps[self.agent.CONFIRMED_ANALYZE_STEP]["output_type"], "internal")
-        self.assertEqual(steps[self.agent.CONFIRMED_ANALYZE_STEP]["input_from"], "previous_step")
-        self.assertEqual(steps[self.agent.PREPARE_STEP]["output_visibility"], "internal")
-        self.assertEqual(steps[self.agent.GUIDANCE_STEP]["input_from"], "previous_step")
-        self.assertEqual(steps[self.agent.GUIDANCE_STEP]["output_visibility"], "internal")
-        self.assertEqual(steps[self.agent.VALIDATE_STEP]["output_visibility"], "internal")
-        self.assertEqual(steps[self.agent.VALIDATE_STEP]["input_from"], "previous_step")
+        self.assertEqual(steps["form_work_plan"]["input_from"], "original_input")
+        self.assertIn("form_work_assemble", steps)
+        self.assertNotIn(self.agent.PREPARE_STEP, steps)
+        legacy_handlers = {self.agent.prepare_form_requirement, self.agent.collect_guidance,
+                           self.agent.analyze_confirmed_requirement, self.agent.prepare_confirmed_requirement,
+                           self.agent.generate_confirmed_proposal}
+        self.assertTrue(all(entry["handler"] not in legacy_handlers for entry in steps.values()))
+        for key, entry in steps.items():
+            if key != "form_work_plan":
+                self.assertEqual(entry["input_from"], "previous_step")
+            if key != self.agent.FORM_PROPOSAL_STEP:
+                self.assertEqual(entry["output_type"], "internal")
+                self.assertEqual(entry["output_visibility"], "internal")
+            self.assertEqual(entry["reasoning_visibility"], "trace_only")
+            self.assertEqual(entry["timeout_ms"], 120000)
         step = steps[self.agent.FORM_PROPOSAL_STEP]
         self.assertEqual(step["output_visibility"], "final_artifact")
         self.assertEqual(step["reasoning_visibility"], "trace_only")

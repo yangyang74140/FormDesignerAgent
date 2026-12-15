@@ -37,10 +37,51 @@ class PackagingTests(unittest.TestCase):
             for path in files
         }
         contents.update(overrides or {})
-        with zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for name, content in contents.items():
                 if name not in omitted:
                     archive.writestr(prefix + name, content)
+
+    def test_upload_archive_stays_under_the_platform_size_limit(self):
+        self.write_archive()
+        self.assertLess(self.archive_path.stat().st_size, PACKAGING.MAX_ARCHIVE_SIZE_BYTES)
+        PACKAGING.validate_archive(self.archive_path)
+
+    def test_upload_request_includes_multipart_envelope(self):
+        self.write_archive()
+        boundary = "----WebKitFormBoundary" + "X" * 48
+        filename = "specialized-agent-package-1.3.11.zip"
+        prefix = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+                  'Content-Type: application/zip\r\n\r\n').encode()
+        suffix = f'\r\n--{boundary}--\r\n'.encode()
+        request_size = len(prefix) + self.archive_path.stat().st_size + len(suffix)
+        self.assertLess(request_size, 1024 * 1024, "ZIP-only size checks miss HTTP 413 multipart overhead")
+        self.assertGreaterEqual(1024 * 1024 - self.archive_path.stat().st_size, 32 * 1024)
+
+    def test_archive_budget_reserves_upload_envelope_at_boundary(self):
+        for offset in (-1, 0):
+            with self.subTest(offset=offset):
+                self.write_archive()
+                filename = "padding.bin"
+                overhead = 76 + 2 * len(filename.encode())
+                padding = PACKAGING.MAX_ARCHIVE_SIZE_BYTES + offset - self.archive_path.stat().st_size - overhead
+                self.assertGreater(padding, 0)
+                with zipfile.ZipFile(self.archive_path, "a", compression=zipfile.ZIP_STORED) as archive:
+                    archive.writestr(filename, b"x" * padding)
+                self.assertEqual(self.archive_path.stat().st_size, PACKAGING.MAX_ARCHIVE_SIZE_BYTES + offset)
+                self.assertLess(self.archive_path.stat().st_size, PACKAGING.MAX_UPLOAD_REQUEST_SIZE_BYTES)
+                if offset == 0:
+                    with self.assertRaisesRegex(ValueError, "reserve 32768 bytes for multipart"):
+                        PACKAGING.validate_archive(self.archive_path)
+                else:
+                    PACKAGING.validate_archive(self.archive_path)
+
+    def test_rejects_archive_at_the_platform_size_limit(self):
+        self.write_archive()
+        with zipfile.ZipFile(self.archive_path, "a", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("overflow.bin", b"x" * PACKAGING.MAX_ARCHIVE_SIZE_BYTES)
+        with self.assertRaisesRegex(ValueError, "upload archives must be smaller than"):
+            PACKAGING.validate_archive(self.archive_path)
 
     def test_upload_archive_loads_entrypoint_in_two_revision_namespaces(self):
         self.write_archive()
@@ -99,8 +140,16 @@ class PackagingTests(unittest.TestCase):
                 self.assertIs(definition.compile_form_proposal, compiler.compile_form_proposal)
                 self.assertTrue(str(bootstrap.__file__).startswith(str(self.archive_path)))
                 context = SimpleNamespace()
+                first_step = len(builder.pipeline_step.call_args_list)
                 bootstrap.register_specialized_agent(context)
                 sdk.create_external_agent.assert_called_with(context)
+                steps = [call.kwargs for call in builder.pipeline_step.call_args_list[first_step:]]
+                self.assertEqual(steps[0]["key"], "form_work_plan")
+                self.assertEqual(steps[-1]["key"], "form.proposal.generate")
+                self.assertTrue(all(entry["output_visibility"] == "internal" for entry in steps[:-1]))
+                self.assertEqual(steps[-1]["output_visibility"], "final_artifact")
+                self.assertEqual(builder.output_pipeline.call_args.kwargs["steps"],
+                                 [entry["key"] for entry in steps])
                 from test_form_field_list import blank_context
 
                 async def generate(**kwargs):

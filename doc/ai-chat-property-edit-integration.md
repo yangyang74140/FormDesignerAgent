@@ -51,6 +51,16 @@ ai-chat 公开 `ChatSessionProps.onFormProposalDraftChange?: (event: FormProposa
 
 组件目录缺失、空可写属性、未知属性或处理器缺失必须明确拒绝，summary/diagnostics 说明原因，不交付部分动作。例如未声明禁用语义时说明“姓名可使用 Input，但暂时还不支持禁用”，不得猜 disabled/readOnly 或用权限配置替代，也不能忽略用户要求后返回 ready。真实模型的语义识别与平台事件透传仍需验收。
 
+## 2026-12-10 逐组件生成检查点接入
+
+Agent 1.3.0 改为稳定骨架与预注册的逐组件／属性依赖组步骤，每批最多20个组件。内部生成与澄清结果均为 `internal`，不含可应用的 `form_proposal`，不触发逐项 Apply；全部完成后由现有编译器整批生成唯一最终确认草稿。内部旧数据不兼容，最终动作、确认组件和 Apply 通道不变。新内部暂停／续跑入口及首版未完全迁入的跨需求交互见[包说明](../specialized-agent-package/README.md#130-逐组件检查点流程)；其存在不表示消费端已提供暂停恢复按钮或跨需求工作图。
+
+平台线上将步骤状态折叠为 `status.update`，以 `payload.source_event_type=pipeline.step.started/resumed/completed/failed` 区分；原始历史事件可直接使用对应事件名。真实已留流样例中的 `payload.pipeline_key` 与 `payload.step_key` 共同定位步骤，`title/step_title/status_title` 与 `summary` 提供展示文案。仅 `pipeline_key=form_proposal_generation` 的步骤进入此流程进展；计划映射、模型输出、日志和 `pipeline.step.output.completed` 不作为执行完成。预注册但本轮无需处理的槽位不能标成新增组件数量，也不把流水线完成冒充用户已经确认或宿主已经应用。
+
+最终步骤仍为 `form.proposal.generate`，唯一 `form.proposal.completed` 与最终 `{form_proposal:proposal}` 仍走现有确认卡。ai-chat 对同一 actions 编辑、勾选后提交 `{proposal}` 或 bridge 的 `{proposal,applyRequestId}`；宿主独立复验最新 revision、before、能力、依赖、引用和最终候选，再一次提交和一步撤销，不自动保存。
+
+指定设计器本轮核对无需业务修改：最新请求仍经 `form_context.v2` 携完整画布；中间步骤没有最终提案入口，prepare/preview 不写 Store。其5个聚焦文件129测试、类型检查与设计器构建通过。ai-chat 已接入真实步骤状态及公开状态块的历史恢复，runtime216项、5组定向124项及类型检查通过，10个改动文件格式检查通过；全仓格式检查仍有未修改的 `component-list-test.json` 既有失败。本地组件调试页“确认方案 → 预览逐组件执行”可使用模拟平台事件演示，仅最后一张确认卡且未连宿主时禁用 Apply。源码／事件夹具回归不代表平台模型、检查点持久化与线上三端已经验收或部署；试用时需上传激活匹配 Agent 包并加载更新聊天构建。
+
 ## 2026-12-08 级联选择中文差异展示
 
 Agent 将 CascaderSelect 隐藏配置 changeOnSelect 的展示名与真实宿主语义目录统一为“允许选择中间节点”，为 options/defaultValue 分别提供通用 `tree-options`／`tree-default` 格式，不在 ai-chat 建组件翻译字典。数据源按真实 label 显示完整叶子路径、顺序与禁用标记，默认值逐级匹配真实类型的业务 value，显示中文标签路径；不展示 code 等内部元数据，也不擅自翻译已有英文标签。变更前使用同节点同组件的冻结树，无快照才使用 options 动作 before；变更后使用同批唯一 options 动作最终树，随当前草稿重新投影。缺真实树、歧义、禁用、不完整路径或非法结构整体原值回退。
