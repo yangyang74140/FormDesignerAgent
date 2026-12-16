@@ -135,8 +135,6 @@ class ExcelExtractionTests(unittest.TestCase):
             (lambda raw: raw["tables"][1].update(complete=False), "unavailable"),
             (lambda raw: raw["tables"][1]["rows"][0].__setitem__(5, "男、其他"), "needs_clarification"),
             (lambda raw: raw["tables"][1]["rows"][1].__setitem__(3, "未知控件"), "unsupported"),
-            (lambda raw: raw["tables"][1].update(rows=[
-                ["业务表", f"字段{i}", f"field{i}", "单行文本", 200, ""] for i in range(19)]), "unsupported"),
         ):
             raw = import_template_source()
             change(raw)
@@ -188,7 +186,6 @@ class ExcelExtractionTests(unittest.TestCase):
             (source(columns=["字段名称", "类型", "监控字段"], rows=[["姓名", "单行文本", "身份"]]), "unsupported"),
             (source(rows=[["姓名", "单行文本", "是", "", "=SOME_FORMULA()"]]), "unsupported"),
             (source(rows=[]), "needs_clarification"),
-            (source(rows=[["字段" + str(i), "单行文本", "", "", ""] for i in range(21)]), "unsupported"),
         ]
         for raw, status in cases:
             with self.subTest(raw=raw):

@@ -146,6 +146,38 @@ def _identities(items: list[dict[str, Any]]) -> None:
             reject("INVALID_OPTIONS", "选项 primaryKey 和业务 value 必须为真实且唯一的非空字符串。")
 
 
+def _default_values(node: Mapping[str, Any], value: Any) -> list[str]:
+    if node["componentName"] in SINGLE_COMPONENTS:
+        validate_schema(value, {"type": "string"})
+        return [value] if value else []
+    validate_schema(value, {"type": "array", "items": {"type": "string"}, "uniqueItems": True})
+    return value
+
+
+def resolve_default_option(node: Mapping[str, Any], value: Any, *, prefer_value: bool = False) -> Any:
+    """Resolve internal business answers, without changing the value-only action contract."""
+    wanted_values = _default_values(node, value)
+    if not wanted_values:
+        return value
+    _, items = read_options(node)
+    _identities(items)
+    by_value = {item["value"] for item in items}
+    resolved = []
+    for wanted in wanted_values:
+        if prefer_value and wanted in by_value:
+            resolved.append(wanted)
+            continue
+        matches = {item["value"] for item in items if item.get("label") == wanted or item["value"] == wanted}
+        if len(matches) > 1:
+            reject("AMBIGUOUS_DEFAULT_OPTION", "默认值匹配了多个选项，请先区分重名或显示名称与保存值冲突的选项。")
+        if not matches:
+            reject("INVALID_DEFAULT_OPTION", "默认值未匹配到当前字段的选项，请指定一个已有选项。")
+        resolved.append(next(iter(matches)))
+    if len(set(resolved)) != len(resolved):
+        reject("INVALID_DEFAULT_OPTION", "默认值不能重复选择同一个选项。")
+    return resolved[0] if isinstance(value, str) else resolved
+
+
 def _patch_options(node: Mapping[str, Any], patches: Any) -> list[dict[str, Any]]:
     numeric = isinstance(patches, list) and any(isinstance(patch, dict) and "value" in patch for patch in patches)
     validate_schema(patches, NUMERIC_PATCH_SCHEMA if numeric else PATCH_SCHEMA)
@@ -177,11 +209,9 @@ def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
         return True
     if prop != "defaultValue":
         return False
-    single = node["componentName"] in SINGLE_COMPONENTS
-    validate_schema(value, {"type": "string"} if single else {"type": "array", "items": {"type": "string"}, "uniqueItems": True})
+    wanted = _default_values(node, value)
     _, items = read_options(node)
     _identities(items)
-    wanted = ([value] if value else []) if single else value
     if any(not any(item["value"] == selected for item in items) for selected in wanted):
         reject("INVALID_DEFAULT_OPTION", "默认项必须引用已有选项的真实业务 value。")
     return True

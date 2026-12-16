@@ -12,7 +12,7 @@
 
 ## 2026-12-10 逐组件生成检查点接入
 
-Agent 1.3.0 改为稳定骨架与预注册的逐组件／属性依赖组步骤，每批最多20个组件。内部生成与澄清结果均为 `internal`，不含可应用的 `form_proposal`，不触发逐项 Apply；全部完成后由现有编译器整批生成唯一最终确认草稿。内部旧数据不兼容，最终动作、确认组件和 Apply 通道不变。新内部暂停／续跑入口及首版未完全迁入的跨需求交互见[包说明](../specialized-agent-package/README.md#130-逐组件检查点流程)；其存在不表示消费端已提供暂停恢复按钮或跨需求工作图。
+历史Agent 1.3.0使用稳定骨架与预注册的逐组件／属性依赖组步骤，且每批最多20个组件；该限制和预留步骤已由Agent 1.4.0静态按需串行工作流替代，当前版本按完整用户需求工作，不设组件数量上限。内部生成与澄清结果均为 `internal`，不含可应用的 `form_proposal`，不触发逐项 Apply；全部完成后由现有编译器整批生成唯一最终确认草稿。内部旧数据不兼容，最终动作、确认组件和 Apply 通道不变。新内部暂停／续跑入口及首版未完全迁入的跨需求交互见[包说明](../specialized-agent-package/README.md#140-静态按需串行工作队列当前实现)；其存在不表示消费端已提供暂停恢复按钮或跨需求工作图。
 
 平台线上将步骤状态折叠为 `status.update`，以 `payload.source_event_type=pipeline.step.started/resumed/completed/failed` 区分；原始历史事件可直接使用对应事件名。真实已留流样例中的 `payload.pipeline_key` 与 `payload.step_key` 共同定位步骤，`title/step_title/status_title` 与 `summary` 提供展示文案。仅 `pipeline_key=form_proposal_generation` 的步骤进入此流程进展；计划映射、模型输出、日志和 `pipeline.step.output.completed` 不作为执行完成。预注册但本轮无需处理的槽位不能标成新增组件数量，也不把流水线完成冒充用户已经确认或宿主已经应用。
 

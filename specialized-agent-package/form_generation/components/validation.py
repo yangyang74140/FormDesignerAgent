@@ -59,7 +59,8 @@ def validate_schema(value: Any, schema: Any, *, path: str = "$") -> None:
     if isinstance(value, (dict, list)) and "type" not in schema and "properties" not in schema and "items" not in schema and any(key in schema for key in ("oneOf", "anyOf", "enum", "const")):
         return
     if isinstance(value, list):
-        if len(value) < schema.get("minItems", 0) or len(value) > schema.get("maxItems", 1000):
+        if ("minItems" in schema and len(value) < schema["minItems"]
+                or "maxItems" in schema and len(value) > schema["maxItems"]):
             reject("INVALID_VALUE", "数组长度超出范围。")
         if schema.get("uniqueItems") and len({json.dumps(v, sort_keys=True) for v in value}) != len(value):
             reject("INVALID_VALUE", "数组不能包含重复值。")

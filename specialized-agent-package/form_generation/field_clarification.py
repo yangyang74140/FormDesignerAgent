@@ -27,7 +27,7 @@ PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一�
 
 def requirements_schema(context=None, *, components=None, properties=None):
     return {"type": "object", "additionalProperties": False, "required": ["fields"], "properties": {
-        "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
+        "fields": {"type": "array", "minItems": 1, "items": {
             "type": "object", "additionalProperties": False, "properties": {
                 **{k: {"type": "string"} for k in FIELD_KEYS - {"required", "options", "properties", "props"}},
                 "props": {"type": "object"},
@@ -42,8 +42,8 @@ def requirements_schema(context=None, *, components=None, properties=None):
 
 
 def validate_fields(fields):
-    if not isinstance(fields, list) or not 1 <= len(fields) <= 20:
-        raise ValueError("待澄清字段必须为1至20个部分字段对象")
+    if not isinstance(fields, list) or not fields:
+        raise ValueError("待澄清字段至少需要一个部分字段对象")
     for index, field in enumerate(fields):
         validate_field_shape(field, index=index)
 

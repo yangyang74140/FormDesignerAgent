@@ -28,9 +28,9 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
 
     def test_diagnostics_do_not_change_registered_timeouts_or_visibility(self):
         steps = self.registered_steps()
-        self.assertGreater(len(steps), 6)
+        self.assertEqual(len(steps), 4)
         self.assertEqual(len({step["key"] for step in steps}), len(steps))
-        self.assertTrue(all(step["timeout_ms"] == 120000 for step in steps))
+        self.assertEqual([step["timeout_ms"] for step in steps], [120000, 0, 0, 120000])
         self.assertEqual([step["output_visibility"] for step in steps],
                          ["internal"] * (len(steps) - 1) + ["final_artifact"])
         self.assertTrue(all(step["reasoning_visibility"] == "trace_only" for step in steps))

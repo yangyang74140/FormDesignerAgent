@@ -60,8 +60,13 @@ def property_generation_request(host: Mapping[str, Any], scope: Mapping[str, Any
         rules.append("描述显示方式按授权可设平铺text或问号icon，不因全局extraType、保存或入库拒绝或要求先改全局设置；局部写入与展示优先级分开，不擅自改全局。")
     if properties & {"options", "enableColor", "relatedParentField"}:
         rules.append("四类选择组件的选项value须为字段内唯一ASCII数字字符串；保留已有唯一数字原串（含0、前导零），其他值由编译器按真实nextValueSeed、已有数字最大值和1确定性分配，不由模型猜码。options使用非空补丁数组，每项读取最新options/dataSource的真实primaryKey；option-patches.v1仅允许label/disabled/color，不能改value；仅真实option-patches.v2可原子同步数字编码、静态默认值、activeKey、nextValueSeed及已知静态父子引用。需改码的已入库或状态未知字段、受影响已入库引用及公式或未知引用须明确阻断。默认值使用真实选项值，颜色用enableColor，保留同批依赖，不自动扫写无关字段。")
-    if properties & {"numericRange", "selectionLimit", "textLengthLimit"}:
-        rules.append("numericRange用{min:{value:数字,message:提示},max:{value:数字,message:提示}}且省略未要求边界；selectionLimit用{count:整数,message:提示}。textLengthLimit开启须真实正整数阈值，未知则澄清，关闭用clear；不能拆底层叶子或把缺失、空对象当作关闭。")
+    if "numericRange" in properties:
+        rules.append("已有数字字段的上下限、开关及提示只用一条numericRange动作，不能因面板叶子未单独授权而拒绝。"
+                     "set用{min:{value:数字,message?:提示},max:{value:数字,message?:提示}}表达最终范围。"
+                     "仅改部分边界或提示时，从真实快照保留未要求修改的已启用边界和提示，未知必需值才澄清；"
+                     "省略一侧会关闭并清理该侧，只请求关闭整组时用clear。")
+    if properties & {"selectionLimit", "textLengthLimit"}:
+        rules.append("selectionLimit用{count:整数,message:提示}。textLengthLimit开启须真实正整数阈值，未知则澄清，关闭用clear；不能拆底层叶子或把缺失、空对象当作关闭。")
     if properties & {"isUnique", "uniqueMessage"}:
         rules.append("不允许重复值isUnique与提示uniqueMessage仅配置属性，不以查重服务为前提；提示依赖最终isUnique=true，不声称已执行查重。")
 

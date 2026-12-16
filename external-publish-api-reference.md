@@ -1641,6 +1641,59 @@ curl -G "$BASE_URL/openapi/v1/conversations/conv_xxx/messages" \
 - answered_clarifications 用于回看澄清过程：单题包含 question/options/answer，问题组包含 group.questions 及每题 options；不进入模型历史，也不能通过历史接口提交或修改回答。
 - 正在生成的 assistant 消息可能尚未完成，status 和 content 以本次查询时的数据库状态为准。
 
+## DELETE /openapi/v1/conversations/{conversation_id}
+
+**删除历史会话** · 已可用
+
+**接口状态**：已可用
+
+**接入提示**：当前接口可作为正式接入入口。调用前仍需确认服务已发布、调用方已获得授权，并在客户端处理流式终态与异常响应。
+
+**用途**：软删除当前外部用户拥有的单个历史会话。
+
+**鉴权方式**：`Authorization: Bearer {access_token}（invoke 类型临时凭证，scope 需要 agent:invoke）`
+
+**适用场景**：用户明确删除一条历史会话时调用；不用于清理消息或取消运行。
+
+### 调用前确认
+
+1. **权限已配置**：请求携带有效 API Key，且调用方已获目标服务的授权范围。服务未发布、已禁用或无权限时不能通过重试绕过。
+2. **确认 run_id**：run_id 必须来自同一调用主体已建立的正式运行。不要混用其他用户、服务或历史运行的标识。
+3. **带上 user_id**：user_id 是外部主体隔离键。客户端应使用稳定、可追溯的业务用户标识，而不是随机生成或控制台账户标识。
+4. **准备客户端状态**：invoke 流首个 connected 事件需保存 conversation_id 供后续续聊；每轮还要保存 run_id 与 sequence_no。可能进入等待状态时保存 interrupt_id，并在终态后停止追加或继续恢复。
+
+### 请求参数
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `conversation_id` | `path string` | 是 | 会话 ID，来自 invoke 响应或历史会话列表。 |
+| `user_id` | `query string` | 否 | 与发送消息时相同的外部用户 ID；与 external_subject_id 至少传一个非空值。 |
+| `external_subject_id` | `query string` | 否 | 外部用户标识；和 user_id 同传时，去首尾空格并忽略大小写后必须一致。 |
+| `external_tenant_id` | `query string` | 否 | 调用时使用的外部租户标识；使用过此字段时，查询也必须传相同值。 |
+| `external_org_id` | `query string` | 否 | 调用时使用的外部组织标识，必须保持一致。 |
+| `external_department_id` | `query string` | 否 | 调用时使用的外部部门标识，必须保持一致。 |
+
+### 响应字段 / 事件字段
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `conversation_id` | `string` | 否 | 被软删除的会话 ID。 |
+| `status` | `string` | 否 | 固定为 deleted。 |
+
+### 调用示例
+
+```bash
+curl -X DELETE "$BASE_URL/openapi/v1/conversations/conv_xxx?user_id=user_001" \
+  -H "Authorization: Bearer $INVOKE_ACCESS_TOKEN"
+```
+
+### 调用规则与限制
+
+- 使用 invoke 类型凭证并包含 agent:invoke；后端重新检查会话所属服务的当前授权。只有 run:read 的只读凭证不能删除。旧 API Key 直调受现有兼容开关控制。
+- 必须传 user_id 或 external_subject_id；同时传时须规范化后一致。会话创建时使用过的租户、组织、部门声明也必须原样传入；会话 ID 不能替代用户身份。
+- 成功只将会话软删除并从历史列表/消息查询中隐藏；消息、Run、快照、审计和附件保留，不取消正在运行的 Run，也不会触发最终清理。
+- 当前主体重复请求返回相同成功回执；不存在、越权、身份不一致或无法证明归属统一返回 404 RESOURCE_NOT_FOUND_OR_FORBIDDEN。参数错误返回 422。
+
 ## GET /openapi/v1/runs/{run_id}
 
 **查询正式运行状态** · 规划中

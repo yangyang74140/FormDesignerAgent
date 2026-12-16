@@ -942,7 +942,7 @@ def register_agent(context: Any) -> None:
             success_criteria=[
                 FORM_DOMAIN_RULE,
                 "读取 requestId、schemaVersion、target、currentSchema、selection、canvas、capabilities 和动作版本",
-                "先规划稳定组件骨架，再逐组件及属性依赖组生成、澄清并返回平台检查点；每批最多20个组件",
+                "按用户完整需求规划稳定组件骨架，再逐组件及属性依赖组静态串行生成、澄清并返回平台检查点；不设组件数量上限",
                 "全部组件完成后整批编译，只交付一份包含全部要求的 actions 确认草稿，不提前应用",
                 "所有字段名、选项、组件和动作通过 Python 编译器校验",
                 "修改现有表单使用最小增量动作并保留无关配置",

@@ -37,7 +37,7 @@ SOURCE_SCHEMA = {
         "rows": {"type": "array", "maxItems": 64, "items": {
             "type": "array", "maxItems": 64,
             "items": {"type": ["string", "number", "boolean", "null"], "maxLength": 4000}}},
-        "type_hints": {"type": "array", "maxItems": 20, "items": {
+        "type_hints": {"type": "array", "maxItems": 64, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["column_index", "component_name", "reason"],
             "properties": {
@@ -60,7 +60,7 @@ SOURCE_SCHEMA = {
 }
 _TABLE_KEYS = {"sheet_name", "table_kind", "header_row", "start_column", "complete", "columns", "rows", "type_hints"}
 SOURCE_SCHEMA["properties"]["tables"] = {
-    "type": "array", "minItems": 1, "maxItems": 20, "items": {
+    "type": "array", "minItems": 1, "items": {
         "type": "object", "additionalProperties": False,
         "required": ["sheet_name", "table_kind", "header_row", "complete", "columns", "rows"],
         "properties": {key: deepcopy(SOURCE_SCHEMA["properties"][key]) for key in sorted(_TABLE_KEYS)},
@@ -134,9 +134,7 @@ def _extract_tables(source, result):
         result.setdefault("notes", []).extend(extracted.get("notes", []))
         if extracted["status"] != "ready":
             problems.append(extracted)
-    if len(result["fields"]) > 20:
-        result.update(status="unsupported", question="本轮全部选定工作表合计最多提取20个字段，请缩小范围；未生成部分提案。")
-    elif problems:
+    if problems:
         result["status"] = next(status for status in ("unavailable", "unsupported", "needs_clarification")
                                 if any(item["status"] == status for item in problems))
         if any(item.get("code") == "EXCEL_CONTENT_INCOMPLETE" for item in problems):
@@ -184,9 +182,6 @@ def extract_excel_requirements(source):
     if source["table_kind"] == "data_table":
         if len(source["rows"]) > 5:
             raise ValueError("数据表仅接收最多5条类型判断样本，不能传入整表业务记录。")
-        if len(columns) > 20:
-            result.update(status="unsupported", question="本轮最多提取20个字段，请缩小所需列范围；未生成部分提案。")
-            return result
         hints = {}
         for hint in source.get("type_hints", []):
             index, component = hint["column_index"], hint["component_name"]
@@ -261,8 +256,6 @@ def extract_excel_requirements(source):
         result["locations"].append(f'{source["sheet_name"]}!{_column_name(mapping["label"] + source.get("start_column", 1) - 1)}{source["header_row"] + offset}')
     if not result["fields"]:
         result.update(status="needs_clarification", question="字段说明表没有字段定义，请说明要新增的字段或选择包含字段定义的范围。")
-    elif len(result["fields"]) > 20:
-        result.update(status="unsupported", question="本轮最多提取20个字段，请缩小字段定义范围；未生成部分提案。")
     elif questions:
         result.update(status="needs_clarification", question="\n".join(questions))
     return result

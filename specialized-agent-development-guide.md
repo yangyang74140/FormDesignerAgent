@@ -29,14 +29,6 @@ your_external_agent/
 
 交付方式：在在线开发完成后保存并发布，或将三件套打包为 zip 上传。平台只会从已校验并激活的受控版本加载 Bundle，不扫描本机或服务器目录；加载时导入 `entrypoint`，调用 `register_specialized_agent(context)`，最终由 SDK 调用 `context.register_bundle(bundle)` 完成注册。
 
-### 1.1 已有二开员工的代码包导出与更新
-
-上传或在线开发的二开员工可以在员工列表的“更多”菜单中使用“导出代码包”和“更新代码包”；内置员工不提供这两个入口。导出的是该员工当前正在使用的正式 Revision，不包含未保存工作区、聊天历史、平台后来追加的工具/技能/解析器/委派配置、模型凭证或其他运行时秘密；`wheels/` 等二进制文件会原样保留。
-
-“更新代码包”只更新用户明确选中的这个员工：系统校验 `plugin_key`、`agent_key`、当前 Revision 和绑定/解析配置版本，保留员工 ID、归属、模型参数、平台来源绑定、历史记录和已发布快照。普通“上传代码包”仍然创建新的共享包或新员工，不会覆盖已有员工；已删除员工也不会通过重新上传自动恢复。更新成功后不会自动对外发布，需重新校验并按平台发布流程发布；代码内容变化时应提升包版本号，同版本仅重新打包而内容等价可以复用原 Revision。
-
-导出的 ZIP 不能用于绕过平台配置：包内声明继续是包来源，平台追加配置由平台保存；更新失败或并发版本冲突会保留原员工和原版本，可关闭弹窗后重新读取再试。随包 Skill/MCP 模板如果被多个员工或其他能力绑定共用，平台会拒绝单员工更新，避免改一个包影响其他员工；此时应先拆分共享模板或统一升级所有使用者。
-
 运行时如果调用方有额外结构化材料，例如页面 JSON、文档 JSON、外部业务对象或前端当前状态，统一放在请求体顶层 `context` 字段。Debug 调试流、Workspace 对话流和 OpenAPI invoke 都走这一入口；页面生成专家会优先读取其中的 `page_json` / `current_page_schema`，专项子编排 handler 里通过 `context.context` 读取它，平台不规定内部结构。
 
 首版已验收的生产路径：外置三件套、SDK、`generic` / `append`、文档分析专家真实 Run、公共 Intent / Intent Family / Plan、Output Pipeline、SSE 与历史消息块重建。`replace` 仅保留注册期 / builder-local 协议，不作为首版真实 E2E 能力。
@@ -59,7 +51,7 @@ your_external_agent/
 
 把这 7 个问题想清楚后，再写代码。不要一上来就看所有 SDK 方法，否则会把“能用的选项”误当成“都必须填”。
 
-新建员工或生成人设时，应配套生成并保存“执行提示词” `system_prompt` 和“被委派说明” `delegation_description`，提前为以后被其他员工委派准备说明，不等实际委派时才补写。直接在 manifest 的 `persona.delegation_description` 落盘，或在 `register()` 前调用 `with_persona(system_prompt=..., delegation_description=...)`；包激活时同步到平台员工人设，不能只在回复中给出文案。说明包含适用任务、所需输入、预期输出和不适用范围，trim 后最多 2000 字符；已有准确说明可复用，平台手工修改值在升级/回滚时保留。它不等于 `delegation_agent_ids`；后者只表示本员工可以委派给谁，即使没有向外委派目标也应准备自己的说明。旧包不填不覆盖，显式空字符串清空包维护值；缺说明不阻断普通聊天，但不会成为可委派候选。源码保存、包激活和员工对外更新发布是不同步骤，只能核对工作区时明确写“源码已保存，平台生效待激活核验”。详细写法和完成标准见 manifest 字段说明与 SDK 的“被委派说明与人设生成”。
+新建员工或生成人设时，配套生成并保存 `system_prompt` 和 `delegation_description`，提前为以后被委派准备说明。直接写入 manifest 的 `persona.delegation_description`，或在 `register()` 前调用 `with_persona(system_prompt=..., delegation_description=...)`，不能只回复文案。说明包含适用任务、所需输入、预期输出、不适用范围，trim 后最多 2000 字符；包激活时同步到平台人设，手工值保留。它与“我委派给谁”的 `delegation_agent_ids` 独立，没有向外委派目标也应准备自己的说明。源码保存、包激活和员工对外更新发布是不同步骤，工作区内无法确认生效时如实说明待激活核验。
 
 ### 3.1 先选搭建路线
 
@@ -154,26 +146,16 @@ your_external_agent/
 | 任务情况 | `needs_capability` | `candidate_capabilities` | 能力绑定 |
 |----------|--------------------|--------------------------|----------|
 | 不需要外部能力，平台已有附件内容或模型即可完成 | `False` | `[]` | 不绑定，或只绑定不参与本任务的其他能力 |
-| 默认情况，交给平台按本次任务判断 | `None`（推荐，可省略） | 可省略，也可填写推荐的 SDK 绑定 ID | 按真实依赖声明 |
-| 有能力更好，但没有也能完成 | `None` | 可填推荐的 SDK 绑定 ID | `with_capability_asset(..., required=False)` |
-| 该意图通常依赖平台 Skill / MCP 才能完成 | `True`（慎用） | 可填推荐的 SDK 绑定 ID | 确实不可缺失时才用 `required=True` |
+| 默认按本次任务自动判断 | `None`（推荐） | 可省略，也可填推荐 SDK 绑定 ID | 按真实依赖声明 |
+| 有能力更好，但没有也能完成 | `None` | 可填推荐 SDK 绑定 ID | `with_capability_asset(..., required=False)` |
+| 该意图通常需要平台 Skill / MCP | `True`（慎用） | 可填推荐 SDK 绑定 ID | 不可缺失才用 `required=True` |
 
 这里有两个容易混淆的开关：
 
-- `needs_capability` 是计划提示：`False` 表示通常不依赖平台能力，但不禁止用户明确要求的工具；`None` 表示默认自动判断，可搭配候选；`True` 提示通常需要平台能力，也不能直接创建 `tool_call`。
+- `needs_capability` 是提示：`False` 表示通常不依赖能力但不禁止用户明确要求的工具；`None` 默认自动判断，可搭配候选；`True` 提示通常需要平台能力，也不能成为强制调用命令。
 - `with_capability_asset(..., required=...)` 控制能力依赖缺失时是否阻断插件：`required=False` 只表示能力可以缺失，不表示 Plan 必须调用它。
 
-默认保留 `None`。不要因为“需要生成 JSON”“会调用 HTTP”“需要做规划”就填 `True`；这些不等于需要平台 Skill / MCP。只依靠附件内容、模型或子编排 HTTP 完成时，可以写 `False`，也可以保留默认由计划判断。候选只是推荐，不是已选能力、白名单或调用保证。
-
-| 候选和实际工具情况 | 处理 |
-|---|---|
-| 未填候选或 `[]`，绑定池有工具 | 计划仍可考虑全部本次已授权可用工具 |
-| 写了候选，但不存在、未授权、不可用或与任务无关 | 不会因此授权或强制调用；仍可选择其他已绑定可用工具 |
-| 有工具但都无关 | 不强挑工具，按现有计划判断信息缺口；不编造查询结果 |
-| 没有任何可用工具，即使 `True` | 维持无工具保护，不生成 `tool_call`；依据已有事实回答，缺实时数据时如实说明 |
-| 计划最终确实生成 `tool_call` | 进入工具判断；仅子编排已有充分完成证据且通过受控零调用判定可免调，提示字段不能静默跳过 |
-
-受控零调用只对本次已执行子编排的专项生效，原因和证据须进入执行追踪。内部工具步骤自动获得前序结果；外层获得子编排执行结果。失败、无关、部分完成或状态未知不等于任务完成；公共通用工具行为不放宽。详见 Output Pipeline 的“子编排完成后的受控零调用”，不要通过返回 `satisfied_plan_step_ids` 直接清除工具义务。
+`True + []` 合法但通常没有必要。未填候选、候选为空或失效时，计划仍可考虑其他本次已绑定且已授权的工具；候选无关时也不应硬调。没有任何可用工具时保持既有不生成 `tool_call` 的保护；依赖实时工具数据而缺少来源时说明缺口，不编造结果。计划最终生成了 `tool_call`，必须进入工具判断，不能靠提示字段静默跳过；只有 14.0 定义的子编排充分证据例外可免除零调用报错。只用已有附件、模型或子编排 HTTP 完成时通常填 `False` 或保留 `None`。
 
 | `planner_hint` 字段 | 用途 |
 |----------------------|------|
@@ -184,30 +166,6 @@ your_external_agent/
 | `risk_level` | 告诉 Plan 这个任务风险高低 |
 
 简单理解：意图族负责“识别用户要做什么”；Plan 负责“本次运行如果进入规划阶段，怎么更稳地完成”；`planner_hint` 负责“外置新增意图进入 Plan 时，不要让 Plan 只靠通用规则猜”。
-
-#### 3.4.1 四个字段不要当成一个“能力开关”
-
-下面四个配置分别解决不同问题，不能互相替代：
-
-| 配置 | 解决的问题 | 不会做什么 |
-|------|------------|------------|
-| `.use_plan()` | 声明这个 Bundle 可以使用公共 Plan 配置 | 不保证每次运行都生成 Plan |
-| `planner_hint.needs_capability` | 告诉 Plan 这个意图是否倾向需要能力 | 不会绑定能力，也不会创建工具 |
-| `planner_hint.candidate_capabilities` | 告诉 Plan 可以考虑哪些候选能力 | 不会授权、启用或注入这些能力 |
-| `.with_capability_asset(..., required=...)` | 声明运行时真正依赖的能力 | 不会让意图自动命中，也不替代 `planner_hint` |
-
-推荐默认写法：
-
-```python
-builder.planner_hint(
-    needs_capability=None,
-    candidate_capabilities=[],  # 可填推荐 ID；不填也能使用已绑定的其他工具。
-)
-```
-
-`True + []` 在协议上允许，但通常没有必要：它不会绑定、授权或制造工具。`required=True` 才是“此依赖缺失时阻断运行”的门禁，不能用 `needs_capability=True` 替代。已发布包也不应依赖候选列表强制调用，必须让计划按任务决定。
-
-`.use_plan()` 只是配置声明。寒暄、普通问答或没有计划价值的请求可以直接回答；是否实际生成 Plan 由运行时结合用户输入、意图、能力和输出策略决定。
 
 ### 3.5 做意图族时什么时候绑定子编排
 
@@ -427,25 +385,6 @@ async def build_page_patch(context):
 | 不跨 Run 共享 | 想长期保存请走 Memory、业务库或产物存储，不要把它当全局变量 |
 | 唯一入口 | 新插件和新文档都只使用 `context`，不再保留旧专项运行输入字段 |
 
-### 3.12 上传前强制自检
-
-在线开发保存可以直接读取工作区文件；ZIP 上传必须额外经过“打包后文件名和路径”检查。请按下面顺序自检，任何一项失败都先修复再上传：
-
-1. 包内只有一个插件根，并且能找到 `manifest.yaml`、`bootstrap.py`、`agent_definition.py`。
-2. `manifest.yaml` 文件名准确，必填字段和版本字段没有改名或改类型。
-3. `bootstrap.py` 存在 `register_specialized_agent(context)`，`agent_definition.py` 最终调用 `.register()`。
-4. 每个结构化 intent 只有一个有效 `output_policy` 来源。检查 intent、family map、family default 和 base family；重复时删除多余声明。
-5. 每个非 `text_only` 策略都能找到同名 `.output_pipeline(key=...)`，并且 `artifact_kind`、`output_type`、step 列表一致。
-6. ZIP 使用 UTF-8 文件名标志。中文文件名解压后必须和源码中的名字完全一致；乱码会被服务器识别成依赖缺失。
-7. 运行 `python -m py_compile bootstrap.py agent_definition.py`，再运行 `python -m zipfile -l your-agent.zip` 检查压缩包实际目录。
-
-最常见的两个错误对应关系：
-
-| 错误 | 根因 | 修复 |
-|------|------|------|
-| `output_policy_conflict` | 同一个 intent 在多个层级声明了产物策略 | 只保留 intent、family map、family default、base family 中的一处 |
-| 依赖文件缺失 / 找不到中文文件 | ZIP 文件名没有正确写入 UTF-8 标志 | 重新使用支持 UTF-8 文件名的工具打包并重新检查 |
-
 ## 意图模式
 
 ## 4. 先选一种意图模式
@@ -557,19 +496,6 @@ builder.use_generic_intent()
 
 错误示例：不要写 `output_policy="pipeline"`，除非你真的注册了一个 key 就叫 `pipeline` 的 Output Pipeline。
 
-**强制规则：同一个 intent 只能有一个有效的产物策略来源。** `intent.output_policy`、`family.output_policy[intent_key]`、`family.default_output_policy` 和 `base_family` 是互斥的产物策略来源。解析器有优先级只是为了确定合法声明的读取顺序，不能用来覆盖重复配置。
-
-推荐选择：
-
-| 场景 | 只保留哪一处 |
-|------|--------------|
-| 不同 intent 使用不同 Pipeline | 每个 intent 的 `output_policy` |
-| 同一 family 的所有 intent 使用同一 Pipeline | 只有在确认生成后的 intent payload 没有策略时才用 `family.default_output_policy`；当前 SDK 推荐各 intent 明确写 |
-| 同一 family 中只有少数 intent 使用 Pipeline | `family.output_policy[intent_key]`，或更推荐直接写对应 intent |
-| 普通文本 | 不写产物策略，默认 `text_only` |
-
-当前 SDK 的 `builder.intent()` 默认值是 `text_only`。因此结构化产物优先在目标 intent 上明确写 Pipeline key；不要同时给 family default、family map 和 intent 配同一个 key。否则会报 `output_policy_conflict`，修复时删掉多余层级，而不是修改 Pipeline 名称。
-
 ```python
 document_family = builder.intent_family(
     key="document_analysis",
@@ -600,7 +526,6 @@ builder.use_append_intent(families=[document_family])
 - `boundary` 和 `examples` 不填不会阻断注册，但弱模型识别稳定性会下降，会产生 warning。
 - `fallback_intent` 必须指向当前 family 里的一个 intent。
 - 如果 intent 的 `output_policy` 不是 `text_only`，必须注册同名 Output Pipeline。
-- 上传前必须确认同一个 intent 在 intent、family map、family default、base family 链路上没有第二个产物型策略。
 
 ### 4.3 `replace` 覆盖意图
 
@@ -724,10 +649,6 @@ builder.use_replace_intent(families=[private_family])
 
 错误示例：不要写 `output_policy="pipeline"`，除非你真的注册了一个 key 就叫 `pipeline` 的 Output Pipeline。
 
-**强制规则：同一个 intent 只能有一个有效的产物策略来源。** `intent.output_policy`、`family.output_policy[intent_key]`、`family.default_output_policy` 和 `base_family` 是互斥的产物策略来源。解析器有优先级只是为了确定合法声明的读取顺序，不能用来覆盖重复配置。
-
-推荐选择：不同 intent 使用不同 Pipeline 时，只在各自 intent 写；全部 intent 使用同一 Pipeline 时，只有在确认生成后的 intent payload 没有策略时才用 family 的 `default_output_policy`，当前 SDK 更推荐各 intent 明确写；只有少数 intent 使用 Pipeline 时，只在 family map 或对应 intent 二选一。普通文本不需要显式写 `text_only`。
-
 ```python
 document_family = builder.intent_family(
     key="document_analysis",
@@ -758,22 +679,6 @@ builder.use_append_intent(families=[document_family])
 - `boundary` 和 `examples` 不填不会阻断注册，但弱模型识别稳定性会下降，会产生 warning。
 - `fallback_intent` 必须指向当前 family 里的一个 intent。
 - 如果 intent 的 `output_policy` 不是 `text_only`，必须注册同名 Output Pipeline。
-- 上传前必须确认同一个 intent 在 intent、family map、family default、base family 链路上没有第二个产物型策略。
-
-#### 4.2.5 意图不是关键词开关
-
-`trigger_keywords` 只是辅助证据，平台会结合 family 描述、边界、正例、反例和用户原话，由模型做白名单意图判断。不要把它写成“出现某个词就一定进入专项”的硬路由。
-
-常见误解：
-
-| 误解 | 实际行为 |
-|------|----------|
-| `append` 会无条件优先命中 | `append` 只是把新 family 加入公共集合，是否命中仍由意图识别决定；未命中时回到公共意图 |
-| `fallback_intent` 是拒答分支 | 它是当前 family 内的回退任务，必须指向已有 intent；不是“无法处理”的错误分支 |
-| 只写关键词就够了 | 缺少 `description`、`boundary`、`examples` 和 `negative_examples` 时，重叠意图更容易误判 |
-| `replace` 是给公共意图加优先级 | `replace` 表示替换公共意图集合，首版不作为真实平台生产路径 |
-
-建议每个专项 family 至少写清：负责什么、明确不负责什么、三条真实正例、一条相近但不应命中的反例，以及没有明确命中时的合理 `fallback_intent`。
 
 ## manifest.yaml
 
@@ -814,7 +719,7 @@ builder.use_append_intent(families=[document_family])
 | 字段 | 类型 | 必填 | 默认值 | 做什么 | 使用后会怎样 |
 |------|------|------|--------|--------|--------------|
 | `persona.system_prompt` | string | 实际必填 | 无可用默认 | 定义运行时系统提示词 | 缺失会报 `manifest_invalid`，不会同步为可用员工 |
-| `persona.delegation_description` | string | 否，新建员工推荐填写 | 缺省不覆盖已有说明 | 定义其他员工何时适合委派本员工，trim 后最多 2000 字符 | 包激活时同步到人设；空字符串清空包维护值，平台手工值保留；null 非法 |
+| `persona.delegation_description` | string | 否，新建员工推荐填写 | 缺省不覆盖已有说明 | 其他员工何时适合委派本员工，trim 后最多 2000 字符 | 激活时同步到人设；空字符串清空包维护值，平台手工值保留；null 非法 |
 | `persona.role_summary` | string | 否 | `agent_description` | 角色摘要 | 用于 Profile 人设详情 |
 | `persona.employee_task` | string | 否 | 空字符串 | 员工任务 | 让 Profile 更清楚这个员工要完成什么 |
 | `persona.expertise_scope` | string | 否 | 空字符串 | 擅长范围 | 让模型和管理侧更明确边界 |
@@ -824,31 +729,19 @@ builder.use_append_intent(families=[document_family])
 
 #### 6.3.1 人设与委派适用说明
 
-新建员工或生成人设时，应基于同一份职责、实际能力和禁止事项，配套生成并保存 `system_prompt` 与 `delegation_description`，提前为以后被其他员工委派准备说明，不应等到第一次被委派时才补写。更新人设时应复核已有说明是否仍准确；仅修改无关配置无需重新生成。两者用途不同，不能互相替代：
-
-| 字段 | 回答的问题 | 内容要求 | 当前支持位置 |
-|------|------------|----------|--------------|
-| `system_prompt` | 我收到任务后如何执行和回答？ | 角色、职责、执行要求、输出与限制 | 包内 `persona.system_prompt` 或 SDK `with_persona(system_prompt=...)` |
-| `delegation_description` | 其他主员工何时适合把任务交给我？ | 适用任务、所需输入、预期输出、不适用范围；保存为不超过 2000 个字符的文本 | 包内 `persona.delegation_description` 或 SDK `with_persona(delegation_description=...)`，激活时同步到平台员工人设 |
-| `delegation_agent_ids` | 我能把任务委派给哪些员工？ | 平台真实员工 ID 列表，不是工具 ID、服务 ID 或说明文本 | manifest 顶层或 SDK `with_delegation_agents(...)` |
-
-委派适用说明应概括本员工实际职责，不能因为名称叫“全能助手”就声称可以处理所有任务，也不能把关联工具、解析器或子员工的存在解释为无条件可用。不要把 system_prompt 全文复制为说明，也不要写入密钥、连接配置或内部实现细节。推荐在 manifest 中与系统提示词一起落盘：
+`system_prompt` 指导本员工收到任务后如何执行；`delegation_description` 让其他主员工判断何时适合委派本员工；`delegation_agent_ids` 声明本员工可以委派给谁。创建人设时应配套编写前两项，不能用职责简介或向外委派目标代替被委派说明，也不能把“全能”扩大成无条件可用。
 
 ```yaml
 persona:
-  system_prompt: 你是文档分析员工，基于用户提供的材料回答，不编造信息。
+  system_prompt: 你是文档分析员工，基于提供的材料回答，不编造信息。
   delegation_description: |
-    适用任务：根据已提供的文档提炼摘要、整理要点并回答相关问题。
-    所需输入：可读取的文档内容、具体问题和关注范围。
-    预期输出：有依据的摘要、要点或回答；材料不足时说明缺失内容。
-    不适用范围：不访问未授权数据，不执行未绑定能力，不提供超出材料依据的结论。
+    适用任务：文档摘要、要点整理和材料问答。
+    所需输入：可读取的文档、问题和关注范围。
+    预期输出：有依据的摘要或回答，材料不足时说明缺失内容。
+    不适用范围：不访问未授权数据，不执行未绑定能力，不提供材料外的结论。
 ```
 
-交付要求：配套生成内容、通过受支持入口保存、在包版本激活时同步到平台员工人设，并核对平台有效字段中存在非空 `delegation_description`，才算完成二开员工的委派说明配置。仅在回复中给出文案、仅写入系统提示词、仅声明向外委派的目标，均不算完成。即使当前没有 `delegation_agent_ids`，也应提前准备本员工的被委派说明；说明本身不授予访问或委派权限。
-
-保存规则：旧包省略该字段时不清空已有说明；显式空字符串清空未手工维护的说明，manifest 的 null、非字符串或 trim 后超过 2000 字符会校验失败。SDK 省略参数或传 None 保留 manifest 值，显式字符串覆盖 manifest 值，遵循现有人设覆盖规则。平台已标记为手工修改的说明（包括手工清空）在包升级/回滚时保留，包不能修改该标记。用户需要更新手工值时，应走平台支持的确认维护流程，不能借包覆盖。
-
-开发助手应直接修改工作区的 manifest 或 `agent_definition.py`，不能再以“包没有承载位置”为由仅返回文案。交付时分别说明系统提示词和委派说明的落盘位置、是否已激活同步、委派目标是否已声明。工作区内无法读取平台有效值时明确写“源码已保存，平台生效待激活核验”，不伪报已经具备被委派资格。平台人设生成接口仍须开启 `include_delegation_description=true` 才返回配套说明，返回后仍需保存；使用该接口与开发助手直接编写包是两条内容生成入口。
+manifest 字段缺省不覆盖已有说明，显式空字符串清空未手工维护的说明；null、非字符串和 trim 后超过 2000 字符校验失败。SDK 显式字符串覆盖 manifest，省略或 None 保留 manifest 值。平台已标记为手工修改的说明（包括手工清空）在包升级/回滚时保留，包不能重置标记。只有实际写入文件才算源码落盘；平台生效还须包激活同步并核对有效字段，不能只给文案就宣称配置完成。开发助手应直接修改包文件，不能再说包内没有保存位置。平台人设生成接口仍需 `include_delegation_description=true`，返回内容后保存才生效。
 
 ### 6.4 `suggested_questions`
 
@@ -879,34 +772,6 @@ trace
 
 原因：manifest 只回答“这个员工是谁”；`agent_definition.py` 回答“这个员工怎么运行”。
 
-### 6.6 员工资源绑定
-
-工具、解析服务与委派都绑定到整个员工。意图中的提示只缩小候选，不能增加绑定或授予权限。
-
-| 资源 | 声明位置 | 最小写法 |
-|------|----------|----------|
-| 平台工具或随包能力 | `agent_definition.py` | `.with_capability_asset("能力ID")` 或 `.with_capability_template("mcp:模板名/工具名")` |
-| 平台共享解析服务 | `manifest.yaml` | `shared_attachment_parsers.bindings` 中填写 `service_id` |
-| 随包解析代码 | `manifest.yaml` | 保持 `attachment_parsers` 的入口、格式检测和依赖声明 |
-| 委派员工 | manifest 或 SDK 二选一 | `delegation_agent_ids: ["目标员工ID"]` 或 `.with_delegation_agents(["目标员工ID"])` |
-
-```yaml
-shared_attachment_parsers:
-  bindings:
-    - service_id: "解析服务ID"
-    - service_id: "另一个解析服务ID"
-      revision_id: "指定修订ID"
-      extensions: [".rtf"]
-delegation_agent_ids:
-  - "目标员工ID"
-```
-
-共享解析服务省略版本表示跟随当前已发布版本；显式 `revision_id` 表示固定版本，不填开发版本号。`extensions` 省略时以首次校验获准格式为上限；`null` 或空数组不合法。平台新版本不会自动增加格式或外发权限。详见附件解析器章节。
-
-包声明的定义和绑定结构在面试配置中只读；技能/工具可独立启停，升级或回滚保留存续绑定的开关，移除后重加按包默认值。平台可以追加、启停和移除自己的绑定，工具不再提供参数调整弹窗，解析器版本/格式调整保留。包更新或回滚不删除平台来源。同一稳定资源 ID 分别保留两份来源配置和开关；同名不同 ID 不合并。平台无法把仅包内资源再添加成自己的来源。平台先绑定 C、包后来也声明 C 时形成双来源，包删除 C 后平台 C 仍保留。
-
-委派最多 3 个去重后的目标，停用或暂不可用仍占名额，不可重复或指向自己。manifest 和 SDK 同时声明时必须完全一致；不同声明拒绝保存，不自动合并。目标不存在、不可访问、停用、缺委派描述或模型不可用时，合法声明仍可保存，面试显示诊断；运行时仅把合格目标交给主员工，其他目标不进入模型上下文。子任务不再发起下一层委派。平台修改后，新面试使用新配置，对外服务须更新员工发布。
-
 ## SDK 封装方法
 
 ## 8. SDK 入口和注册生命周期
@@ -936,75 +801,27 @@ create_external_agent(context)
 - 未声明输出时，归一化默认普通文本输出；未声明 `output_policy` 时默认 `text_only`。
 - `use_*` / `with_*` 是运行语义，不是仅登记：平台会按声明装配模块、能力快照、事件和门禁。
 
-### 8.4 文件生成能力开关
-
-外置 Agent 的 `file_generate` 默认关闭。包内没有调用 `use_file_generation()`，或运行入口中缺少
-`file_generation.enabled` 字段时，平台不会把文件生成工具加入工具列表、能力候选或计划候选。
-
-需要文件生成的 Agent 必须在 `agent_definition.py` 中显式声明：
-
-```python
-builder.use_file_generation(enabled=True)
-```
-
-SDK 会写入：
-
-```json
-{
-  "state_machine_config": {
-    "entry_config": {
-      "file_generation": {
-        "enabled": true
-      }
-    }
-  }
-}
-```
-
-运行时同时受平台全局 `FILE_GENERATION_ENABLED` 控制：员工级开关或全局开关任一关闭，都不能调用文件生成。
-页面生成、知识问答等不需要文件产物的 Agent 不要调用该方法；字段缺失即按关闭处理。只在提示词中写“不要生成文件”不算关闭，必须依赖此运行时开关。
-
 ### 8.1 委派目标声明
 
-```python
-builder.with_delegation_agents(["目标员工ID", "另一目标员工ID"])
-```
-
-返回当前 builder，须在 `register()` 前调用。也可用 manifest 顶层 `delegation_agent_ids`；两者使用同一声明槽，相同规范化列表幂等，不同列表拒绝，不取并集。空列表表示包不声明委派，`null`、重复、自引用和超过 3 个目标均不合法，不能放到 `with_profile(extra=...)` 绕过检查。
-
-声明不等于授权：当前不存在或不可委派的目标会保留为管理诊断，运行时逐项排除，不阻断主员工普通聊天或其他合格目标。子任务仅执行单层委派。包内目标只读，面试中可另外追加或移除平台自己的目标。
+在 `register()` 前调用 `builder.with_delegation_agents(["目标员工ID"])`，或填写 manifest 顶层 `delegation_agent_ids`；两处都有时必须一致，不能自动合并。最多 3 个去重目标，不可重复或自引用。合法引用暂不存在或不可委派时只保留管理诊断并逐项过滤，不阻断主员工普通聊天；子任务不再发起下一层委派。
 
 ### 8.2 被委派说明与人设生成
 
-`with_delegation_agents(...)` 只声明“我委派给谁”，不会生成或保存“我适合被委派什么任务”的 `delegation_description`。本员工没有向外委派目标，也应在创建时提前准备被委派说明。仅增加委派目标且不改变职责时，无需重写已有准确说明；若职责或实际能力发生变化，应复核说明是否仍准确。
-
-新建员工或生成 `system_prompt` 时，应配套生成并保存委派适用说明，为以后被委派做好准备，不等用户已经发起委派才补写。按“适用任务、所需输入、预期输出、不适用范围”四项描述，全文不超过 2000 个字符。系统提示词面向执行，委派说明供主员工筛选目标，不能用其中一个替代另一个。已有手工说明不能被重新生成人设静默覆盖。
-
-`with_persona()` 已支持 `delegation_description: str | None = None`，在 `register()` 前调用，随现有人设同步链路生效。也可以直接填写 manifest 的 `persona.delegation_description`，推荐选择一处维护；两处都有时 SDK 显式字符串覆盖 manifest，SDK 省略或 None 保留 manifest 值。
+`with_persona()` 支持可选 `delegation_description: str | None = None`。新建员工或生成 `system_prompt` 时配套生成并保存说明，提前供以后被委派使用，不依赖是否声明向外委派目标。示例在 `register()` 前执行：
 
 ```python
 builder.with_persona(
-    system_prompt="你是文档分析员工，基于提供的材料回答，不编造信息。",
+    system_prompt="你是文档分析员工，基于材料回答，不编造信息。",
     delegation_description=(
         "适用任务：文档摘要和问答。\n"
         "所需输入：可读取的文档及问题。\n"
         "预期输出：有依据的摘要或回答。\n"
-        "不适用范围：材料外的推断和未授权数据访问。"
+        "不适用范围：材料外的推断和未授权访问。"
     ),
 )
 ```
 
-说明 trim 后最多 2000 字符，非字符串或超限拒绝；空字符串表示清空包维护值，省略不清空旧值。平台标记为手工修改的说明在包升级/回滚时保留，包不能重置手工标记。不要臆造 `with_delegation_description()`，也不需要绕到 `with_profile(extra=...)`。
-
-开发助手应实际修改 manifest 或 `agent_definition.py`，不能以“包内没有保存位置”为由只输出文案。完成平台配置还须激活包并核对有效 `delegation_description` 非空；只读得到工作区时，应报告“源码已保存，平台生效待激活核验”。已有平台手工值被保留时，不能宣称包内新文案已覆盖生效。
-
-包校验通过只代表声明符合结构约束，不证明目标当前可委派。目标缺少非空委派说明时会被运行候选过滤，平台还会检查目标启用状态、模型和实际调用主体的授权。缺失或不合格目标不阻断主员工普通聊天；不要要求用户先消除全部管理诊断才允许保存合法包。代码保存、包版本激活、员工对外更新发布是不同步骤，不能用“源码已修改”代替“平台已生效”。
-
-### 8.3 等待式澄清调用入口
-
-Output Pipeline handler 复用现有 `context.clarification`：单题使用原 `request(...)`，同一当前步骤的独立多题使用 `request_group(key=..., questions=[...], max_rounds=3)`。每题可配置 `options_mode=flat|tree` 与 `selection_mode=single|multiple`；旧调用默认平铺单选。多选返回 `selected_option_ids`，树节点按稳定 ID 选取，适用于单题与问题组。不需要注册第二套澄清器、创建新 Run 或修改通用主链。
-
-`max_rounds` 可省略（默认 3）或设为任意正整数，首次请求后会话冻结该值。组答案通过 `answer.answers[question_id]` 取得对应题目的 selected/text/multiple 结果。完整字段、树/平铺示例、容量限制、resolve 载荷与副作用防重约束见本知识库“14.6 现有等待式澄清器：单题和同组多题”。恢复只复用已完成前序步骤，当前步骤允许受控重放；不能将任意写操作放在 request 前，也不能假定回答后执行就天然防重。生成二开代码时必须明确稳定业务操作身份及未知结果处理，缺少幂等基础时说明阻塞，不绕过共享能力、解析或审批规则。
+SDK 显式字符串覆盖 manifest 值，省略或 None 保留，推荐只选一处维护。trim 后最多 2000 字符，空字符串清空包维护值，旧包省略不清空历史值。激活/回滚时同步到平台人设，但保留已标记手工修改的说明和标记。开发助手应实际修改包文件，只返回文案不算落盘；只读得到工作区时报告“源码已保存，平台生效待激活核验”。说明非空是被委派条件之一，不替代启用状态、模型、实际主体权限及外部调用的发布检查；缺说明不阻断普通聊天。
 
 ## Memory、Skill 和 MCP 配置
 
@@ -1018,7 +835,6 @@ Output Pipeline handler 复用现有 `context.clarification`：单题使用原 `
 | `.with_artifact_capability_asset(capability_id, required=True)` | 否 | 产物型 SDK 绑定 ID、是否必需 | 声明仅供 Output Pipeline 使用的产物型能力 | 只允许 `asset_type=artifact_capability` 且 `invocation_scope=output_pipeline` 的能力进入子编排 |
 | `.use_state_runtime(runtime_line="composable", enabled_modules=None, entry_config=None)` | 否 | 运行线、模块、入口配置 | 启用可组装运行时入口配置 | 写入 `state_machine_config.entry_config` |
 | `.use_plan(plan_template_key="", strategy="intent_family", enabled=True)` | 否 | 计划模板、策略、开关 | 声明公共 Plan 配置 | 自动调用 `use_state_runtime()`，计划元数据写入 `builder_runtime.plan` |
-| `.use_file_generation(enabled=True)` | 否 | 是否允许文件生成 | 显式开启当前外置 Agent 的 `file_generate` | 缺失或未调用时默认关闭；还受平台全局开关限制 |
 | `.use_guardrail_module()` | 否 | 无 | 启用护栏模块 | 只声明模块，执行由平台 Guardrail Runtime 托管 |
 | `.register_guardrail(slot, guardrail_key)` | 否 | 护栏插槽、护栏 key | 声明护栏插槽 | 启用 guardrail 模块；真实审批 / 中断按平台策略 |
 | `.use_governance()` | 否 | 无 | 启用治理模块 | 写入 Builder 板块与运行模块 |
@@ -1026,32 +842,7 @@ Output Pipeline handler 复用现有 `context.clarification`：单题使用原 `
 
 CapabilityAsset 统一表示公共能力资产。Skill、Tool、MCP、Native Capability 只是能力资产内部 `asset_type`，外置插件不直接 import 或调用底层服务。
 
-### 12.1 文件生成能力默认关闭
-
-文件生成不是普通能力中心绑定项，外置 Agent 也不会自动获得。开发者需要在 `agent_definition.py` 中显式调用：
-
-```python
-builder.use_file_generation(enabled=True)
-```
-
-省略该调用，或者没有以下字段，都表示关闭：
-
-```json
-{
-  "file_generation": {
-    "enabled": false
-  }
-}
-```
-
-平台会在工具注入、意图能力候选和计划候选三个位置统一过滤。即使包显式开启，平台全局 `FILE_GENERATION_ENABLED=false` 时仍不可用。
-因此页面 DSL、结构化 JSON、普通文本回答等不需要文件产物的 Agent 不应开启该能力。
-
-这些声明生成包内绑定，定义、权限、参数和删除在面试中只读，但技能/工具允许平台启停。包升级或回滚保留存续绑定的开关选择，移除后重加按新声明默认值。平台可在同一员工上追加独立有效的工具或能力，并单独启停和移除平台部分；工具不提供参数调整弹窗，已有参数保持原值，包升级不覆盖平台来源。相同能力 ID 只向运行时暴露一次，启用来源的权限取更严格限制；各来源独立启停，关闭一个来源不关闭另一个启用来源。平台仅绑定后由包后续引用同一 ID 时形成双来源；包移除该引用不删除原平台绑定。同名但不同 ID 仍是两项，名称不能作为身份。
-
-平台追加的工具会进入能力层可规划、可调用的集合；意图提示与固定产物管线不会因此自动新增依赖或扩大权限。已发布服务须更新员工发布后使用新的绑定，既有全局停用、主体授权和调用确认规则继续生效。
-
-### 12.2 自动候选提取是员工级设置
+### 12.1 自动候选提取是员工级设置
 
 `.use_memory()` 只声明装配平台记忆模块，并复用该员工已有的记忆绑定和 active 记忆读取能力；它不声明、也不覆盖自动候选记忆提取策略。
 
@@ -1077,7 +868,7 @@ builder.use_file_generation(enabled=True)
 - 这是员工级运行设置，在员工详情的“开始面试”区域保存；外置开发者不要把它写入 `manifest.yaml` 或 `agent_definition.py`。
 - 外置 Bundle 的 `.use_memory()` 与入口默认配置不能替代该开关。外置 Agent 需要自动提取时，必须由员工详情显式保存 `true`；员工已保存的 `true` 或 `false` 均优先于 Bundle 默认值。
 
-### 12.3 SDK 绑定 ID 怎么找
+### 12.2 SDK 绑定 ID 怎么找
 
 用户在能力中心列表里复制 `SDK 绑定 ID`，然后填到 SDK：
 
@@ -1097,7 +888,7 @@ builder.with_capability_asset("f84aaff3-f130-4160-83ad-ec1775562f9e")
 
 代码兼容按 `capability_id`、`ref_id`、`name` 查找，但文档和脚手架统一要求用户填 `SDK 绑定 ID`。
 
-### 12.4 随包能力模板怎么写
+### 12.3 随包能力模板怎么写
 
 当插件要自己带 Skill / MCP 定义时，不用先去能力中心手动建能力。你把模板文件放进插件目录，再在 `agent_definition.py` 里用 `.with_capability_template(...)` 引用。
 
@@ -1148,7 +939,7 @@ Skill 模板必须写清 4 个字段：
 | `name` | 是 | Skill 展示名称，例如“文档整理助手” |
 | `description` | 否 | 一句话说明这个 Skill 负责什么 |
 | `instruction` | 是 | Skill 执行说明，写清目标、步骤、输出要求和禁止事项 |
-| `capability_contract` | 否 | 有就按契约执行；省略、留空或写 `{}` 时，平台根据 `name`、`description` 和 `instruction` 自动推导 |
+| `capability_contract` | 否 | 省略、留空或 `{}` 时按 `name`、`description`、`instruction` 自动推导；填写后必须是合法对象 |
 
 Skill 模板顶层只写上面这些业务字段和可选的 `template_version`。不要在模板顶层写 `api_key`、`secret`、`password`、`token` 等敏感字段；这些会被平台拒绝加载。随包模板是能力定义，不是密钥仓库。
 
@@ -1174,7 +965,7 @@ capability_contract:
   side_effect_level: readonly
 ```
 
-`capability_contract` 用来补充说明“什么时候该把这个 Skill 放进能力判断里、它吃什么输入、产出什么形态、有没有副作用”。它不是注入式 Skill 的硬性前置：缺失、留空或 `{}` 时，平台会使用 Skill 的名称、描述和指令自动推导最小能力描述；填写有效契约时，契约字段优先。契约存在但 JSON 或字段值非法时仍会校验失败，不会静默吞掉真正的配置错误。普通管理台和二开 Agent 共用这套回退口径。
+`capability_contract` 用来告诉平台“什么时候该把这个 Skill 放进能力判断里、它吃什么输入、产出什么形态、有没有副作用”。它不是注入式 Skill 的硬性前置：缺失、留空或 `{}` 时，平台会根据 Skill 的名称、描述和指令自动推导最小能力描述；填写后必须是合法对象，非法 JSON 或字段值仍会校验失败。
 
 `capability_contract` 支持 13 个字段。小白开发者最少也要写清触发词、输入粒度、输出形态和副作用；拿不准的收窄字段可以先不填。
 
@@ -1275,82 +1066,19 @@ builder.with_capability_template("mcp:your-mcp-template/remote_tool_name", requi
 | 恢复同一路径模板 | 复用原 ID 并重新激活来源 | 原绑定可恢复使用 |
 | 转为平台自管副本 | 深复制出新的自管能力 | 新副本不再受原模板删除 / 恢复影响 |
 
-#### 12.4 能力声明、绑定、授权和启用是四件事
-
-开发者在包里声明能力，只代表“这个 Agent 可能依赖它”。真正能否调用，还要经过四层：
-
-```text
-包声明能力
-→ 解析成平台能力 / 找到 SDK 绑定 ID
-→ 员工和当前版本绑定，并通过授权
-→ 能力中心全局开关、员工级开关均允许
-→ 运行时才进入可执行工具集合
-```
-
-因此，能力中心里看得到能力、`candidate_capabilities` 里写了 ID，都不等于本次运行一定有工具。全局能力关闭时，员工级开关不能覆盖它；能力被移除、未授权或 required 模板失效时，也不能靠提示词让模型继续调用。
-
-不要把下面几种 ID 混用：
-
-| 字段 | 用途 | 能否替代其他字段 |
-|------|------|------------------|
-| `capability_id` / SDK 绑定 ID | 运行绑定和授权 | 不能用名称替代 |
-| `template_ref` | 包内 Skill / MCP 模板引用 | 不能直接当平台能力 ID |
-| MCP `remote_tool_name` | 远端 `tools/list` 返回的真实工具名 | 不是 MCP 服务展示名 |
-| `agent_key` / `plugin_key` | Agent 和插件身份 | 不是能力 ID，也不是凭据 |
-
-如果能力不是任务必需，优先使用 `required=False`；如果能力缺失时任务仍能用普通逻辑完成，不要同时写 `needs_capability=True`。
-
 ## Output Pipeline
 
 ## 14. Output Pipeline 模块
 
-### 14.0 与计划、工具循环的边界
+### 14.0 子编排结果与工具调用
 
-Pipeline 只提供执行事实，不负责强制或禁止外层平台工具。`needs_capability` 默认 `None`，可搭配 `candidate_capabilities`；它们是计划提示，普通 HTTP 接口调用、JSON 生成不等于平台 Skill / MCP 调用。
+计划仍按原规则生成，ToolLoop 正常判断工具；本次子编排已经完整完成当前工具任务时，允许有证据的零调用，不新增一次重规划。外层接收此前步骤的执行状态与结果，内部工具 Step 自动接收全部前序结果，独立于 `input_from`，不含未来步骤。handler 内未返回且平台不可观察的数据无法传递；执行结果不以裁剪过的展示或审计摘要替代。
 
-结果非空不代表已满足计划。若某个成功步骤的实际结果确实完成了本次计划中的工具需求，handler 可在**结果信封**声明 `satisfied_plan_step_ids`，业务 `output` 不增加此字段：
+模型须明确因子编排结果满足任务而不调用，并引用本次实际模型输入中的证据；平台核对 Run、步骤、状态及输入可见性，写入原因和引用。该内部决策不要求开发者手写、不混入业务 JSON；`satisfied_plan_step_ids` 只保留兼容声明及审计，不能提前跳过判断。
 
-```python
-return {
-    "status": "completed",
-    "output": verified_result,
-    "satisfied_plan_step_ids": matched_plan_step_ids,
-}
-```
+查询完整完成可免调；信息不足且原失败策略允许继续时可用授权工具补查；查询后还需操作则继续调用操作工具。操作可无响应体，但输出或摘要必须有按真实接口约定可确认完成的业务回执，仅 HTTP 2xx、已受理或未知状态不算完成。关键结果被裁剪、恢复证据缺失、引用无效或模型理由不符合条件时，仍按原催补和缺失调用错误处理，不凭“有子编排”放行。
 
-`matched_plan_step_ids` 必须由 handler 核对 `step_context.root_inputs["task_plan"]["steps"]` 的实际需求后确定，只能引用本 Run 中 `step_type="tool_call"` 的 `step_id`。不要硬编码 `"s1"`，不要仅按步骤类型把全部 ID 填进去，也不要将模型随口声称的“已完成”直接采用。
-
-| 情况 | 平台行为 |
-|---|---|
-| 不填或 `[]` | 不声明满足关系；不会仅因返回 JSON 就取消工具步骤 |
-| 成功、有实际输出、ID 有效 | 仅保存声明供审计；仍由 ToolLoop 查看实际结果，不直接跳过或删改计划 |
-| 只满足部分步骤 | 将已完成事实传给后续执行，未完成工作仍需工具 |
-| ID 不存在、非工具步骤、类型错误、失败或输出为空 | 拒绝该声明，返回 `plan_step_satisfaction_invalid` |
-| 暂停后恢复 | 满足信息随前序结果进入外置检查点；恢复校验，前序操作不重放；旧检查点视为无满足声明 |
-
-这是一份由受控插件代码负责的业务满足声明，平台校验结构与执行状态，不能自动证明 HTTP 数据与任意业务目标语义等价；开发者必须先验证实际结果。声明不授予权限、不替代确认、护栏或真正必须执行的平台动作；必须执行的 Skill / MCP 应走原能力层。
-
-仍有工具义务时，Pipeline 事实以中性消息交给后续工具阶段，保留用户问题和原计划，不提前注入“禁止工具”契约。进入最终正文阶段才清理能力决策指令，正文只组织表达。
-
-澄清恢复后保留原计划，经既有受控 ToolLoop 门面查看恢复的结果，保持原 Run、用户身份和冻结能力快照；不重跑意图、规划或已完成的前序操作。旧检查点再次暂停时重新编码为新版结果信封；工具确认等待仍返回等待，工具失败不能显示为创建成功。
-
-#### 14.0.1 子编排完成后的受控零调用
-
-只有本次已经执行子编排，平台才为后续工具判断提供执行记录。外层 ToolLoop 接收此前步骤的状态与结果；内部 `agent_tool_loop` Step 自动接收它之前的所有步骤结果，独立于 `input_from`，不包含未来步骤。处理函数只放在局部变量、没有返回给平台的数据无法传递，必须通过 `output` 或有业务依据的 `summary` 返回。
-
-ToolLoop 仍查看当前任务、原计划及真实授权工具。若结果已完整满足当前工作，模型须给出内部零调用原因 `pipeline_result_sufficient` 并引用实际收到的证据；平台检查同 Run 归属、状态、输入可见性及裁剪情况后才免除零调用催补和报错。原因与证据写入执行追踪，不写业务 JSON 或正文，开发者无需手写这个内部决策信封。
-
-| 实际结果 | 后续行为 |
-|---|---|
-| 查询结果足够回答当前问题 | 可依据结果零调用并回答，实际调用数仍为 0 |
-| 查询失败、信息不足，原失败策略允许继续 | 可调用相关授权工具补查，失败记录本身不能获得豁免 |
-| 已查到信息，但还要求创建、提交或打开 | 继续调用操作工具，不能用查询代替操作 |
-| 操作成功，响应体为空 | 只有输出或摘要明确提供有业务约定依据的完成回执时才可豁免 |
-| 仅 HTTP 2xx、已受理、状态未知、无关结果或关键内容被裁剪 | 不视为完整完成，不获该豁免；未知操作不能盲目重复 |
-
-例如，接口明确约定同步成功即已打开页面，handler 可以返回 `output={"operation": "打开页面", "target": page_name, "business_status": "succeeded", "response_body": None, "completion_basis": "该同步接口回执表示页面已打开"}`。这些是业务结果示例字段，不是 SDK 新增必填字段；没有这种接口约定时不能编造依据。
-
-通用 Agent、未实际运行子编排的专项保持原严格行为；实际工具调用、权限、参数、确认及失败处理不受此例外放宽。`needs_capability`、候选或 `satisfied_plan_step_ids` 均不能单独开启豁免。预算导致关键结果遗漏、旧检查点缺少证据或模型没有给出有效理由时，继续原有催补和缺失调用错误。模型的语义判断仍可能误判，平台不保证仅凭结构校验就能证明业务完成。
+通用 Agent、未实际运行子编排的专项、实际调用的授权/参数/确认/失败处理及原计划不调用路径保持原样。多步骤只在当前循环范围判断，一个内部步骤完成不代表全局任务完成；原计划及真实调用数保留。模型语义判断仍有误判风险，结构校验不等于确定业务成功。
 
 ### 14.1 `pipeline_step(...)`
 
@@ -1359,7 +1087,7 @@ ToolLoop 仍查看当前任务、原计划及真实授权工具。若结果已�
 | `key` | string | 是 | 无 | pipeline 内唯一 | step 稳定键 |
 | `title` | string | 否 | `key` | 无 | 展示标题 |
 | `output_type` | string | 条件必填 | 继承 pipeline | 见枚举 | step 输出类型 |
-| `output_contract` | string | 条件必填 | 空 | `text`、`markdown`、`internal` 可省略；`json`、`yaml`、`code`、`table`、`file_ref`、`binary_ref` 等结构化或文件型输出必须填写 | step 输出契约 |
+| `output_contract` | string | 条件必填 | 空 | `text` / `markdown` / `internal` 可省略，其余不可省略 | step 输出契约 |
 | `output_schema` | string | 否 | 空 | `output_contract` 兼容别名 | 等价于 `output_contract` |
 | `handler` | callable | 二选一 | 无 | 与 `capability_id` 不能同时存在 | Python step 处理函数 |
 | `capability_id` | string | 二选一 | 空 | 只能填产物型 SDK 绑定 ID | 通过产物型能力门面执行 step |
@@ -1707,6 +1435,8 @@ internal
 | `require_user_fix` | 需要用户修正 | 缺输入、格式不对、需要用户补材料 | 首版保留策略字段，真实交互需后续完善 |
 
 `input_from` 表示当前 step 从哪里拿输入：
+
+`previous_step` 只代表上一步的 `output`，不会自动合并所有历史 step、用户原文、意图和记忆。需要多个来源时，要先在某个 step 中显式组装一个中间对象，再让后续 step 读取它；`input_from` 拼写错误也不要依赖平台猜测，提交前必须核对枚举值和 `step:<step_key>` 的 key。
 
 | 枚举值 | 中文含义 | 适合什么 |
 |--------|----------|----------|
@@ -2075,10 +1805,34 @@ def normalize_list(value, fallback):
 | `forbidden_fields` | list[string] | 否 | 平台默认旧协议字段 | 禁止模型输出的字段 | 顶层、item 顶层、slots 内递归出现都会失败或进入 repair |
 | `compiler` | callable | 是 | 无 | 处理模型 JSON IR 的函数 | 校验通过后才调用；它返回的结果才是最终 output |
 | `output_type` | string | 建议必填 | 当前 step 的 `output_type` | 最终 output 类型 | 用于事件、展示和结果归一 |
-| `output_contract` | string | 条件必填 | 当前 step 的 `output_contract` | `text`、`markdown`、`internal` 可省略；其他结构化或文件型产物必须填写 | 最终 output 契约 |
+| `output_contract` | string | 条件必填 | 当前 step 的 `output_contract` | `text`、`markdown`、`internal` 可省略；`json`、`yaml`、`code`、`table`、`file_ref`、`binary_ref` 等结构化或文件型产物必须填写 | 最终 output 契约 |
 | `prompt_rules` | string / list[string] | 否 | 平台基础规则 | 额外提示，比如“只输出严格 JSON” | 提高弱模型稳定性 |
 | `examples` | list | 否 | `[]` | 给模型看的正例 | 提高弱模型稳定性，不作为硬校验 |
 | `repair_enabled` | bool | 否 | `True` | 是否允许一次受控修复 | 只能修复成合法 IR，不能修成最终产物 |
+| `include_conversation_context` | bool | 否 | `False` | 是否把当前已装配的普通会话上下文加入这次模型请求 | `True` 只影响本次调用；每次调用可独立选择 |
+
+### 每次模型调用独立选择会话上下文
+
+Output Pipeline 的模型门面默认不注入普通会话历史。只有当前 step 确实需要理解前序对话或历史子编排 JSON 时，才在该次调用设置 `include_conversation_context=True`；同一个 handler 后续调用可以继续使用默认值，不带历史。
+
+Native Capability 和自由模型调用都可逐次选择：
+
+```python
+result = await context.native_capability.generate(
+    task="基于用户前面对字段的说明生成页面修改方案",
+    input_data={"step_input": context.inputs},
+    allowed_capabilities=[...],
+    compiler=compile_page_change,
+    include_conversation_context=True,
+)
+
+text = await context.model.generate(
+    messages=[{"role": "user", "content": "把结果整理成一句简短说明"}],
+    include_conversation_context=False,
+)
+```
+
+`True` 会把平台已装配的会话历史和相关子编排产物上下文加入这次模型请求；`False` 只发送调用方传入的消息或 `input_data`，也是默认行为。它不等于请求顶层 `context` / `context.context`，也不控制最终正文模型是否读取历史产物；最终正文由平台单独组装上下文。
 
 `allowed_capabilities` 每一项字段：
 
@@ -2169,128 +1923,6 @@ return {
 
 自由 `context.model.generate(...)` 仍然可以用，但你要自己处理 JSON 解析、字段校验、错误码和最终 return。小白用户优先用 Native Capability 风格。
 
-### 14.4 结果信封、机器产物和用户正文
-
-Pipeline handler 或 compiler 返回业务结果时，必须区分“平台结果信封”和“业务产物”。不要直接把业务 JSON 当作 step 返回值：
-
-```python
-# 错误：平台会把 output 视为缺失
-return {"componentName": "Page", "props": {"title": "订单"}}
-
-# 正确：业务 JSON 放进 output
-return {
-    "status": "completed",
-    "output": {
-        "componentName": "Page",
-        "props": {"title": "订单"},
-    },
-}
-```
-
-三个字段的职责不同：
-
-| 字段 | 给谁用 | 是否等于最终正文 |
-|------|--------|------------------|
-| `output` | 后续 step、产物状态和机器消费者 | 不是 |
-| `summary` | 运行状态、诊断和上下文压缩 | 不是 |
-| `display_summary` | 用户最终看到的固定正文 | 是；非空时平台跳过最终正文模型 |
-
-如果页面、工作流或配置 JSON 要被前端直接消费，不要把 `display_summary` 混入 `output`。需要同时给用户一句说明时，把它作为最终 artifact 的独立 `display_summary` 字段返回。
-
-没有 `display_summary` 时，平台会把最终 `output` 交给正文收口模型组织说明；这不保证模型完整复述每个字段。附件、澄清或子编排路径还可能有额外的正文收口，因此需要稳定机器结果时，应返回结构化 `output`，需要稳定用户文案时，应显式返回 `display_summary`。
-
-### 14.5 Step 输入不是自动合并上下文
-
-`input_from="previous_step"` 只读取上一步产物，不会自动合并所有历史 step、用户原文、意图和记忆。需要这些内容时，必须明确选择：
-
-| 目标 | 配置 |
-|------|------|
-| 读取用户原始输入 | `input_from="original_input"` 或 `run_input` |
-| 读取上一步结果 | `input_from="previous_step"` |
-| 读取指定中间结果 | `input_from="step:<step_key>"` |
-| 读取意图信息 | `input_from="intent_context"` |
-| 读取平台记忆上下文 | `input_from="memory_context"` |
-
-`input_from` 拼错不要依赖平台帮忙猜测；提交前逐个核对 step key 和枚举值。多组件页面应由前一步显式返回完整组件列表，或增加一个聚合 step，不能假设平台自动把多个 step 的 JSON 拼在一起。
-
-### 14.6 现有等待式澄清器：单题和同组多题
-
-handler 使用同一个 `context.clarification`，不自行创建 Run、中断或回答页面：
-
-| 方法 | 返回 | 适用场景 |
-|---|---|---|
-| `await context.clarification.request(key=..., question=..., options=None, allow_free_text=True, max_rounds=3)` | 原 `ClarificationAnswer`，kind 为 selected/text/cancelled | 保持现有单题代码兼容 |
-| `await context.clarification.request_group(key=..., questions=[...], max_rounds=3)` | `ClarificationGroupAnswer`，kind 为 group/cancelled；answers 按稳定题 id 取 `ClarificationAnswer` | 同一当前步骤已知、相互独立的问题统一提交；这里的 3 是默认值，不是上限 |
-
-```python
-async def collect_report_inputs(context):
-    answer = await context.clarification.request_group(
-        key="report_inputs",
-        questions=[
-            {"id": "format", "question": "请选择输出格式",
-             "options": [{"id": "html", "label": "HTML"}], "allow_free_text": True},
-            {"id": "period", "question": "统计哪个时间段？", "allow_free_text": True},
-        ],
-        max_rounds=5,
-    )
-    if answer.kind == "cancelled":
-        return {"status": "completed", "output": {"cancelled": True}}
-    return {"status": "completed", "output": {
-        "format": answer.answers["format"].selected_option_id or answer.answers["format"].text,
-        "period": answer.answers["period"].text,
-    }}
-```
-
-`request_group` 的 `max_rounds` 可省略（默认 3）或传入任意正整数；上方示例设置为 5 轮。它与单题 `request` 共用轮次配置、会话冻结和末轮禁自由文本规则。签名中的 `max_rounds=3` 只是默认参数，不是最多三轮。
-
-规则：
-
-- 单题和组题共用原 Run 的原流水线/当前步骤恢复，不新建任务、不换业务页面。卡片内切题只改草稿，整组显式提交并校验通过才继续；旧客户端不能仅交首题代替整组。
-- 每题使用稳定唯一的 id；单选继续兼容 `id/label/description`，也可通过 `selection_mode="multiple"` 支持多选。问题组中每题独立声明选择模式。
-- 平铺与树是独立于单选/多选的选项形态：`options_mode="flat"`（默认）传普通数组；`options_mode="tree"` 传递 `children` 递归节点。树节点至少有稳定 `id` 和 `label`，可带 `description/type/selectable/children`；节点 ID 必须整棵树内唯一。任意层级均可选：显式 `selectable=True` 可选，省略时叶节点默认可选、父节点默认不可选。
-- 多选答案用 `selected_option_ids` / `selected_options`，单选继续用 `selected_option_id` / `selected_option`。需要父级业务信息时，用选中的稳定 ID 回查接口原树；平台不猜业务含义，handler 不应把整份第三方响应塞入候选。
-- 没有依据不造推荐选项，澄清器不隐式调用 selector 或模型。树形选项可以与多选组合，也可以树形单选、平铺多选或平铺单选。
-- key 在原 pipeline/step 范围内稳定；同 key 不能换题、换候选含义或在单题/组题之间切换。历史 key 回放原答案，新 key 才发起下一轮；不要用随机数、attempt 或 interrupt id 生成 key。
-- 一组只计一轮，与题目数量无关。默认 max_rounds 为 3；可配置任意正整数轮数，并在第一轮冻结；二开末轮仍禁自由文本。末轮必须有可选候选，任何题无可答方式会在创建等待前拒绝。后题依赖前答时分成下一轮，不自动聚合顺序调用，不跨步骤、兄弟任务或审批混组。
-- 澄清专属容量：每题最多 2,000 节点、树深 16、数组最多 2,000 项、字符串最多 16,000 字符、完整恢复/等待快照最多 256 KiB。超限明确失败，不静默裁剪题目、树节点或答案；这不会扩大其他 Runtime 快照的默认限制（80 项、4,000 字符、64,000 字节）。明确取消使 Run 终态时，平台不会为了返回 cancelled 对象复活 handler。
-
-树形多选示例：
-
-```python
-answer = await context.clarification.request(
-    key="select_forms",
-    question="请选择需要纳入页面的表单",
-    options_mode="tree",
-    selection_mode="multiple",
-    allow_free_text=False,
-    options=[
-        {
-            "id": "app-1",
-            "label": "订单应用",
-            "type": "app",
-            "children": [
-                {
-                    "id": "group-1",
-                    "label": "业务分组",
-                    "type": "formGroup",
-                    "children": [
-                        {"id": "form-a", "label": "销售订单", "type": "form"},
-                        {"id": "form-b", "label": "采购订单", "type": "form"},
-                    ],
-                },
-            ],
-        },
-    ],
-)
-selected_form_ids = answer.selected_option_ids or []
-```
-
-平铺多选只需将 `options_mode` 保持默认，并设置 `selection_mode="multiple"`；问题组中可在每题分别配置这两个字段。答案通过原 `resolve` 接口提交，单选使用 `selected_option_id`，多选使用 `selected_option_ids`，不能两者同时提交，也不能提交选项对象替代 ID。
-
-恢复时，已完成前序步骤从原外置检查点读取；缺失则失败关闭，不能从流水线首步重跑。**当前 handler 会从步骤开头再次进入，不是保留 Python 调用栈。** request/request_group 之前只放纯计算或安全读取；已完成且不能重复的模型、能力或解析工作放前序步骤并消费其结果。
-
-写库、创建资源、发消息等应在所需澄清之后；后面仍可能追问时拆成有检查点的步骤，或复用业务服务的稳定操作键与参数校验。即使在回答之后执行，仍可能发生“外部成功、本地未记完成就退出”，所以需要外部服务支持幂等/唯一约束和查询原操作。操作键不能随澄清轮次、interrupt 或恢复 attempt 改变；同键参数变化必须拒绝或明确核对。未知结果先查原操作，无法核实就阻断，不能重新 POST 碰运气。`context.http` 不会自动为任意第三方写操作提供恰好一次保证；不要由二开代码 import 平台数据库、执行服务或修改共享运行时来补防重。已有授权/审批规则继续独立生效。
-
 ## 附件解析器
 
 ## 21. 附件解析器
@@ -2316,7 +1948,7 @@ your_external_agent/
 ```
 
 `manifest.yaml` 中可选增加 `attachment_parsers`。但只要声明了某个解析器，
-`formats` 中的每一个格式项都必须填写 `detection`，不能省略；不同解析器可以覆盖同一格式，同一个解析器不能重复声明相同格式。
+`formats` 中的每一个格式项都必须填写 `detection`，不能省略；同一个格式只能有一个解析器。
 后缀必须小写并带 `.`，格式检测只能用固定文件头或 ZIP 内固定条目，不能只相信文件名或浏览器 MIME。
 `detection` 只能使用平台规定的 `magic_bytes` 或 `zip_entries` 结构。缺少 `detection`、
 使用未知 `kind`，或只填写 `extension` / `mime_type`，都会在校验或发布时失败。
@@ -2355,25 +1987,6 @@ ZIP 格式使用 `zip_entries`，并填写至少一个必须存在的固定条�
 `detection` 的理由；如果无法提供这两类检测规则，就不能把该格式声明为外置解析器格式。
 
 ### 21.2 解析函数
-
-共享解析服务无需复制解析代码，可直接在 manifest 引用：
-
-```yaml
-shared_attachment_parsers:
-  bindings:
-    - service_id: "解析服务ID"
-    - service_id: "另一解析服务ID"
-      revision_id: "固定修订ID"
-      extensions: [".rtf"]
-      priority: 10
-      enabled: true
-```
-
-只填 `service_id` 默认跟随服务当前已发布版本，显式 `revision_id` 固定对应修订。省略 `extensions` 使用首次成功校验的获准格式作为上限；显式格式必须为该版支持的非空子集，`null`、`[]` 均不合法。省略版本不能写成 `revision_id: null`。服务发布新版本后，跟随员工的新附件使用新版，不必逐员工更新发布；历史附件和重试仍使用原版本。固定绑定不自动升级。
-
-在线开发先校验并保存草稿，再发布；上传包先预览确认引用，界面自动提交匹配的确认记录。内容或员工配置改变后需重新校验，不能手工伪造基线。首次导入另一环境须重新确认当地服务 ID，不按同名替换。新版没有获准格式、增加外发目标、被停用或无发布指针时显示不可用，不扫描旧版本兜底；增加格式或外发权限须重新确认。面试分别展示绑定策略、当前实际版本和最新发布版本，固定旧版不会被最新版本标签替代。
-
-包内绑定只读，平台可追加自己的共享解析服务；包更新不删除平台绑定。同服务双来源分别保留版本策略和上限，启用包策略优先，包来源移除后恢复平台原策略。不同解析器覆盖同一格式时，系统先筛选资格和授权，再优先内置，其次二开，二开按优先级从高到低、稳定身份排序；用户无需手工选择。执行失败不自动换解析器重跑。
 
 入口只能是同步函数 `parse(input, output)`。`input.path` 是当前文件的只读临时路径；不要读取其他路径，不要访问网络、数据库、对象存储、模型、会话或附件 ID。
 
@@ -2542,10 +2155,6 @@ intent.output_policy
 
 `text_only` 不得携带 `pipeline_key`。artifact policy 必须指向已注册 `OutputPipeline`，且 `artifact_kind`、`output_type` 与 pipeline 一致。
 
-同一个 intent 只能声明一个非 `text_only` 的策略来源。`intent.output_policy`、`family.output_policy[intent_key]`、`family.default_output_policy`、`base_family` 只允许选择一处提供 Pipeline key；重复声明会在注册 / 上传阶段返回 `output_policy_conflict`。当前 SDK 的 `builder.intent()` 默认生成 `text_only`，结构化产物建议直接在每个目标 intent 上写 `output_policy`，并删除 family 层对同一 intent 的重复配置。
-
-上传前还要验证 ZIP 文件名：非 ASCII 文件名必须带 UTF-8 标志。建议使用 Python 标准库 `zipfile` 或明确支持 UTF-8 文件名的工具打包，并用 `python -m zipfile -l your-agent.zip` 检查；中文文件名出现乱码时，服务器会把它当成缺失依赖。
-
 Pipeline Step handler 只能接收 `PipelineStepContext` 受控上下文；上下文可包含 run / agent 身份、intent_context、只读 memory、能力快照、输入、previous step、平台模型门面、产物型能力门面、`http` 受控 HTTP 门面、artifact_store、diagnostics 与 pipeline 事件出口，不得暴露 DB session、底层 service、ToolExecutor、MCP client 或 provider client。
 
 ## 外置脚手架运行编排
@@ -2670,6 +2279,7 @@ def register_agent(context: Any) -> None:
             ],
             risk_level="normal",
         ),
+        output_policy="text_only",
     )
 
     document_risk_intent = builder.intent(
@@ -2704,6 +2314,7 @@ def register_agent(context: Any) -> None:
             ],
             risk_level="medium",
         ),
+        output_policy="text_only",
     )
 
     document_family = builder.intent_family(
@@ -2732,10 +2343,9 @@ def register_agent(context: Any) -> None:
 
 - 文档总结 / 风险审查会优先命中 `document_analysis`。
 - 其他普通问题仍由公共意图兜底。
-- `needs_capability=None` 是推荐默认值；Plan 结合本次任务、上下文及实际工具决定，可与候选搭配，不强制调用。
+- `needs_capability=None` 是推荐默认值，可搭配候选；Plan 会按本次任务和实际工具决定，不强制调用。
 - `.with_capability_asset(..., required=False)` 表示能力缺失不阻断插件；它和 `needs_capability` 是两个独立开关。
-- 如果能力必须存在，把 `required=False` 改为 `required=True`；`needs_capability` 仍可保留 `None`。只有整个意图通常必须借助平台能力时才考虑 `True`，候选始终是可选推荐。
+- 如果能力必须存在，把 `required=False` 改为 `required=True`；`needs_capability` 可保留默认。只有整个意图通常需要平台 Skill / MCP 时才考虑 `True`，候选始终只是可选推荐。
 - 如果完全不需要外部能力，则删除 `.with_capability_asset(...)`，并把两个 `planner_hint` 改为 `needs_capability=False`、`candidate_capabilities=[]`。
-- 本示例为普通文本输出，没有运行子编排，不启用子编排零调用例外。后续增加 Output Pipeline 时，须返回真实查询结果或有依据的操作回执；平台自动交接前序结果，ToolLoop 只有引用充分证据才可免调，不靠 `needs_capability` 或手写满足 ID 放行。
 
-文档内容来源版本：builder-runtime-knowledge-1.3.5
+文档内容来源版本：builder-runtime-knowledge-1.3.6
