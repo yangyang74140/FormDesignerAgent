@@ -64,7 +64,7 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("name", props)
         self.assertEqual(context, original)
         self.assertEqual([item["label"] for item in step.clarification.request.await_args.kwargs["options"]],
-                         ["3", "4", "6", "稍后手动更新", "暂停并保留草稿", "取消本次转换"])
+                         ["3", "4", "6", "稍后手动更新"])
 
     async def test_optional_rows_can_be_deferred_without_setting_a_default(self):
         context = conversion_context()

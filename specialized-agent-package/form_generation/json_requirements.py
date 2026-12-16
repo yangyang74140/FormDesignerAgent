@@ -128,8 +128,6 @@ def extract_json_requirements(source):
     if result["status"] == "ready" and not result["fields"]:
         result.update(status="unsupported", code="JSON_FIELDS_EMPTY",
                       question="JSON 没有可提取的字段；没有生成部分提案。")
-    if result["status"] == "ready" and len(result["fields"]) > 20:
-        result.update(status="unsupported", question="本轮最多提取20个字段，请缩小范围；没有生成部分提案。")
     return result
 
 

@@ -6,14 +6,15 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from compiler_package import load_compiler_module
-from test_capability_profile import host, policy, restrict
+from test_capability_profile import host, policy, restrict, saved_dropdown_context
 
 workflow = load_compiler_module("component_workflow")
 
 
 def plan(*items, intent="field_change", mode="append", **extra):
     return {"capability": "form.work.plan", "slots": {"summary": "本轮完整组件草稿。",
-        "request_intent": intent, "mode": mode, "items": list(items), **extra}}
+        "request_intent": intent, "mode": mode, "items": list(items),
+        "clarification_required": bool(extra.get("question")), **extra}}
 
 
 def item(operation="create", label="姓名", component="Input", node=None, properties=(), **extra):
@@ -52,7 +53,17 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 ir = ir(kwargs)
             return kwargs["compiler"](deepcopy(ir), None)
 
-        step = SimpleNamespace(inputs="新增姓名、性别字段；保持全部明确要求。", context=deepcopy(context or host()),
+        saved = {}
+        async def save(*, run_id, pipeline_key, step_key, output):
+            ref_id = f"checkpoint_{len(saved) + 1}"
+            saved[ref_id] = json.loads(json.dumps(output, ensure_ascii=False))
+            return {"ref_id": ref_id, "step_key": step_key, "schema_version": "v1"}
+        async def load(*, run_id, pipeline_key, checkpoint):
+            return deepcopy(saved[checkpoint["ref_id"]])
+
+        step = SimpleNamespace(run_id="workflow-test-run", resume_metadata={},
+            checkpoint_store=SimpleNamespace(save=save, load=load),
+            inputs="新增姓名、性别字段；保持全部明确要求。", context=deepcopy(context or host()),
             native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)),
             clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))), event_publisher=AsyncMock())
         return SimpleNamespace(keys=keys, registrations=registrations, calls=calls, step=step, delivered=delivered)
@@ -60,7 +71,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def run_step(self, run, key):
         before = len(run.calls)
         result = await run.registrations[key]["handler"](run.step)
-        self.assertLessEqual(len(run.calls) - before, 1, key)
+        if key == workflow.WORK_PLAN_STEP:
+            self.assertLessEqual(len(run.calls) - before, 1, key)
         # Production checkpoints, unlike live Python closures, must survive JSON restoration.
         if result.get("status") == "completed":
             run.step.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
@@ -76,7 +88,220 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 return result
         return result
 
-    async def test_student_fields_finish_within_absolute_scheduler_budget(self):
+    async def test_registered_pipeline_processes_only_requested_tasks_without_reserved_slots(self):
+        run = self.runner(plan(item()), [creation()])
+        self.assertEqual(run.keys, ["form_work_plan", "form_work_process", "form_work_assemble", "form.proposal.generate"])
+        result = await self.finish(run)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 1)
+        self.assertEqual(len(run.calls), 2)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_number_range_plan_loads_the_authorized_compound_property(self):
+        for case in ("authorized", "read_only", "changed_bound"):
+            with self.subTest(case=case):
+                context = host()
+                node = context["currentSchema"]["fields"][0]
+                node.update(componentName="NumberPicker", props={"label": "年龄", "name": "age"})
+                context["nodePolicies"]["existing"] = policy("NumberPicker")
+                if case == "changed_bound":
+                    context["currentSchema"]["fields"][0]["saved"] = True
+                    context["nodePolicies"]["existing"]["saved"] = True
+                if case == "read_only":
+                    context["nodePolicies"]["existing"]["allowedProperties"].remove("numericRange")
+                context["resolvedProperties"] = {"existing": {"numericRange": {
+                    "stored": {"exists": False}, "resolvedValue": {}, "source": "default"}}}
+                leaves = {"maxEnable": True, "max": 20, "minEnable": True, "min": 12}
+                value = {"min": {"value": 12}, "max": {"value": 20}}
+
+                def generate(kwargs):
+                    request = kwargs["input_data"]
+                    menu = next(entry["slots_schema"] for entry in kwargs["allowed_capabilities"]
+                                if entry["capability"] == "form.property.change")
+                    props = request["host_context"]["capabilities"]["components"]["NumberPicker"]["properties"]
+                    if "numericRange" not in props or "numericRange" not in menu["properties"]["property"]["enum"]:
+                        return fragment("proposal.unsupported", code="UNSUPPORTED_PROPERTY",
+                                        summary="当前宿主未授权年龄的最小值、最大值相关属性。")
+                    self.assertEqual(menu["properties"]["property"]["enum"], ["numericRange"])
+                    self.assertFalse(request["host_context"]["unavailableRequirements"])
+                    generated = {**value, "min": {"value": 13}} if case == "changed_bound" else value
+                    return fragment("form.property.change", node_id="existing", property="numericRange",
+                                    operation="set", value=generated)
+
+                run = self.runner(plan(item("property_changes", "年龄", "NumberPicker", "existing", leaves,
+                    requirements="将年龄设置最大值为20,最小值为12",
+                    confirmed=[{"property": prop, "value": val} for prop, val in leaves.items()])),
+                    [generate], context=context)
+                run.step.inputs = "将年龄设置最大值为20,最小值为12"
+                result = await self.finish(run)
+                if case == "changed_bound":
+                    self.assertEqual(result["status"], "failed", result)
+                    self.assertIn("生成片段改写已保存字段中冻结的明确值", result["summary"])
+                    self.assertFalse(run.delivered)
+                else:
+                    proposal = result["output"]["form_proposal"]
+                    if case == "authorized":
+                        self.assertEqual(proposal["status"], "ready", proposal)
+                        action, = proposal["actions"]
+                        self.assertEqual(action["action"], "form.apply_property_change")
+                        self.assertEqual(action["payload"]["nodeId"], "existing")
+                        self.assertEqual(action["payload"]["property"], "numericRange")
+                        self.assertEqual(action["payload"]["value"], value)
+                        self.assertEqual(action["preconditions"]["before"], {"exists": False})
+                    else:
+                        self.assertEqual(proposal["status"], "unsupported", proposal)
+                        self.assertEqual(proposal["diagnostics"][0]["code"], "PROPERTY_READ_ONLY")
+                        self.assertNotIn("actions", proposal)
+                self.assertEqual(run.step.context, context)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_serial_native_wait_restores_generated_fragment_without_regenerating(self):
+        class Waiting(Exception):
+            pass
+        run = self.runner(plan(item(), item(label="性别", component="SelectSingle")),
+            [creation(required=True), creation("性别", "SelectSingle")])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        original = deepcopy(run.step.inputs)
+        questions = []
+        async def wait(**kwargs):
+            questions.append(deepcopy(kwargs))
+            raise Waiting()
+        run.step.clarification.request.side_effect = wait
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(len(run.calls), 3)
+        self.assertEqual(len(questions), 1)
+        self.assertIn("性别", questions[0]["question"])
+        self.assertFalse(questions[0].get("options"))
+        run.step.inputs = original
+        run.step.resume_metadata = {"clarification_key": questions[0]["key"],
+                                    "clarification_answer": {"kind": "text", "text": "男、女"}}
+        async def answer(**kwargs):
+            self.assertEqual(kwargs, questions[0])
+            return run.step.resume_metadata["clarification_answer"]
+        run.step.clarification.request.side_effect = answer
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(run.calls), 3)
+        self.assertTrue(all(value["status"] == "complete" for value in run.step.inputs["items"]))
+        for key in run.keys[2:]:
+            result = await self.run_step(run, key)
+        self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 2)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_serial_group_wait_replays_prior_answers_without_regenerating(self):
+        class Waiting(Exception): pass
+        run = self.runner(plan(item(label=None, component=None)), [creation("访客姓名", "Input")])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        prompt = None
+        async def pause_group(**kwargs):
+            nonlocal prompt
+            prompt = deepcopy(kwargs)
+            raise Waiting()
+        run.step.clarification.request_group = AsyncMock(side_effect=pause_group)
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(len(run.calls), 1)
+        run.step.resume_metadata = {"clarification_key": prompt["key"]}
+        async def answer_group(**kwargs):
+            self.assertEqual(kwargs, prompt)
+            question = kwargs["questions"][0]
+            leaf = next(option for option in question["options"][0]["children"] if option["label"] == "单行文本")
+            value = {"schema": "form_field.custom.v1", "title": "访客姓名", "typeOptionId": leaf["id"]}
+            return {"kind": "group", "answers": {question["id"]: {"kind": "text", "text": json.dumps(value)}}}
+        run.step.clarification.request_group.side_effect = answer_group
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(run.calls), 2)
+
+    async def test_missing_checkpoint_store_fails_before_any_component_generation(self):
+        run = self.runner(plan(item()), [creation()])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        run.step.checkpoint_store = None
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(len(run.calls), 1)
+        self.assertFalse(run.delivered)
+
+    async def test_serial_wait_replays_multiple_answers_in_the_same_task(self):
+        class Waiting(Exception): pass
+        run = self.runner(plan(item(label="性别", component="SelectSingle")), [creation("性别", "SelectSingle")])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        original = deepcopy(run.step.inputs)
+        prompts = []
+        async def answer(**kwargs):
+            prompts.append(deepcopy(kwargs))
+            if len(prompts) == 1:
+                return {"kind": "text", "text": "不确定"}
+            raise Waiting()
+        run.step.clarification.request.side_effect = answer
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(len(run.calls), 2)
+        prompt = prompts[-1]
+        run.step.inputs = original
+        run.step.resume_metadata = {"clarification_key": prompt["key"]}
+        async def finish(**kwargs):
+            self.assertEqual(kwargs, prompt)
+            return {"kind": "text", "text": "男、女"}
+        run.step.clarification.request.side_effect = finish
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(run.calls), 2)
+        self.assertEqual(result["output"]["items"][0]["status"], "complete")
+
+    async def test_serial_checkpoint_includes_native_answers_in_its_byte_budget(self):
+        class Waiting(Exception): pass
+        run = self.runner(plan(item(properties=["required"])), [creation()])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        sizes = []
+        save = run.step.checkpoint_store.save
+        async def record(**kwargs):
+            sizes.append(len(json.dumps(kwargs["output"], ensure_ascii=False).encode()))
+            return await save(**kwargs)
+        run.step.checkpoint_store.save = record
+        run.step.clarification.request.side_effect = [
+            {"kind": "text", "text": "不确定" * 600000}, Waiting()]
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertTrue(all(size <= 4 * 1024 * 1024 for size in sizes), sizes)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertIn("4 MiB", result["summary"])
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+        self.assertEqual(len(run.calls), 2)
+        self.assertFalse(run.delivered)
+
+    async def test_checkpoint_reference_is_bound_to_run_and_rejects_corrupt_storage(self):
+        class Waiting(Exception): pass
+        for failure in ("other-run", "missing", "invalid-key"):
+            with self.subTest(failure=failure):
+                run = self.runner(plan(item(label="性别", component="SelectSingle")), [creation("性别", "SelectSingle")])
+                await self.run_step(run, workflow.WORK_PLAN_STEP)
+                run.step.clarification.request.side_effect = Waiting()
+                with self.assertRaises(Waiting):
+                    await self.run_step(run, workflow.PROCESS_STEP)
+                prompt = run.step.clarification.request.await_args.kwargs
+                run.step.resume_metadata = {"clarification_key": prompt["key"]}
+                if failure == "other-run":
+                    run.step.run_id = "different-run"
+                elif failure == "missing":
+                    run.step.checkpoint_store.load = AsyncMock(return_value=None)
+                else:
+                    run.step.resume_metadata["clarification_key"] = "form-work.v3.invalid"
+                result = await self.run_step(run, workflow.PROCESS_STEP)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(len(run.calls), 2)
+                self.assertFalse(run.delivered)
+
+    async def test_resume_without_reference_fails_instead_of_repeating_generation(self):
+        run = self.runner(plan(item()), [creation()])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        run.step.resume_metadata = {"clarification_answer": {"kind": "text", "text": "已回答"}}
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(len(run.calls), 1)
+        self.assertFalse(run.delivered)
+
+    async def test_student_fields_finish_without_empty_scheduler_steps(self):
         fields = [("姓名", "Input", {}), ("年龄", "NumberPicker", {}),
                   ("性别", "Radio.Group", {"options": [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}]}),
                   ("兴趣", "Input.TextArea", {}), ("学科", "Input", {})]
@@ -89,113 +314,56 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     before = len(run.calls)
                     result = await self.run_step(run, key)
                     seconds += 1 + 6 * (len(run.calls) - before)
-                    self.assertLess(seconds, 300, "空步骤调度不能耗尽300秒绝对预算")
                     self.assertEqual(result["status"], "completed", result)
                 self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
                 self.assertEqual(len(result["output"]["form_proposal"]["actions"]), count)
                 self.assertEqual(len(run.calls), count + 1)
                 self.assertEqual(len(run.delivered), 1)
-                self.assertLessEqual(len(run.keys), 200)
+                self.assertEqual(len(run.keys), 4)
 
-    async def test_twenty_components_share_slots_without_reserving_empty_rounds(self):
+    async def test_twenty_components_finish_in_one_static_processing_stage(self):
         run = self.runner(plan(*(item(label=f"字段{index}") for index in range(1, 21))),
             [creation(f"字段{index}") for index in range(1, 21)])
-        for key in run.keys[:run.keys.index("form_work_advance_001")]:
-            self.assertEqual((await self.run_step(run, key))["status"], "completed")
-        for index in range(1, 22):
-            result = await self.run_step(run, f"form_work_advance_{index:03d}")
-            self.assertEqual(result["status"], "completed", result)
-            self.assertFalse(run.delivered)
-            self.assertEqual(sum(entry["status"] == "complete" for entry in run.step.inputs["items"]), min(index - 1, 20))
-        self.assertEqual(len(run.calls), 21)
-        self.assertNotIn("pending", run.step.inputs)
-        result = await self.run_step(run, workflow.ASSEMBLE_STEP)
+        result = await self.finish(run)
         self.assertEqual(result["status"], "completed", result)
-        result = await self.run_step(run, run.keys[-1])
         self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 20)
+        self.assertEqual(len(run.calls), 21)
+        self.assertEqual(len(run.keys), 4)
         self.assertEqual(len(run.delivered), 1)
 
-    async def test_shared_work_capacity_covers_all_groups_and_ten_answer_interpretations(self):
-        run = self.runner(plan(item()), [])
+    async def test_work_queue_handles_ten_answers_without_reserved_interpretation_steps(self):
+        question = fragment("proposal.needs_clarification", summary="需要业务范围", question="本表单用于哪类登记？")
+        run = self.runner(plan(item()), [deepcopy(question) for _ in range(10)] + [creation()],
+            answers=[{"kind": "text", "text": f"第{index}轮补充业务范围"} for index in range(1, 11)])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(run.step.clarification.request.await_count, 10)
+        self.assertEqual(len(run.delivered), 1)
+        self.assertEqual(len(run.calls[-1]["input_data"]["clarification_history"]), 10)
+
+    async def test_saved_pending_work_rejects_changed_snapshot_before_regeneration(self):
+        class Waiting(Exception): pass
+        run = self.runner(plan(item(label="性别", component="SelectSingle")), [creation("性别", "SelectSingle")])
         await self.run_step(run, workflow.WORK_PLAN_STEP)
-        data = run.step.inputs
-        template = deepcopy(data["items"][0])
-        data["items"] = [{**deepcopy(template), "itemId": f"component_{index:02d}",
-                          "groups": [["description"] for _ in range(workflow.MAX_GROUPS)]}
-                         for index in range(1, workflow.MAX_COMPONENTS + 1)]
-        calls, answers = 0, 0
-
-        async def generate(context, component_index, group_index, domain_rule):
-            nonlocal calls
-            calls += 1
-            data = deepcopy(context.inputs)
-            data["pending"] = {"component": component_index, "group": group_index, "entries": []}
-            return workflow._completed(data)
-
-        async def clarify(context, component_index, group_index):
-            data = deepcopy(context.inputs)
-            if answers < workflow.MAX_REQUIREMENT_ROUNDS:
-                data["pending"]["answer"] = {"text": "业务回答"}
-            return workflow._completed(data)
-
-        async def accept(context, component_index, group_index, domain_rule):
-            nonlocal calls, answers
-            data = deepcopy(context.inputs)
-            if "answer" in data["pending"]:
-                calls += 1
-                answers += 1
-                data["pending"].pop("answer")
-            else:
-                data["items"][component_index]["completedGroups"] += 1
-                data["items"][component_index]["status"] = (
-                    "complete" if group_index + 1 == workflow.MAX_GROUPS else "pending")
-                data.pop("pending")
-            return workflow._completed(data)
-
-        with patch.object(workflow, "_generate_group", side_effect=generate), \
-                patch.object(workflow, "_clarify_group", side_effect=clarify), \
-                patch.object(workflow, "_accept_group", side_effect=accept):
-            for index in range(workflow.MAX_WORK_STEPS):
-                before = calls
-                result = await self.run_step(run, f"form_work_advance_{index + 1:03d}")
-                self.assertEqual(result["status"], "completed", result)
-                self.assertLessEqual(calls - before, 1)
-        self.assertEqual(answers, 10)
-        self.assertEqual(calls, 170)
-        self.assertTrue(all(entry["status"] == "complete" for entry in run.step.inputs["items"]))
-        self.assertNotIn("pending", run.step.inputs)
-        self.assertNotIn("halt", run.step.inputs)
-        self.assertFalse(run.delivered)
-
-    async def test_pending_work_never_generates_again_before_native_completion(self):
-        run = self.runner(plan(item(label="性别", component="SelectSingle")),
-                          [creation("性别", "SelectSingle")], answers=[{"kind": "text", "text": "男、女"}])
-        for key in run.keys[:run.keys.index("form_work_advance_002")]:
-            self.assertEqual((await self.run_step(run, key))["status"], "completed")
-        checkpoint = deepcopy(run.step.inputs)
-        self.assertIn("pending", checkpoint)
-        self.assertEqual(len(run.calls), 2)
-        self.assertEqual((await self.run_step(run, "form_work_advance_002"))["status"], "completed")
-        self.assertEqual(len(run.calls), 2)
-        run.step.inputs = checkpoint
+        run.step.clarification.request.side_effect = Waiting()
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        prompt = run.step.clarification.request.await_args.kwargs
+        run.step.resume_metadata = {"clarification_key": prompt["key"], "clarification_answer": {"kind": "text", "text": "男、女"}}
         run.step.context["target"]["revision"] = "changed-before-native-completion"
-        self.assertEqual((await self.run_step(run, "form_work_advance_002"))["status"], "failed")
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "failed", result)
         self.assertEqual(len(run.calls), 2)
-        run.step.inputs = checkpoint
-        run.step.inputs["version"] = "component-work.v1"
-        self.assertEqual((await self.run_step(run, "form_work_advance_002"))["status"], "failed")
 
     def test_registration_is_finite_stable_internal_and_previous_checkpoint(self):
         run = self.runner(plan(item()), [creation()])
-        self.assertEqual(len(run.keys), 4 + 2 * (workflow.MAX_REQUIREMENT_ROUNDS - 1)
-                         + workflow.MAX_COMPONENTS * workflow.MAX_GROUPS + workflow.MAX_REQUIREMENT_ROUNDS + 1 + 2)
-        self.assertEqual(len(set(run.keys)), len(run.keys))
-        self.assertEqual(run.keys[0], workflow.WORK_PLAN_STEP)
-        self.assertEqual(run.keys[-2:], [workflow.ASSEMBLE_STEP, "form.proposal.generate"])
+        self.assertEqual(run.keys, [workflow.WORK_PLAN_STEP, workflow.PROCESS_STEP,
+                                   workflow.ASSEMBLE_STEP, "form.proposal.generate"])
         for index, key in enumerate(run.keys):
             config = run.registrations[key]
             self.assertEqual(config["input_from"], "original_input" if index == 0 else "previous_step")
-            self.assertEqual(config["timeout_ms"], 120000)
+            self.assertEqual(config["timeout_ms"], 0 if key in {workflow.PROCESS_STEP, workflow.ASSEMBLE_STEP} else 120000)
             self.assertEqual(config["reasoning_visibility"], "trace_only")
             if index == len(run.keys) - 1:
                 self.assertEqual(config["output_contract"], "form_agent_proposal.v1")
@@ -255,19 +423,136 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         context["canvas"]["isBlank"] = True
         context["currentSchema"]["fields"] = []
         context["nodePolicies"] = {}
-        run = self.runner(plan(item()), [creation(required=True, placeholder="姓名")], context=context,
-            answers=[{"kind": "selected", "selected_option_id": "create-form"}])
-        self.assertEqual((await self.run_step(run, workflow.WORK_PLAN_STEP))["status"], "completed")
-        self.assertEqual(len(run.calls), 1)
-        result = await self.run_step(run, workflow.PREFLIGHT_STEP)
+        run = self.runner(plan(item()), [creation(required=True, placeholder="姓名")], context=context)
+        async def confirm(**kwargs):
+            self.assertEqual(len(run.calls), 1)
+            return {"kind": "selected", "selected_option_id": "create-form"}
+        run.step.clarification.request.side_effect = confirm
+        result = await self.finish(run)
         self.assertEqual(result["status"], "completed", result)
-        self.assertTrue(run.step.inputs["form_creation_confirmed"])
-        self.assertEqual(len(run.calls), 1)
-        for key in run.keys[2:]:
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(len(run.calls), 2)
+
+    async def test_planning_requires_consistent_explicit_clarification_decision(self):
+        for changes in ({}, {"clarification_required": True},
+                        {"clarification_required": False, "question": "会话是指绘画吗？"},
+                        {"clarification_required": True, "question": "  "},
+                        {"clarification_required": False, "question": "  "},
+                        {"clarification_required": False, "choices": ["是", "不是"]}):
+            with self.subTest(changes=changes):
+                work_plan = plan(item("unsupported"))
+                work_plan["slots"].pop("clarification_required")
+                work_plan["slots"].update(changes)
+                run = self.runner(work_plan, [])
+                result = await self.run_step(run, workflow.WORK_PLAN_STEP)
+                self.assertEqual(result["status"], "failed", result)
+                run.step.clarification.request.assert_not_awaited()
+                self.assertFalse(run.delivered)
+
+    async def test_planned_unsupported_waits_for_business_confirmation_then_keeps_capability_refusal(self):
+        context = host()
+        context["currentSchema"]["fields"][0].update(componentName="CheckboxGroup",
+            props={"label": "兴趣", "name": "hobbies", "options": [
+                {"primaryKey": "music", "label": "音乐", "value": "1"}]})
+        original = deepcopy(context)
+        requirement = "新增唱歌、跳舞，删除音乐；会话是否指绘画待确认，保留必填和默认值。"
+        work = item("unsupported", label="兴趣", component="CheckboxGroup", node="existing",
+                    properties=["options"], requirements=requirement)
+        rejected = plan({**work, "requirements": "选项新增、删除和排序暂不支持；保留全部原要求。"})
+        run = self.runner(plan(work, question="会话是指绘画吗？", choices=["是，指绘画", "不是，保留会话"]),
+            [rejected], context=context, answers=[{"kind": "selected", "selected_option_id": "choice-1"}])
+        run.step.inputs = requirement
+        self.assertEqual((await self.run_step(run, workflow.WORK_PLAN_STEP))["status"], "completed")
+        self.assertEqual(run.step.clarification.request.await_count, 0)
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(run.calls), 2)
+        question = run.step.clarification.request.await_args.kwargs
+        self.assertEqual(question["question"], "会话是指绘画吗？")
+        self.assertEqual(question["options"][0], {"id": "choice-1", "label": "是，指绘画"})
+        for key in run.keys[1:]:
             result = await self.run_step(run, key)
             self.assertEqual(result["status"], "completed", result)
-        self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
-        self.assertEqual(result["output"]["form_proposal"]["presentation"]["kind"], "shared.form-create-confirm")
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertNotIn("actions", proposal)
+        self.assertEqual(len(run.calls), 2)
+        self.assertEqual(run.calls[1]["input_data"]["user_input"]["original_request"], requirement)
+        self.assertEqual(run.calls[1]["input_data"]["user_input"]["clarification_answer"]["text"], "是，指绘画")
+        self.assertEqual(run.step.context, original)
+        run.step.clarification.request.assert_awaited_once()
+
+    async def test_terminal_state_with_business_question_is_routed_through_native_clarification(self):
+        for capability in ("proposal.unsupported", "proposal.no_change"):
+            with self.subTest(capability=capability):
+                state = {"summary": "仍需确认业务含义。", "question": "会话是指绘画吗？", "choices": ["是", "不是"]}
+                if capability == "proposal.unsupported":
+                    state["code"] = "UNSUPPORTED_PROPERTY"
+                run = self.runner(plan(item("property_changes", node="existing", properties=["label"])),
+                    [fragment(capability, **state),
+                     fragment("proposal.unsupported", summary="仍不支持原请求中的选项增删。", code="UNSUPPORTED_PROPERTY")],
+                    answers=[{"kind": "selected", "selected_option_id": "choice-1"}])
+                original = deepcopy(run.step.context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", proposal)
+                self.assertNotIn("actions", proposal)
+                run.step.clarification.request.assert_awaited_once()
+                self.assertEqual(run.calls[-1]["input_data"]["clarification_answer"]["text"], "是")
+                self.assertEqual(run.step.context, original)
+
+    async def test_terminal_state_rejects_empty_question_or_choices_without_question(self):
+        for capability in ("proposal.unsupported", "proposal.no_change"):
+            for question in ({"question": "  "}, {"choices": ["是", "不是"]}):
+                with self.subTest(capability=capability, question=question):
+                    state = {"summary": "需要确认业务含义。", **question}
+                    if capability == "proposal.unsupported":
+                        state["code"] = "UNSUPPORTED_PROPERTY"
+                    run = self.runner(plan(item("property_changes", node="existing", properties=["label"])),
+                        [fragment(capability, **state)])
+                    result = await self.finish(run)
+                    self.assertEqual(result["status"], "failed", result)
+                    run.step.clarification.request.assert_not_awaited()
+                    self.assertFalse(run.delivered)
+
+    async def test_unanswered_plan_question_cannot_skip_to_generation_or_delivery(self):
+        run = self.runner(plan(item("unsupported"), question="会话是指绘画吗？"), [],
+                          answers=[{"kind": "exhausted"}])
+        self.assertEqual((await self.run_step(run, workflow.WORK_PLAN_STEP))["status"], "completed")
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["halt"], "paused")
+        self.assertEqual(len(run.calls), 1)
+        self.assertFalse(run.delivered)
+
+    async def test_pending_business_confirmation_can_pause_or_cancel_before_unsupported(self):
+        for answer, expected in (({"kind": "cancelled"}, "no_change"),
+                                 ({"kind": "selected", "selected_option_id": "workflow:pause"}, "needs_clarification")):
+            with self.subTest(expected=expected):
+                run = self.runner(plan(item("unsupported"), question="会话是指绘画吗？"), [], answers=[answer])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], expected, proposal)
+                self.assertNotIn("actions", proposal)
+                self.assertEqual(len(run.calls), 1)
+                if expected == "needs_clarification":
+                    self.assertEqual(proposal["question"], "会话是指绘画吗？")
+
+    async def test_native_questions_forward_only_supplied_business_options(self):
+        context = SimpleNamespace(context=host(),
+            clarification=SimpleNamespace(request=AsyncMock(return_value={"kind": "text", "text": "保留"})))
+        question = {"key": "business-question", "question": "是否保留这个配置？",
+                    "options": [{"id": "keep", "label": "保留配置"}], "allow_free_text": True}
+        facade = workflow._Questions(context, workflow._fingerprint(context))
+
+        await facade.request(**question)
+
+        context.clarification.request.assert_awaited_once_with(**question)
+        self.assertEqual([option["label"] for option in question["options"]], ["保留配置"])
+        self.assertNotIn("暂停并保留草稿", [option["label"] for option in question["options"]])
+        self.assertNotIn("取消本次需求", [option["label"] for option in question["options"]])
 
     async def test_real_23_properties_grouped_with_dependencies_and_no_unrelated_nodes(self):
         values = {
@@ -323,7 +608,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 run = self.runner(plan(item()), [creation()])
                 await self.run_step(run, workflow.WORK_PLAN_STEP)
                 change(run.step.context)
-                result = await self.run_step(run, workflow.PREFLIGHT_STEP)
+                result = await self.run_step(run, workflow.PROCESS_STEP)
                 self.assertEqual(result["status"], "failed", result)
                 self.assertEqual(len(run.calls), 1)
                 self.assertFalse(run.delivered)
@@ -340,12 +625,29 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["status"], "failed", result)
                 self.assertFalse(run.delivered)
 
-    async def test_21_components_rejected_without_truncation(self):
-        run = self.runner(plan(*(item(label=f"字段{index}") for index in range(21))), [])
-        result = await self.run_step(run, workflow.WORK_PLAN_STEP)
-        self.assertEqual(result["status"], "failed", result)
+    async def test_attachment_field_count_is_not_limited_by_old_pipeline_slots(self):
+        from test_excel_requirements import source
+        attachment = source(rows=[[f"字段{index}", "单行文本", "", "", ""] for index in range(1, 26)])
+        run = self.runner(plan(item(), excel_source=attachment), [])
+        run.step.inputs = {"original_request": "按附件新增全部字段。", "excel_source": attachment}
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 25)
         self.assertEqual(len(run.calls), 1)
-        self.assertFalse(run.delivered)
+
+    async def test_more_than_twenty_components_complete_without_truncation(self):
+        run = self.runner(plan(*(item(label=f"字段{index}") for index in range(1, 26))),
+            [creation(f"字段{index}") for index in range(1, 26)])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                         [f"字段{index}" for index in range(1, 26)])
+        self.assertEqual(len(run.calls), 26)
+        self.assertEqual(len(run.delivered), 1)
 
     async def test_real_static_grant_and_explicit_lock_refuse_whole_final_batch(self):
         for blocked in ("grant", "lock"):
@@ -362,22 +664,21 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("actions", result["output"]["form_proposal"])
 
     async def test_clarification_replay_preserves_key_and_does_not_rerun_model(self):
-        run = self.runner(plan(item(label="性别", component="SelectSingle")), [creation("性别", "SelectSingle")],
-            answers=[{"kind": "text", "text": "男、女"}, {"kind": "text", "text": "男、女"}])
-        index = run.keys.index("form_work_advance_002")
-        for key in run.keys[:index]:
-            result = await self.run_step(run, key)
-            self.assertEqual(result["status"], "completed", result)
-        checkpoint = deepcopy(run.step.inputs)
-        first = await self.run_step(run, run.keys[index])
-        run.step.inputs = checkpoint
-        second = await self.run_step(run, run.keys[index])
-        self.assertEqual(first["output"], second["output"])
+        class Waiting(Exception): pass
+        run = self.runner(plan(item(label="性别", component="SelectSingle")), [creation("性别", "SelectSingle")])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        run.step.clarification.request.side_effect = Waiting()
+        with self.assertRaises(Waiting): await self.run_step(run, workflow.PROCESS_STEP)
+        prompt = deepcopy(run.step.clarification.request.await_args.kwargs)
+        run.step.resume_metadata = {"clarification_key": prompt["key"]}
+        with self.assertRaises(Waiting): await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(prompt, run.step.clarification.request.await_args.kwargs)
         self.assertEqual(len(run.calls), 2)
-        requests = run.step.clarification.request.await_args_list
-        self.assertEqual(requests[0].kwargs, requests[1].kwargs)
-        self.assertEqual(first["output"]["items"][0]["field"]["client_ref"], "component_01")
-        self.assertEqual(first["output"]["items"][0]["status"], "complete")
+        run.step.clarification.request.side_effect = [{"kind": "text", "text": "男、女"}]
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["items"][0]["status"], "complete")
+        self.assertEqual(len(run.calls), 2)
 
     async def test_followup_wait_replay_keeps_original_run_and_accumulated_answers(self):
         questions = [fragment("proposal.needs_clarification", summary="补充业务范围", question=question)
@@ -409,6 +710,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Waiting):
                 await advance()
             checkpoint, prompt, calls = deepcopy(run.step.inputs), deepcopy(requests[-1]), len(run.calls)
+            run.step.resume_metadata = {"clarification_key": prompt["key"]}
             with self.assertRaises(Waiting):
                 await advance()
             self.assertEqual(requests[-1], prompt)
@@ -521,13 +823,13 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_component_model_cannot_complete_after_snapshot_changes(self):
         run = self.runner(plan(item()), [])
-        for key in run.keys[:run.keys.index("form_work_advance_001")]:
+        for key in run.keys[:run.keys.index(workflow.PROCESS_STEP)]:
             self.assertEqual((await self.run_step(run, key))["status"], "completed")
         async def mutate(**kwargs):
             run.step.context["target"]["revision"] = "changed"
             return kwargs["compiler"](creation(), None)
         run.step.native_capability.generate.side_effect = mutate
-        result = await self.run_step(run, "form_work_advance_001")
+        result = await self.run_step(run, workflow.PROCESS_STEP)
         self.assertEqual(result["status"], "failed", result)
 
     async def test_generic_second_answer_uses_later_slot_instead_of_halting(self):
@@ -551,19 +853,126 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         data["pending"] = {"component": 0, "group": 1,
             "entries": [{"capability": "form.field.define", "slots": {"properties": {"size": "large"}}}]}
         run.step.clarification.request.side_effect = [{"kind": "text", "text": "男、女"}]
-        result = await self.run_step(run, "form_work_advance_001")
+        result = await self.run_step(run, workflow.PROCESS_STEP)
         self.assertEqual(result["status"], "completed", result)
         field = result["output"]["items"][0]["field"]
         self.assertEqual(field["properties"], {"description": "已确认说明", "size": "large"})
         self.assertEqual(len(field["options"]), 2)
 
-    async def test_frozen_plan_values_reject_model_rewrites(self):
-        for response in (creation(required=False), creation(properties={"description": "改写"})):
-            known = [{"property": "required", "value": True}, {"property": "description", "value": "原始要求"}]
-            run = self.runner(plan(item(properties=["required", "description"], confirmed=known)), [response])
-            result = await self.finish(run)
-            self.assertEqual(result["status"], "failed", result)
-            self.assertFalse(run.delivered)
+    def gender_default_run(self, component, planned, generated, *, context=None, node="existing"):
+        context = context or saved_dropdown_context(component)
+        props = context["currentSchema"]["fields"][0]["props"]
+        props["label"] = "性别"
+        run = self.runner(plan(item("property_changes", "性别", component, node, ["defaultValue"],
+                                    confirmed=[{"property": "defaultValue", "value": planned}])),
+            [fragment("form.property.change", node_id="existing", property="defaultValue", operation="set", value=generated)],
+            context=context)
+        run.step.inputs = "将画布里的性别字段默认值设置成女"
+        return run
+
+    async def test_existing_gender_default_accepts_frozen_label_and_real_value(self):
+        cases = (("Radio.Group", "女", "2", "2", "existing"),
+                 ("SelectSingle", "女", "女", "02", None),
+                 ("CheckboxGroup", ["女"], ["女"], ["02"], "existing"),
+                 ("SelectMulti", ["女"], ["female"], ["female"], "existing"))
+        for component, planned, generated, expected, node in cases:
+            with self.subTest(component=component):
+                context = saved_dropdown_context(component)
+                props = context["currentSchema"]["fields"][0]["props"]
+                second_value = expected[0] if isinstance(expected, list) else expected
+                first, second = props["options"]["dataSource"]
+                first.update(label="男")
+                second.update(label="女", value=second_value)
+                if component == "SelectSingle":
+                    props["options"] = [first, second]
+                run = self.gender_default_run(component, planned, generated, context=context, node=node)
+                before = deepcopy(run.step.context)
+                result = await self.finish(run)
+                self.assertNotIn("生成片段改写已冻结的明确值：defaultValue。", result.get("summary", ""), result)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(len(proposal["actions"]), 1)
+                action = proposal["actions"][0]
+                self.assertEqual(action["payload"], {"nodeId": "existing", "componentName": component,
+                    "property": "defaultValue", "operation": "set", "value": expected})
+                self.assertEqual(run.calls[-1]["input_data"]["component_work"]["confirmed"],
+                                 [{"property": "defaultValue", "value": expected}])
+                self.assertEqual(run.step.context, before)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_existing_choice_default_does_not_guess_or_bypass_authorization(self):
+        for case, message in (("wrong_choice", "改写已保存字段中冻结的明确值"), ("unknown_label", "未匹配到当前字段的选项"),
+                              ("duplicate_label", "匹配了多个选项"), ("label_value_collision", "匹配了多个选项"),
+                              ("locked", "")):
+            with self.subTest(case=case):
+                context = saved_dropdown_context("Radio.Group")
+                first, second = context["currentSchema"]["fields"][0]["props"]["options"]["dataSource"]
+                first.update(label="女" if case == "duplicate_label" else "男")
+                second.update(label="女")
+                if case == "label_value_collision":
+                    first["value"] = "女"
+                if case == "locked":
+                    context["nodePolicies"]["existing"]["lockedProperties"] = ["defaultValue"]
+                run = self.gender_default_run("Radio.Group", "其他" if case == "unknown_label" else "女",
+                    "1" if case == "wrong_choice" else "2", context=context)
+                result = await self.finish(run)
+                if case == "locked":
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "unsupported", result)
+                    self.assertNotIn("actions", proposal)
+                    self.assertTrue(any(diag["code"] == "PROPERTY_READ_ONLY" for diag in proposal["diagnostics"]), proposal)
+                else:
+                    self.assertEqual(result["status"], "failed", result)
+                    self.assertIn(message, result["summary"])
+                    self.assertFalse(run.delivered)
+
+    async def test_option_edit_with_default_keeps_value_and_dependency(self):
+        context = saved_dropdown_context()
+        context["currentSchema"]["fields"][0]["props"]["options"]["dataSource"][0]["label"] = "2"
+        patches = [{"primaryKey": "pk-b", "label": "女"}]
+        default = {"property": "defaultValue", "value": "2"}
+        run = self.runner(plan(item("property_changes", "原姓名", "SelectSingle", "existing", ["options", "defaultValue"],
+                                    confirmed=[{"property": "options", "value": patches}, default])),
+            [{"plan_items": [
+                {"capability": "form.property.change", "slots": {"node_id": "existing", "property": "options", "operation": "set", "value": patches}},
+                {"capability": "form.property.change", "slots": {"node_id": "existing", "operation": "set", **default}},
+            ]}], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        options, default = proposal["actions"]
+        self.assertEqual(options["payload"]["value"], patches)
+        self.assertEqual(default["payload"]["value"], "2")
+        self.assertEqual(default["dependsOn"], [options["actionId"]])
+
+    async def test_saved_field_confirmed_values_reject_model_rewrites(self):
+        known = [{"property": "required", "value": True}]
+        context = host()
+        context["currentSchema"]["fields"][0]["saved"] = True
+        context["currentSchema"]["fields"][0]["props"]["required"] = True
+        context["nodePolicies"]["existing"]["saved"] = True
+        run = self.runner(
+            plan(item("property_changes", "原姓名", "Input", "existing", ["required"], confirmed=known)),
+            [fragment("form.property.change", node_id="existing", property="required",
+                      operation="set", value=False)],
+            context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertFalse(run.delivered)
+
+    async def test_unsaved_creation_confirmed_values_can_be_updated(self):
+        known = [{"property": "required", "value": True}, {"property": "description", "value": "原始要求"}]
+        run = self.runner(plan(item(properties=["required", "description"], confirmed=known)),
+            [creation(required=False, properties={"description": "调整后的说明"})])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertFalse(proposal["actions"][0]["payload"]["props"]["required"])
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["description"], "调整后的说明")
+        self.assertTrue(run.delivered)
 
     async def test_explicit_property_gap_reasks_naturally_without_answer_model(self):
         run = self.runner(plan(item("property_changes", "原姓名", "Input", "existing", ["required"])),
@@ -688,7 +1097,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 8)
         self.assertEqual(len(run.calls), 9)
 
-    async def test_final_compile_completion_is_collected_for_only_current_component(self):
+    async def test_final_compile_completion_resumes_without_regenerating_components(self):
+        class Waiting(Exception): pass
         run = self.runner(plan(item(), item(label="性别", component="SelectSingle")), [])
         await self.run_step(run, workflow.WORK_PLAN_STEP)
         for index, target in enumerate(run.step.inputs["items"]):
@@ -696,13 +1106,23 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 "label": target["label"], "component_name": target["component_name"],
                 "name": f"field_{index}", "client_ref": target["itemId"]})
         run.step.inputs["items"][0]["field"]["required"] = True
-        run.step.clarification.request.side_effect = [{"kind": "text", "text": "男、女"}]
+        original = deepcopy(run.step.inputs)
+        run.step.clarification.request.side_effect = Waiting()
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.ASSEMBLE_STEP)
+        prompt = run.step.clarification.request.await_args.kwargs
+        run.step.inputs = original
+        run.step.resume_metadata = {"clarification_key": prompt["key"]}
+        async def answer(**kwargs):
+            self.assertEqual(kwargs, prompt)
+            return {"kind": "text", "text": "男、女"}
+        run.step.clarification.request.side_effect = answer
         result = await self.run_step(run, workflow.ASSEMBLE_STEP)
         self.assertEqual(result["status"], "completed", result)
         result = await self.run_step(run, "form.proposal.generate")
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
         self.assertTrue(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["required"])
-        self.assertEqual(run.step.clarification.request.await_count, 1)
+        self.assertEqual(run.step.clarification.request.await_count, 2)
         self.assertIn("性别", run.step.clarification.request.await_args.kwargs["question"])
         self.assertEqual(len(run.calls), 1)
 
@@ -722,14 +1142,14 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         props = {action["payload"]["property"]: action for action in proposal["actions"]}
         self.assertIn(props["enableCustomTitle"]["actionId"], props["customTitle"]["dependsOn"])
 
-    async def test_partial_candidate_values_survive_generic_answer_and_cannot_be_rewritten(self):
+    async def test_partial_candidate_values_can_change_before_save_and_omitted_values_survive(self):
         partial = {"plan_items": [
             {"capability": "proposal.needs_clarification", "slots": {"summary": "缺少范围", "question": "请明确业务范围？"}},
             {"capability": "form.field.define", "slots": {"label": "姓名", "component_name": "Input", "required": True}}]}
         run = self.runner(plan(item()), [partial, creation(required=False)], answers=[{"kind": "text", "text": "只需要姓名"}])
         result = await self.finish(run)
-        self.assertEqual(result["status"], "failed", result)
-        self.assertIn("冻结", result["summary"])
+        self.assertEqual(result["status"], "completed", result)
+        self.assertFalse(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["required"])
         run = self.runner(plan(item()), [partial, creation(placeholder="请输入姓名")], answers=[{"kind": "text", "text": "只需要姓名"}])
         result = await self.finish(run)
         self.assertEqual(result["status"], "completed", result)
@@ -798,7 +1218,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_eight_groups_with_generic_followup_finish_in_same_run(self):
         values = {"label": "采购流程", "description": "用途", "descriptionDisplay": "text", "required": True,
                   "edit": True, "display": True, "disableManualEdit": False, "titleHidden": False}
-        run = self.runner(plan(item("property_changes", "原姓名", "Input", "existing", list(values))), [])
+        run = self.runner(plan(item("property_changes", "原姓名", "Input", "existing", list(values),
+                                    confirmed=[{"property": "label", "value": "采购流程"}])), [])
         await self.run_step(run, workflow.WORK_PLAN_STEP)
         run.step.inputs["items"][0]["groups"] = [[prop] for prop in values]
         count = 0
@@ -814,12 +1235,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 response = fragment("form.property.change", node_id="existing", property=prop, operation="set", value=values[prop])
             return kwargs["compiler"](response, None)
         run.step.native_capability.generate.side_effect = generate
-        first = run.keys.index("form_work_advance_001")
-        for key in run.keys[1:first + 1]:
-            self.assertEqual((await self.run_step(run, key))["status"], "completed")
-        run.step.inputs["pending"]["needsInterpretation"] = True
         run.step.clarification.request.side_effect = [{"kind": "text", "text": "采购登记"}]
-        for key in run.keys[first + 1:]:
+        for key in run.keys[1:]:
             result = await self.run_step(run, key)
             self.assertEqual(result["status"], "completed", result)
         proposal = result["output"]["form_proposal"]
@@ -873,27 +1290,27 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             {"capability": "proposal.needs_clarification", "slots": {"summary": "范围未明", "question": "请明确用途"}},
             {"capability": "form.property.change", "slots": {"node_id": "existing", "property": "description", "operation": "set", "value": "原要求"}}]}
         run = self.runner(plan(item("property_changes", "原姓名", "Input", "existing", ["description"])),
-            [partial, fragment("form.property.change", node_id="existing", property="description", operation="clear")],
+            [fragment("form.property.change", node_id="existing", property="description", operation="clear")],
             answers=[{"kind": "text", "text": "采购登记"}])
-        for key in run.keys[:run.keys.index("form_work_advance_002")]:
-            self.assertEqual((await self.run_step(run, key))["status"], "completed")
-        run.step.inputs["pending"]["needsInterpretation"] = True
-        result = await self.run_step(run, "form_work_advance_002")
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        run.step.inputs["pending"] = {"component": 0, "group": 0, "entries": partial["plan_items"], "needsInterpretation": True}
+        run.step.inputs["items"][0]["confirmed"] = [{"property": "description", "value": "原要求"}]
+        result = await self.run_step(run, workflow.PROCESS_STEP)
         self.assertEqual(result["status"], "failed", result)
         self.assertIn("冻结", result["summary"])
 
     async def test_answer_model_post_callback_snapshot_change_is_rejected(self):
         question = fragment("proposal.needs_clarification", summary="需要范围", question="用于哪类登记？")
         run = self.runner(plan(item()), [question], answers=[{"kind": "text", "text": "学生登记"}])
-        end = run.keys.index("form_work_advance_002")
-        for key in run.keys[:end]:
-            self.assertEqual((await self.run_step(run, key))["status"], "completed")
+        generate = run.step.native_capability.generate.side_effect
         async def after(**kwargs):
+            if "clarification_answer" not in kwargs.get("input_data", {}):
+                return await generate(**kwargs)
             result = kwargs["compiler"](creation(), None)
             run.step.context["target"]["revision"] = "changed-after-compiler"
             return result
         run.step.native_capability.generate.side_effect = after
-        result = await self.run_step(run, run.keys[end])
+        result = await self.finish(run)
         self.assertEqual(result["status"], "failed", result)
         self.assertFalse(run.delivered)
 
@@ -906,7 +1323,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(excluded, serialized)
         self.assertLess(len(serialized.encode()), 64000)
         run = self.runner(plan(item()), [creation()])
-        run.step.inputs = "完整需求" * 1001
+        run.step.inputs = "完整需求" * (400 * 1024)
         result = await self.run_step(run, workflow.WORK_PLAN_STEP)
         self.assertEqual(result["status"], "failed", result)
         self.assertIn("未截断", result["summary"])
@@ -916,7 +1333,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         context["nodePolicies"]["existing"]["lockedProperties"] = ["label"]
         run = self.runner(plan(item("property_changes", "原姓名", "Input", "existing", ["label"])),
             [fragment("form.property.change", node_id="existing", property="label", operation="set", value="新姓名")], context=context)
-        end = run.keys.index("form_work_advance_002")
+        end = run.keys.index(workflow.PROCESS_STEP)
         for key in run.keys[:end + 1]:
             self.assertEqual((await self.run_step(run, key))["status"], "completed")
         self.assertIn("terminalIR", run.step.inputs)
@@ -946,6 +1363,26 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(props["name"], "applicant_name")
         self.assertEqual(props["label"], "姓名")
         self.assertEqual(run.calls[2]["input_data"]["component_work"]["component_name"], "Input")
+
+    async def test_scope_replan_restores_omitted_existing_component_and_keeps_new_work(self):
+        existing = item("property_changes", "原姓名", "Input", "existing", ["label"],
+                        requirements="将姓名字段标题修改为申请人")
+        run = self.runner(
+            plan(existing, question="还需要新增哪些表单字段？"),
+            [plan(item(label="部门", component="Input")),
+             fragment("form.property.change", node_id="existing", property="label",
+                      operation="set", value="申请人"),
+             creation("部门")],
+            answers=[{"kind": "text", "text": "新增部门字段"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["action"] for action in proposal["actions"]],
+                         ["form.apply_property_change", "form.add_component"])
+        self.assertEqual(proposal["actions"][0]["payload"]["value"], "申请人")
+        self.assertEqual(proposal["actions"][1]["payload"]["props"]["label"], "部门")
+        self.assertEqual(len(run.delivered), 1)
 
     async def test_xlsx_scope_answer_selects_real_tables_without_rewriting_cells(self):
         from test_excel_requirements import import_template_source
@@ -1006,7 +1443,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         target["label"] = None
         run.step.inputs["pending"] = {"component": 0, "group": 0, "entries": [
             {"capability": "form.field.define", "slots": {"component_name": "Input"}}]}
-        start = run.keys.index("form_work_advance_002")
+        start = run.keys.index(workflow.PROCESS_STEP)
         for key in run.keys[start:]:
             result = await self.run_step(run, key)
             self.assertEqual(result["status"], "completed", result)
@@ -1076,7 +1513,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(run.calls), 1)
         self.assertFalse(run.delivered)
 
-    async def test_planned_options_preserve_frozen_values_and_refuse_conflicts(self):
+    async def test_unsaved_planned_options_can_be_updated(self):
         options = [{"label": "阅读", "value": "1"}, {"label": "运动", "value": "2"}]
         work = item(label="兴趣", component="CheckboxGroup", properties=["options"],
                     confirmed=[{"property": "options", "value": options}])
@@ -1087,8 +1524,11 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         run.step.clarification.request.assert_not_awaited()
         run = self.runner(plan(work), [creation("兴趣", "CheckboxGroup", options=[{"label": "跳舞", "value": "1"}])])
         result = await self.finish(run)
-        self.assertEqual(result["status"], "failed", result)
-        self.assertFalse(run.delivered)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["options"],
+                         [{"label": "跳舞", "value": "1"}])
+        self.assertTrue(run.delivered)
 
     async def test_planned_missing_options_reach_native_clarification_for_all_choice_components(self):
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
@@ -1580,10 +2020,14 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(run.delivered)
         run.step.clarification.request.assert_not_awaited()
 
-    async def test_frozen_creation_restore_keeps_invalid_values_rejected(self):
+    async def test_creation_confirmed_values_can_change_but_invalid_values_remain_rejected(self):
+        work = item(properties=["required"], confirmed=[{"property": "required", "value": True}])
+        run = self.runner(plan(work, intent="form_creation"), [creation(required=False)])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertFalse(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["required"])
+
         for work, response in (
-            (item(properties=["required"], confirmed=[{"property": "required", "value": True}]),
-                creation(required=False)),
             (item(properties=["required"], confirmed=[{"property": "required", "value": True}]),
                 creation(required=1)),
             (item(properties=["size"], confirmed=[{"property": "size", "value": "invalid"}]),
@@ -1637,6 +2081,197 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["actions"][0]["action"], "form.update_form_config")
         self.assertEqual(proposal["actionVersion"], "form_change_actions.v3")
         self.assertEqual(run.step.context, original)
+
+    async def test_form_config_clarification_answer_returns_a_scoped_config_action(self):
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["backgroundColor"]), intent="other"),
+            [fragment("proposal.needs_clarification", summary="需要确认表单背景",
+                      question="希望设置什么背景颜色？", clarification_kind="other"),
+             fragment("form.update_form_config", payload={"changes": {"backgroundColor": "#eef6ff"}})],
+            answers=[{"kind": "text", "text": "设置为浅蓝色"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 1)
+        self.assertEqual(proposal["actions"][0]["action"], "form.update_form_config")
+        self.assertEqual(proposal["actions"][0]["payload"]["changes"], {"backgroundColor": "#eef6ff"})
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+        answer_call = run.calls[-1]
+        self.assertIn("plan_items", " ".join(answer_call["prompt_rules"]))
+        self.assertIn("表单容器全局配置", " ".join(answer_call["prompt_rules"]))
+        self.assertEqual(answer_call["input_data"]["clarification_answer"]["text"], "设置为浅蓝色")
+
+    async def test_form_config_generation_schema_limits_changes_to_authorized_values(self):
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["backgroundColor"]), intent="other"),
+            [fragment("form.update_form_config", payload={"changes": {"backgroundColor": "#ff0000"}})])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        action = next(entry for entry in run.calls[-1]["allowed_capabilities"]
+                      if entry["capability"] == "form.update_form_config")
+        changes = action["slots_schema"]["properties"]["payload"]["properties"]["changes"]
+        self.assertEqual(set(changes["properties"]), {"backgroundColor"})
+        self.assertEqual(set(changes["properties"]["backgroundColor"]), {"description"})
+        self.assertTrue(changes["additionalProperties"] is False)
+        self.assertEqual((changes["minProperties"], changes["maxProperties"]), (1, 1))
+
+    async def test_unclear_background_color_asks_for_supported_value_and_uses_answer(self):
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["backgroundColor"],
+                      confirmed=[{"property": "backgroundColor", "value": "红色"}]), intent="other"),
+            [fragment("form.update_form_config", payload={"changes": {"backgroundColor": "红色"}})],
+            answers=[{"kind": "text", "text": "#FF0000"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["changes"], {"backgroundColor": "#FF0000"})
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+        question = run.step.clarification.request.await_args.kwargs["question"]
+        self.assertIn("#FF0000", question)
+
+    async def test_invalid_border_candidate_uses_native_clarification_and_preserves_other_settings(self):
+        context = host()
+        context["currentSchema"]["props"] = {"styles": {
+            "borderWidth": 1, "borderStyle": "solid", "borderColor": "#111111", "borderRadius": 4}}
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["border"],
+                      requirements="只把全局边框颜色改为#002fa7，其他设置保持当前。"), intent="other"),
+            [fragment("form.update_form_config", payload={"changes": {"border": {"color": "#002fa7"}}}),
+             fragment("form.update_form_config", payload={"changes": {"border": {
+                 "width": 1, "style": "solid", "color": "#002fa7", "radius": 4}}})],
+            context=context,
+            answers=[{"kind": "selected", "selected_option_id": "choice-1"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 1)
+        self.assertEqual(proposal["actions"][0]["payload"]["changes"], {"border": {
+            "width": 1, "style": "solid", "color": "#002fa7", "radius": 4}})
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+        question = run.step.clarification.request.await_args.kwargs["question"]
+        self.assertIn("#002fa7", question)
+        self.assertIn("沿用当前值", question)
+        answer_call = run.calls[2]
+        self.assertIn("form_config_issue", answer_call["input_data"])
+
+    async def test_invalid_border_reinterpretation_reasks_instead_of_aborting(self):
+        context = host()
+        context["currentSchema"]["props"] = {"styles": {
+            "borderWidth": 1, "borderStyle": "solid", "borderColor": "#111111", "borderRadius": 4}}
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["border"],
+                      requirements="只把全局边框颜色改为#002fa7，其他设置保持当前。"), intent="other"),
+            [fragment("form.update_form_config", payload={"changes": {"border": {"color": "#002fa7"}}}),
+             fragment("form.update_form_config", payload={"changes": {"border": {"color": "#002fa7"}}}),
+             fragment("form.update_form_config", payload={"changes": {"border": {
+                 "width": 1, "style": "solid", "color": "#002fa7", "radius": 4}}})],
+            context=context,
+            answers=[{"kind": "selected", "selected_option_id": "choice-1"},
+                     {"kind": "text", "text": "线宽1px、实线、颜色#002fa7、圆角4px"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
+        self.assertEqual(run.step.clarification.request.await_count, 2)
+
+    async def test_form_config_rejects_non_object_changes_without_type_error(self):
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["backgroundColor"]), intent="other"),
+            [fragment("form.update_form_config",
+                      payload={"changes": [{"backgroundColor": "#ff0000"}]})])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertNotIn("unhashable type", result["summary"])
+
+    async def test_form_config_uses_frozen_value_instead_of_failing_on_model_mismatch(self):
+        run = self.runner(
+            plan(item("form_config", "表单", None, properties=["backgroundColor"],
+                      confirmed=[{"property": "backgroundColor", "value": "#FF0000"}]), intent="other"),
+            [fragment("form.update_form_config", payload={"changes": {"backgroundColor": "#f00"}})])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["changes"], {"backgroundColor": "#FF0000"})
+
+    async def test_unsaved_field_confirmed_property_can_be_changed(self):
+        context = host()
+        work = item("property_changes", "原姓名", "Input", "existing", ["placeholder"],
+                    confirmed=[{"property": "placeholder", "value": "确认的提示"}])
+        run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+            property="placeholder", operation="set", value="调整后的提示")], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["value"], "调整后的提示")
+
+    async def test_saved_field_confirmed_property_remains_frozen(self):
+        context = host()
+        context["currentSchema"]["fields"][0]["saved"] = True
+        context["nodePolicies"]["existing"]["saved"] = True
+        work = item("property_changes", "原姓名", "Input", "existing", ["placeholder"],
+                    confirmed=[{"property": "placeholder", "value": "确认的提示"}])
+        run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+            property="placeholder", operation="set", value="调整后的提示")], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertIn("已保存字段中冻结", result["summary"])
+        self.assertFalse(run.delivered)
+
+    async def test_frozen_full_choice_state_matches_existing_option_patch(self):
+        context = host()
+        node = context["currentSchema"]["fields"][0]
+        node.update(componentName="SelectSingle", props={
+            "label": "性别", "name": "gender", "options": {"dataSource": [
+                {"primaryKey": "pk-male", "value": "1", "label": "男", "disabled": False, "activeKey": False},
+                {"primaryKey": "pk-female", "value": "2", "label": "女", "disabled": False, "activeKey": False},
+            ], "isColor": False, "nextValueSeed": 3}})
+        context["nodePolicies"]["existing"] = policy("SelectSingle")
+        expected = [
+            {"primaryKey": "pk-male", "value": "1", "label": "男性", "disabled": False, "activeKey": False},
+            {"primaryKey": "pk-female", "value": "2", "label": "女性", "disabled": False, "activeKey": False},
+        ]
+        work = item("property_changes", "性别", "SelectSingle", "existing", ["options"],
+                    confirmed=[{"property": "options", "value": expected}])
+        run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+            property="options", operation="set", value=[{"primaryKey": "pk-male", "label": "男性"},
+                {"primaryKey": "pk-female", "label": "女性"}])], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["value"], [
+            {"primaryKey": "pk-male", "label": "男性"},
+            {"primaryKey": "pk-female", "label": "女性"},
+        ])
+
+    async def test_frozen_choice_state_rejects_unrequested_option_additions(self):
+        context = host()
+        node = context["currentSchema"]["fields"][0]
+        node.update(componentName="SelectSingle", props={
+            "label": "性别", "name": "gender", "options": {"dataSource": [
+                {"primaryKey": "pk-male", "value": "1", "label": "男", "disabled": False, "activeKey": False},
+                {"primaryKey": "pk-female", "value": "2", "label": "女", "disabled": False, "activeKey": False},
+            ], "isColor": False, "nextValueSeed": 3}})
+        context["nodePolicies"]["existing"] = policy("SelectSingle")
+        expected = [
+            {"primaryKey": "pk-male", "value": "1", "label": "男性", "disabled": False, "activeKey": False},
+            {"primaryKey": "pk-female", "value": "2", "label": "女性", "disabled": False, "activeKey": False},
+            {"primaryKey": "pk-other", "value": "3", "label": "其他", "disabled": False, "activeKey": False},
+        ]
+        work = item("property_changes", "性别", "SelectSingle", "existing", ["options"],
+                    confirmed=[{"property": "options", "value": expected}])
+        run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+            property="options", operation="set", value=[{"primaryKey": "pk-male", "label": "男性"},
+                {"primaryKey": "pk-female", "label": "女性"}])], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["error_code"], "component_fragment_scope_mismatch")
+        self.assertFalse(run.delivered)
 
     async def test_20_components_complete_without_clipping_or_early_delivery(self):
         run = self.runner(plan(*(item(label=f"字段{index}") for index in range(1, 21))),

@@ -33,6 +33,8 @@ ai-chat 的确认投影补齐小数位数、类型、金额大写、金额大写
 
 公共 16 项包含 `label/enableCustomTitle/customTitle/name/extra/extraType/edit/display/disableManualEdit/hideTitle/readOnlyDisplay/textAlign/labelPosition/size/required/requiredMessage`。公共默认、权限联动、表单覆盖及标准名使用公共规则；其中 `name` 仅新增时受命名规则配置，已有身份不改名。真实数字属性目录尚无自定义标题开关／文字和只读显示，本地登记及规则说明不构成写入授权。
 
+修改已有数字字段时，逐组件规划将面板最小值、最大值及各自的开关和提示归并为 `numericRange`，并校验草稿是否保留已明确的边界和提示。只调整一侧或其提示时，草稿应保留快照中未要求修改的已启用边界及提示，因为处理器会清理省略的一侧。是否可修改仍以本轮组合属性授权及节点策略为准，不要求单独授权底层键。
+
 ## 显示值、默认值与候选校验
 
 PC `fields/shared/number-picker-display.ts` 和移动同名 helper：存储值 `0.12` 在 percent 下显示 `12%`，`0.012` 在 permille 下显示 `12‰`；回写分别除以 100／1000。`defaultValue`、min、max 均使用存储值，不能按显示百分数擅自换算或改存储。PC 步长 1 在 percent 下对应存储增量 0.01；无额外 multiplier 属性。

@@ -10,6 +10,40 @@ from .context_contract import execution_definition
 from .host import component_catalog, node_index, writable_props
 from .modes import CapabilityUnavailable, canonical_canvas, require_flow, validate_scope
 
+CONVERSATION_CONTEXT_RULE = (
+    "contextState是Python依据本轮宿主事实生成的上下文状态：pending时proposalDraft是当前选定完整草稿，"
+    "可用于解释方案内容及续改，但不能称为已应用。applied/absent时不从历史产物恢复pending，"
+    "修改或查询已应用表单使用本轮currentSchema及真实节点；unavailable时说明code/message所示缺口，"
+    "不能靠历史正文补造完整草稿。用户明确问当前画布时始终读取本轮快照，不用待确认配置回答当前值。"
+)
+
+
+def _conversation_context(context: Mapping[str, Any]) -> dict[str, Any]:
+    from .proposal_revision import pending_proposal
+    state = {"canvasSource": "currentSchema", "draftStatus": "absent"}
+    result = {"proposalId": context.get("proposalId", ""),
+              "executionResult": deepcopy(context.get("executionResult", {})),
+              "proposalDraft": None, "contextState": state}
+    draft = context.get("proposalDraft")
+    if context.get("proposalMarkerConflict"):
+        state.update(draftStatus="unavailable", code="PROPOSAL_MARKER_CONFLICT",
+                     message="最近成功应用的提案标记不一致，不能选择草稿上下文。")
+        return result
+    if draft is None:
+        return result
+    proposal_id = draft.get("proposalId") if isinstance(draft, Mapping) else None
+    if isinstance(proposal_id, str) and proposal_id and proposal_id == result["proposalId"]:
+        state["draftStatus"] = "applied"
+        return result
+    try:
+        if not isinstance(proposal_id, str) or not proposal_id.strip():
+            raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "未取得完整待确认提案标识，不能依赖聊天历史补造草稿。")
+        result["proposalDraft"] = pending_proposal(context, proposal_id)
+        state["draftStatus"] = "pending"
+    except CapabilityUnavailable as error:
+        state.update(draftStatus="unavailable", code=error.code, message=str(error))
+    return result
+
 
 def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
     from .proposal import normalize_host_context
@@ -26,9 +60,7 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
         nodes.append({"nodeId": node_id, "componentName": component,
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
-            "proposalId": context.get("proposalId", ""),
-            "executionResult": deepcopy(context.get("executionResult", {})),
-            "proposalDraft": deepcopy(context.get("proposalDraft")),
+            **_conversation_context(context),
             "formPropertyIndex": property_index(),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
                 "hostDeclared": name in catalog and catalog[name].get("supported") is not False,
@@ -85,8 +117,9 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
             "form_properties": list(property_index()) if context.get("capabilities", {}).get("formConfig") else [],
         }
     result = {key: deepcopy(context[key]) for key in (
-        "requestId", "proposalId", "proposalDraft", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
-        "supportedActionVersions", "executionResult", "history", "rules", "linkages") if key in context}
+        "requestId", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
+        "supportedActionVersions", "history", "rules", "linkages") if key in context}
+    result.update(_conversation_context(context))
     result["canvas"] = canonical_canvas(context.get("canvas"))
     nodes = set(scope.get("node_ids", []))
     requested = {}

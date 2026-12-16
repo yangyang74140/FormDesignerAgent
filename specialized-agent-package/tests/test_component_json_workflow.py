@@ -131,7 +131,8 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         raw = source({"fields": [{"componentName": "Input", "props": {
             "label": "姓名", "name": "person_name", "required": True}}]})
         plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理字段。",
-            "request_intent": "form_creation", "mode": "append", "items": [plan_item()], "json_source": raw}}
+            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+            "items": [plan_item()], "json_source": raw}}
         run = self.runner(plan_ir, [])
         run.step.inputs = {"original_request": "根据JSON整理字段。", "json_source": raw}
         result = await self.run_workflow(run)
@@ -143,10 +144,28 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(proposal["actions"][0]["payload"]["props"]["required"])
         self.assertEqual(len(run.calls), 1)
 
+    async def test_json_more_than_twenty_fields_preserves_order_and_single_proposal(self):
+        raw = source({"fields": [{"componentName": "Input", "props": {
+            "label": f"字段{index}", "name": f"field_{index}", "required": True}} for index in range(25)]})
+        plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理全部字段。",
+            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+            "items": [plan_item()], "json_source": raw}}
+        run = self.runner(plan_ir, [])
+        run.step.inputs = {"original_request": "根据JSON整理全部字段。", "json_source": raw}
+        result = await self.run_workflow(run)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["name"] for action in proposal["actions"]],
+                         [f"field_{index}" for index in range(25)])
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(len(run.delivered), 1)
+        self.assertEqual(len(run.keys), 4)
+
     async def test_incomplete_json_returns_nonexecuting_unsupported_without_clarification(self):
         raw = source({"fields": [{"componentName": "Input", "props": {"label": "姓名"}}]}, complete=False)
         plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理字段。",
-            "request_intent": "form_creation", "mode": "append", "items": [plan_item()], "json_source": raw}}
+            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+            "items": [plan_item()], "json_source": raw}}
         run = self.runner(plan_ir, [])
         run.step.inputs = {"original_request": "根据JSON整理字段。", "json_source": raw}
         result = await self.run_workflow(run)
@@ -162,7 +181,8 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         flattened = deepcopy(raw)
         flattened["flatten_nested"] = True
         plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理字段。",
-            "request_intent": "form_creation", "mode": "append", "items": [plan_item()], "json_source": raw}}
+            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+            "items": [plan_item()], "json_source": raw}}
         answered_plan = deepcopy(plan_ir)
         answered_plan["slots"]["json_source"] = flattened
         run = self.runner(plan_ir, [answered_plan], answers=[{"kind": "text", "text": "同意，仅提取为平级字段"}])
@@ -179,7 +199,8 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         raw = source(nested_document())
         original = deepcopy(raw)
         plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理字段。",
-            "request_intent": "form_creation", "mode": "append", "items": [plan_item()], "json_source": raw}}
+            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+            "items": [plan_item()], "json_source": raw}}
         for answer in ("不", "请保留嵌套结构", "no"):
             with self.subTest(answer=answer):
                 run = self.runner(plan_ir, [], answers=[{"kind": "text", "text": answer}])
@@ -200,7 +221,8 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         for planned in (None, {**deepcopy(raw), "content": json.dumps({"fields": []})}):
             with self.subTest(planned=planned is not None):
                 plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理字段。",
-                            "request_intent": "form_creation", "mode": "append", "items": [plan_item()]}}
+                            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+                            "items": [plan_item()]}}
                 if planned is not None:
                     plan_ir["slots"]["json_source"] = planned
                 run = self.runner(plan_ir, [])

@@ -173,8 +173,6 @@ async def collect_conversion_guidance(context, data):
                         option["description"] = "同时稍后更新：" + "、".join(
                             property_label(component, name) for name in deferred_group[1:])
                     options.append(option)
-                options += [{"id": "pause", "label": "暂停并保留草稿"},
-                            {"id": "cancel", "label": "取消本次转换"}]
                 answer = await request(**{**kwargs, "key": f'{state["draftId"]}:q{index}:{prop}:r{state["round"]}',
                                           "options": options, "max_rounds": 128})
                 if _digest(normalize_host_context(context)) != state["hostFingerprint"]:

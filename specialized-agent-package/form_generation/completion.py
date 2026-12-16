@@ -158,7 +158,6 @@ async def collect_completion(context, data):
             components = available_components(host)
             options = ([{"id": "component:" + c, "label": COMPONENT_LABELS[c]} for c in components]
                        if slot == "component_name" else [])
-            options += [{"id": "pause", "label": "暂停并保留草稿"}, {"id": "cancel", "label": "取消本次需求"}]
             state["round"] += 1
             answer = await request(key=f'{state["draftId"]}:r{state["round"]}',
                                    question=(error + "\n" if error else "") + proposal["question"],

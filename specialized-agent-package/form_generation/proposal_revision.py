@@ -13,18 +13,25 @@ REVISION_SCHEMA = {
         "proposal_id": {"type": "string", "minLength": 1},
         "updates": {"type": "array", "maxItems": 64, "items": {
             "type": "object", "additionalProperties": False, "required": ["action_id", "payload"],
-            "properties": {"action_id": {"type": "string"}, "payload": {"type": "object"}}}},
+            "properties": {"action_id": {"type": "string"},
+                           "payload": {"type": "object", "description":
+                               "form.add_component使用局部补丁，其他动作使用完整payload"}}}},
         "remove_action_ids": {"type": "array", "maxItems": 64, "uniqueItems": True,
                               "items": {"type": "string"}},
     },
 }
 REVISION_RULE = (
-    "proposalDraft是宿主显式携带的未应用完整草稿，不是当前画布。需求承接该草稿时，"
+    "proposalDraft是宿主显式携带的未应用完整草稿，不是当前画布。用户明确要求修改该草稿时，"
     "proposal.begin.slots.draft_revision填写proposal_id、updates和remove_action_ids；"
-    "updates按原actionId提交该动作修改后的完整payload，未修改动作由Python保留，不重新生成或遗漏。"
+    "updates按原actionId提交修改。修改form.add_component时，payload只写本次明确改变的顶层项或props项，"
+    "Python会合并到原动作载荷并保留未提及配置；props内每个配置值整体替换，复合配置须保留未改子项，"
+    "不改组件身份、类型或位置；其他动作仍提交完整payload。"
+    "未修改动作由Python保留，不重新生成或遗漏。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
     "新增建议使用已授权form.add_component及明确target附在同一plan_items，不能把草稿clientRef当作当前画布node_id。"
     "保留本轮真实授权、完整快照及最终确认；只讨论规则或另起新需求时不填写draft_revision。"
+    "仅讨论选定提案内容时用proposal.no_change.slots.summary回答，不填写draft_revision或baseProposalId，"
+    "不生成动作、不清除或替换原草稿；当前画布值仍走真实属性查询。"
     "明确引用的历史提案若没有完整可读内容，说明缺口或澄清目标，不猜测旧字段和动作。"
 )
 
@@ -103,6 +110,25 @@ def action_item(action):
             "slots": {"action_id": action["actionId"], "payload": deepcopy(payload)}}
 
 
+def _merge_add_component_payload(original, patch):
+    if not patch or (set(patch) == {"props"} and not patch["props"]):
+        raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "新增字段续改必须提供非空的局部修改。")
+    merged = deepcopy(original)
+    for key, value in patch.items():
+        if key == "props":
+            if not isinstance(value, Mapping) or not isinstance(merged.get("props"), Mapping):
+                raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "新增字段的属性修改必须是对象。")
+            props = deepcopy(merged["props"])
+            props.update(deepcopy(value))
+            merged["props"] = props
+        else:
+            merged[key] = deepcopy(value)
+    for key in ("nodeId", "fieldId", "clientRef", "target", "componentName"):
+        if merged.get(key) != original.get(key):
+            raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写新增字段的身份、类型或位置。")
+    return merged
+
+
 def revision_items(slots, items, context):
     revision = slots["draft_revision"]
     if (not isinstance(revision, Mapping) or set(revision) != {"proposal_id", "updates", "remove_action_ids"}
@@ -136,6 +162,8 @@ def revision_items(slots, items, context):
             raise CapabilityUnavailable("DRAFT_DEPENDENCY_REQUIRED", "其他建议仍依赖被移除的动作，请先处理依赖。")
         if action["actionId"] in updates:
             payload = updates[action["actionId"]]
+            if action["action"] == "form.add_component":
+                payload = _merge_add_component_payload(action["payload"], payload)
             for key in ("nodeId", "fieldId", "clientRef", "target"):
                 if payload.get(key) != action["payload"].get(key):
                     raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写动作的节点身份或位置；请另行明确新增或移动需求。")

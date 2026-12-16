@@ -111,7 +111,7 @@ PROPERTIES = {
     "placeholder": string(default="请选择", has_default=True, reset="请选择", has_reset=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),
     "defaultValue": PropertyRule(aliases=('预选项',), label="默认值", description="单选使用真实业务 value 字符串（空串表示无默认项），多选使用唯一字符串数组；设置默认项同步 activeKey 并启用所选项，不能用标签或序号猜 value"),
     "popupMatchSelectWidth": boolean(default=False, has_default=True, aliases=('下拉与输入框同宽',), description='要求下拉菜单匹配选择框宽度时设为 true，取消宽度限制时设为 false。配置默认 false，PC 历史缺失值的渲染回退为 true。', label="下拉菜单宽度限制"),
-    "showSearch": boolean(default=False, has_default=True, aliases=('搜索开关',), description='开启选项搜索设为 true，关闭设为 false。它不更改选项来源。', label="可搜索"),
+    "showSearch": boolean(default=False, has_default=True, aliases=('搜索开关', '允许进行搜索'), description='开启选项搜索设为 true，关闭设为 false。它不更改选项来源。', label="可搜索"),
     "relatedParentField": PropertyRule(handler_required=True, editable_after_save=True, reset=None, has_reset=True, aliases=('父选项字段',), label="关联父字段", description="自定义选项内的本表单静态关系，不需要远程接口；引用真实父组件和业务 value，按最终候选核验父子身份、关系及循环；清空删除局部关系，需本轮授权的宿主专用处理器与有界结构；保存后仍可修改，继续校验本轮授权与节点显式锁"),
     "enableColor": boolean(default=False, has_default=True, editable_after_save=True, handler_required=True, label="颜色", aliases=("选项颜色", "启用颜色"), options=((False, "关闭"), (True, "开启")), description="位于选项配置内；专用处理器原子同步 options.isColor/enableColor，关闭清空选项颜色；开启需已有色值或同批明确颜色补丁，不自行生成随机颜色；保存后仍可修改，继续校验本轮授权与节点显式锁"),
     "options": PropertyRule(editable_after_save=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), value_format=choice_options(), description="meta 中 label 为空白，所属 setter 标题为自定义选项；按已有 primaryKey 提交 label/disabled/color 补丁，保留原始数组或 dataSource 对象及未知键；完整对象仅在宿主明确授权相应结构时使用，不新增删除或更换 value，不改关联目录与父关系；保存后仍可修改，继续校验本轮授权与节点显式锁"),
@@ -146,6 +146,38 @@ def _identities(items: list[dict[str, Any]]) -> None:
             reject("INVALID_OPTIONS", "选项 primaryKey 和业务 value 必须为真实且唯一的非空字符串。")
 
 
+def _default_values(node: Mapping[str, Any], value: Any) -> list[str]:
+    if node["componentName"] in SINGLE_COMPONENTS:
+        validate_schema(value, {"type": "string"})
+        return [value] if value else []
+    validate_schema(value, {"type": "array", "items": {"type": "string"}, "uniqueItems": True})
+    return value
+
+
+def resolve_default_option(node: Mapping[str, Any], value: Any, *, prefer_value: bool = False) -> Any:
+    """Resolve internal business answers, without changing the value-only action contract."""
+    wanted_values = _default_values(node, value)
+    if not wanted_values:
+        return value
+    _, items = read_options(node)
+    _identities(items)
+    by_value = {item["value"] for item in items}
+    resolved = []
+    for wanted in wanted_values:
+        if prefer_value and wanted in by_value:
+            resolved.append(wanted)
+            continue
+        matches = {item["value"] for item in items if item.get("label") == wanted or item["value"] == wanted}
+        if len(matches) > 1:
+            reject("AMBIGUOUS_DEFAULT_OPTION", "默认值匹配了多个选项，请先区分重名或显示名称与保存值冲突的选项。")
+        if not matches:
+            reject("INVALID_DEFAULT_OPTION", "默认值未匹配到当前字段的选项，请指定一个已有选项。")
+        resolved.append(next(iter(matches)))
+    if len(set(resolved)) != len(resolved):
+        reject("INVALID_DEFAULT_OPTION", "默认值不能重复选择同一个选项。")
+    return resolved[0] if isinstance(value, str) else resolved
+
+
 def _patch_options(node: Mapping[str, Any], patches: Any) -> list[dict[str, Any]]:
     numeric = isinstance(patches, list) and any(isinstance(patch, dict) and "value" in patch for patch in patches)
     validate_schema(patches, NUMERIC_PATCH_SCHEMA if numeric else PATCH_SCHEMA)
@@ -177,11 +209,9 @@ def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
         return True
     if prop != "defaultValue":
         return False
-    single = node["componentName"] in SINGLE_COMPONENTS
-    validate_schema(value, {"type": "string"} if single else {"type": "array", "items": {"type": "string"}, "uniqueItems": True})
+    wanted = _default_values(node, value)
     _, items = read_options(node)
     _identities(items)
-    wanted = ([value] if value else []) if single else value
     if any(not any(item["value"] == selected for item in items) for selected in wanted):
         reject("INVALID_DEFAULT_OPTION", "默认项必须引用已有选项的真实业务 value。")
     return True

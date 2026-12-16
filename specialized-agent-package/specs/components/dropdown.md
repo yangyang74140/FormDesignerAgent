@@ -23,7 +23,7 @@
 | 两者 | `placeholder` | 占位提示 | 字符串，默认“请选择”；空串为主动清空，不回退默认；reset 恢复默认 |
 | 单选 | `allowClear` | 清除按钮 | 布尔，默认 true；只影响可编辑且已有值时的清除入口，运行时清除为 undefined；只读壳层关闭清除 |
 | 两者 | `popupMatchSelectWidth` | 下拉菜单宽度限制 | 布尔，meta 与 semantic 目录默认 false；PC Renderer 历史缺失／null 使用 `!== false`，实际回退 true；不能将其误作存储默认 |
-| 两者 | `showSearch` | 可搜索 | 布尔，默认 false；按选项 label 搜索；PC 使用布尔化，移动只接受严格 true；不把历史 truthy 值当作普通可写值 |
+| 两者 | `showSearch` | 可搜索 | 布尔，默认 false；按选项 label 搜索；“允许进行搜索”是识别别名；PC 使用布尔化，移动只接受严格 true；不把历史 truthy 值当作普通可写值 |
 | 复选 | `selectAll` | 全选功能 | 布尔，默认 false；PC 全选启用且未联动禁用的选项，结果仍受数量校验；不修改默认配置 |
 | 复选 | `supportReverseSelect` | 支持反选 | 布尔，默认 true；PC 历史缺失值按 false 合并旧值，移动缺失值按 true；reset 显式写 true。开启允许取消已选项，并在全选菜单提供清空 |
 | 两者 | `options` | meta label 为两个空格，setter 内标题“自定义选项” | 保留真实 primaryKey/value、未知键、关联目录与父关系；真实 semantic 目录接收按 primaryKey 的补丁数组，不是完整 options 对象 |

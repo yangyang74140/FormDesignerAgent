@@ -37,6 +37,24 @@ PROPERTIES = {
 }
 
 
+RANGE_PANEL_PROPERTIES = frozenset(
+    key for bound in ("min", "max") for key in (bound, bound + "Enable", bound + "Message")
+)
+
+
+def range_panel_values(value: Mapping[str, Any]) -> dict[str, Any]:
+    values = {}
+    for bound in ("min", "max"):
+        side = value.get(bound)
+        values[bound + "Enable"] = isinstance(side, Mapping)
+        if isinstance(side, Mapping):
+            if "value" in side:
+                values[bound] = side["value"]
+            if "message" in side:
+                values[bound + "Message"] = side["message"]
+    return values
+
+
 def snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
     props = node.get("props", {})
     if prop == "defaultValue":

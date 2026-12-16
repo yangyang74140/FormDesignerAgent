@@ -23,7 +23,7 @@ from .form_generation.proposal import (
     normalize_host_context,
     proposal_capabilities,
 )
-from .form_generation.model_context import model_host_context
+from .form_generation.model_context import CONVERSATION_CONTEXT_RULE, model_host_context
 from .form_generation.generation_trace import traced_generate, traced_step, trace_retry
 from .form_generation.requirements import KnowledgeScopeMismatch, analyze_requirements, resolve_scope, validate_ir_scope
 from .form_generation.property_generation import property_generation_request
@@ -505,6 +505,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         include_conversation_context=True,
         prompt_rules=property_request["prompt_rules"] if property_request else [
             FORM_DOMAIN_RULE,
+            CONVERSATION_CONTEXT_RULE,
             REVISION_RULE,
             "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。",
             "平台提供的会话历史（若有）始终用于理解用户是否承接、修改或引用历史提案，不以关键词触发历史上下文；新请求忽略无关历史。proposalId只是页面最近应用提案的标记，不是授权或模型可写字段。历史提案只能帮助解释用户意图，不能替代本轮完整currentSchema、target、revision、profileRef或能力校验，也不能把历史字段ID用于当前画布。若用户明确引用历史提案但本轮画布快照缺失或目标状态不匹配，先澄清或阻断，不凭历史内容构造可执行动作。",
@@ -918,7 +919,7 @@ def register_agent(context: Any) -> None:
     design_intent = builder.intent(
         key="design_form",
         name="设计与修改表单",
-        description=FORM_DOMAIN_RULE + "回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取与知识说明，按真实目录生成已登记组件的属性提案或单层 Flow 字段及增量动作。",
+        description=FORM_DOMAIN_RULE + "根据本轮完整待确认提案回答方案内容问题或续改；应用后依据最新真实画布查询或修改。回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取、提案讨论与知识说明，按真实目录生成已登记组件的属性提案或单层 Flow 字段及增量动作。",
         examples=[
             "生成一个学生表",
             "创建一个学生表",
@@ -933,6 +934,9 @@ def register_agent(context: Any) -> None:
             "把Excel数据表的表头转换为新增字段",
             "把当前字段改为必填，并在它后面插入备注字段",
             "将这个未保存的单选字段转换为多选",
+            "刚才未应用的学生信息表有哪些字段，为什么性别用单选框",
+            "将刚才未应用方案的姓名改成名字",
+            "提案已经应用，现在画布上的姓名是否必填",
             "现在将单行文本组件所有可以配置的属性告诉我",
             "表单设计器有哪些组件，单行文本的只读显示是什么意思",
         ],
@@ -944,10 +948,15 @@ def register_agent(context: Any) -> None:
             success_criteria=[
                 FORM_DOMAIN_RULE,
                 "读取 requestId、schemaVersion、target、currentSchema、selection、canvas、capabilities 和动作版本",
-                "先规划稳定组件骨架，再逐组件及属性依赖组生成、澄清并返回平台检查点；每批最多20个组件",
+                "按用户完整需求规划稳定组件骨架，再逐组件及属性依赖组静态串行生成、澄清并返回平台检查点；不设组件数量上限",
+                "规划显式判断业务澄清状态；已识别的含义歧义须提出结构化问题并完成原生问答，"
+                "不能只在计划正文请求确认或被unsupported吞掉；回答不扩展宿主能力，最终应用确认独立。",
                 "全部组件完成后整批编译，只交付一份包含全部要求的 actions 确认草稿，不提前应用",
                 "所有字段名、选项、组件和动作通过 Python 编译器校验",
                 "修改现有表单使用最小增量动作并保留无关配置",
+                "提案讨论和续改也运行同一Pipeline读取本轮完整proposalDraft，不能仅凭聊天正文回答。"
+                "仅讨论方案返回不含动作或baseProposalId的no_change，不替换或清除原卡；"
+                "应用后读取最新currentSchema，属性当前值查询仍走真实读取授权，普通会话历史不能覆盖宿主事实。",
                 "附件转字段仍命中design_form并通过其output_policy运行表单提案Pipeline；"
                 "计划或普通文本回复不能代替最终form_proposal，不声称直接写入画布或已导入。"
                 "平台已提供完整原生解析文本时直接提取，无需原始XLSX二进制；"

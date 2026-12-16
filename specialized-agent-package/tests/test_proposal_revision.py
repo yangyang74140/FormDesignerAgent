@@ -71,6 +71,56 @@ class ProposalRevisionTests(unittest.TestCase):
                 self.assertEqual(host, before)
                 self.assertNotIn("formCreationFingerprint", result)
 
+    def test_new_field_partial_update_preserves_unchanged_props_and_identity(self):
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                host, original = self.prepare(existing)
+                original_payload = deepcopy(original["actions"][0]["payload"])
+                before = deepcopy(host)
+                result = self.compile(host, revision_ir(original, [
+                    {"action_id": original["actions"][0]["actionId"], "payload": {"props": {"label": "名字"}}}]))
+                self.assertEqual(result["status"], "ready", result)
+                expected = deepcopy(original_payload)
+                expected["props"]["label"] = "名字"
+                self.assertEqual(result["actions"][0]["payload"], expected)
+                self.assertEqual(result["actions"][1]["payload"], original["actions"][1]["payload"])
+                self.assertEqual(result["mode"], original["mode"])
+                self.assertEqual(host, before)
+
+    def test_new_field_partial_update_cannot_change_component_identity_or_position(self):
+        host, original = self.prepare()
+        for payload in (
+            {"target": {"kind": "root", "index": 99}}, {"clientRef": "other"},
+            {"componentName": "NumberPicker"}, {"nodeId": "invented"},
+            {"props": []}, {"props": {}},
+        ):
+            with self.subTest(payload=payload):
+                result = self.compile(host, revision_ir(original, [
+                    {"action_id": original["actions"][0]["actionId"], "payload": payload}]))
+                self.assertEqual(result["diagnostics"][0]["code"], "INVALID_DRAFT_EDIT")
+                assert_non_executable(self, result)
+
+    def test_new_field_partial_update_does_not_restore_explicitly_invalid_core_values(self):
+        host, original = self.prepare()
+        for props in ({"label": ""}, {"name": None}):
+            with self.subTest(props=props):
+                result = self.compile(host, revision_ir(original, [
+                    {"action_id": original["actions"][0]["actionId"], "payload": {"props": props}}]))
+                self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_FIELD_INCOMPLETE")
+                assert_non_executable(self, result)
+
+    def test_new_field_partial_update_still_checks_allowed_props_and_batch_name_uniqueness(self):
+        host, original = self.prepare()
+        result = self.compile(host, revision_ir(original, [
+            {"action_id": original["actions"][0]["actionId"],
+             "payload": {"props": {"unregisteredProperty": True}}}]))
+        self.assertNotEqual(result["status"], "ready", result)
+        assert_non_executable(self, result)
+        with self.assertRaisesRegex(ValueError, "字段 name 重复"):
+            self.compile(host, revision_ir(original, [
+                {"action_id": original["actions"][0]["actionId"],
+                 "payload": {"props": {"name": original["actions"][1]["payload"]["props"]["name"]}}}]))
+
     def test_user_edited_draft_is_the_working_baseline(self):
         host, original = self.prepare()
         host["proposalDraft"]["actions"][1]["payload"]["props"]["label"] = "费用说明"
@@ -184,13 +234,12 @@ class ProposalRevisionTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_BEFORE_MISMATCH")
         assert_non_executable(self, result)
 
-    def test_missing_core_field_information_cannot_return_ready(self):
+    def test_pending_draft_missing_core_field_information_cannot_continue(self):
         host, original = self.prepare()
-        payload = deepcopy(original["actions"][0]["payload"])
-        payload["props"].pop("label")
+        host["proposalDraft"]["actions"][0]["payload"]["props"].pop("name")
         result = self.compile(host, revision_ir(original, [
-            {"action_id": original["actions"][0]["actionId"], "payload": payload}]))
-        self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_FIELD_INCOMPLETE")
+            {"action_id": original["actions"][0]["actionId"], "payload": {"props": {"label": "名字"}}}]))
+        self.assertEqual(result["diagnostics"][0]["code"], "INVALID_PROPOSAL_DRAFT")
         assert_non_executable(self, result)
 
     def test_multiple_followups_use_the_selected_latest_draft(self):
@@ -214,15 +263,74 @@ class ProposalRevisionTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready", result)
         self.assertNotIn("baseProposalId", result)
 
+    def test_model_views_keep_edited_pending_draft_separate_from_canvas(self):
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        host["proposalDraft"]["actions"][0]["payload"]["props"]["label"] = "卡片中的名字"
+        host["proposalDraft"]["actions"][1]["display"]["selectedByDefault"] = False
+        before = deepcopy(host)
+        for build in (model_context.requirement_context, model_context.model_host_context):
+            with self.subTest(build=build.__name__):
+                view = build(host)
+                self.assertEqual(view["contextState"]["draftStatus"], "pending")
+                self.assertEqual(view["proposalDraft"], host["proposalDraft"])
+                self.assertEqual(view["contextState"]["canvasSource"], "currentSchema")
+                self.assertEqual(view["proposalDraft"]["proposalId"], original["proposalId"])
+                view["proposalDraft"]["actions"].clear()
+        self.assertEqual(host, before)
+
+    def test_model_views_hide_applied_or_unavailable_drafts_without_changing_compiler_input(self):
+        for marker in ("proposalId", "proposal_id", "stale", "missing-actions", "conflict"):
+            with self.subTest(marker=marker):
+                host = profile_host()
+                original = generate(host)
+                host["proposalDraft"] = deepcopy(original)
+                if marker in ("proposalId", "proposal_id"):
+                    host[marker] = original["proposalId"]
+                    expected = "applied"
+                else:
+                    expected = "unavailable"
+                    if marker == "stale":
+                        host["currentSchema"]["title"] = "画布上的最新标题"
+                    elif marker == "conflict":
+                        host.update(proposalId="applied-one", proposal_id="applied-two")
+                    else:
+                        host["proposalDraft"].pop("actions")
+                before = deepcopy(host)
+                for build in (model_context.requirement_context, model_context.model_host_context):
+                    view = build(host)
+                    self.assertIsNone(view["proposalDraft"])
+                    self.assertEqual(view["contextState"]["draftStatus"], expected)
+                    if expected == "unavailable":
+                        self.assertIn(view["contextState"]["code"], {
+                            "DRAFT_SNAPSHOT_CHANGED", "INVALID_PROPOSAL_DRAFT", "PROPOSAL_MARKER_CONFLICT"})
+                self.assertEqual(host, before)
+                self.assertEqual(compiler.normalize_host_context(host)["proposalDraft"], host["proposalDraft"])
+
+    def test_failed_apply_receipt_does_not_turn_pending_draft_into_applied_context(self):
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        for status in ("failed", "cancelled"):
+            with self.subTest(status=status):
+                host["executionResult"] = {"status": status, "proposalId": original["proposalId"]}
+                view = model_context.requirement_context(host)
+                self.assertEqual(view["contextState"]["draftStatus"], "pending")
+                self.assertEqual(view["proposalDraft"]["proposalId"], original["proposalId"])
+                self.assertEqual(view["executionResult"], host["executionResult"])
+
 
 class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         test_compact_context.RealDemandPipelineTests.setUpClass.__func__(cls)
 
-    def registered_runner(self, host, original, responses, *, answers=(), base=True, work_item=None):
+    def registered_runner(self, host, original, responses, *, answers=(), base=True, work_item=None,
+                          intent="field_change"):
         from test_component_workflow import ComponentWorkflowTests, item, plan
         work_plan = plan(work_item or item(label="报销类型", properties=["label"]),
+                         intent=intent,
                          **({"base_proposal_id": original["proposalId"]} if base else {}))
         run = ComponentWorkflowTests().runner(work_plan, responses, context=host, answers=answers)
         builder = MagicMock()
@@ -290,6 +398,147 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["actions"][0]["preconditions"], original["actions"][0]["preconditions"])
         self.assertEqual(proposal["actions"][1]["payload"], original["actions"][1]["payload"])
 
+    async def test_registered_pending_discussion_uses_complete_edited_draft_without_replacing_card(self):
+        from test_component_workflow import item, fragment
+        host = profile_host()
+        host["currentSchema"]["fields"] = []
+        host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        host["proposalDraft"]["actions"][0]["payload"]["props"]["label"] = "卡片最新名字"
+        host["proposalDraft"]["actions"][1]["display"]["selectedByDefault"] = False
+        before = deepcopy(host)
+        answer = "这份待确认方案包含卡片最新名字和备注，备注目前未勾选；尚未应用。"
+
+        def discuss(kwargs):
+            view = kwargs["input_data"]["host_context"]
+            self.assertEqual(view["contextState"]["draftStatus"], "pending")
+            self.assertEqual(view["proposalDraft"], host["proposalDraft"])
+            self.assertEqual(view["currentSchema"]["fields"], [])
+            self.assertEqual({entry["capability"] for entry in kwargs["allowed_capabilities"]},
+                             {"proposal.no_change", "proposal.unsupported", "proposal.needs_clarification"})
+            self.assertNotIn("proposal.begin必须", "".join(kwargs["prompt_rules"]))
+            return fragment("proposal.no_change", summary=answer, request_intent="other")
+
+        run = self.registered_runner(host, original, [discuss], intent="other",
+            work_item=item("no_change", label=None, component=None,
+                           requirements="这份尚未应用的方案有哪些字段，现在分别勾选了吗？"))
+        run.step.inputs = "这份尚未应用的方案有哪些字段，现在分别勾选了吗？"
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "no_change")
+        self.assertEqual(proposal["summary"], answer)
+        for key in ("actions", "baseProposalId", "presentation"):
+            self.assertNotIn(key, proposal)
+        self.assertEqual(host, before)
+        self.assertEqual(len(run.calls), 2)
+        self.assertTrue(all(call["include_conversation_context"] for call in run.calls))
+        self.assertEqual(run.calls[0]["input_data"]["host_index"]["contextState"]["draftStatus"], "pending")
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_registered_pending_discussion_cannot_generate_actions_or_clear_the_draft(self):
+        from test_component_workflow import item, fragment
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        for response in (
+            revision_ir(original),
+            fragment("proposal.no_change", summary="解释方案", request_intent="other",
+                     baseProposalId=original["proposalId"]),
+        ):
+            with self.subTest(response=response):
+                run = self.registered_runner(host, original, [response], intent="other",
+                    work_item=item("no_change", label=None, component=None))
+                result = await self.finish_registered(run)
+                self.assertEqual(result["status"], "failed", result)
+                run.step.event_publisher.assert_not_awaited()
+                self.assertEqual(run.step.context["proposalDraft"], original)
+
+    async def test_registered_applied_context_uses_latest_canvas_not_residual_pending_or_history(self):
+        from test_component_workflow import item, fragment
+        host = profile_host()
+        original = self.agent.compile_form_proposal(
+            property_ir(change("label", "旧提案标题")), host)["output"]["form_proposal"]
+        host["proposalDraft"] = deepcopy(original)
+        host["proposal_id"] = original["proposalId"]
+        host["executionResult"] = {"status": "applied", "proposalId": original["proposalId"]}
+        host["target"]["revision"] = "after-apply-r2"
+        host["currentSchema"]["fields"][0]["props"]["label"] = "画布手动改过的名字"
+        before = deepcopy(host)
+
+        def followup(kwargs):
+            view = kwargs["input_data"]["host_context"]
+            self.assertEqual(view["contextState"]["draftStatus"], "applied")
+            self.assertIsNone(view["proposalDraft"])
+            self.assertEqual(view["currentSchema"]["fields"][0]["props"]["label"], "画布手动改过的名字")
+            return fragment("form.property.change", node_id="existing", property="label",
+                            operation="set", value="最终名字")
+
+        run = self.registered_runner(host, original, [followup], base=False,
+            work_item=item("property_changes", label="画布手动改过的名字",
+                           node="existing", properties=["label"]))
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["preconditions"]["before"],
+                         {"exists": True, "value": "画布手动改过的名字"})
+        self.assertEqual(proposal["actions"][0]["payload"]["value"], "最终名字")
+        self.assertNotIn("baseProposalId", proposal)
+        self.assertIsNone(run.calls[0]["input_data"]["host_index"]["proposalDraft"])
+        self.assertEqual(host, before)
+
+    async def test_registered_student_draft_renames_only_label_and_preserves_all_five_fields(self):
+        from test_component_workflow import item
+        host = profile_host()
+        host["currentSchema"]["fields"] = []
+        host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        fields = [
+            {"label": "姓名", "name": "student_name", "component_name": "Input", "placeholder": "请输入姓名"},
+            {"label": "年龄", "name": "age", "component_name": "NumberPicker"},
+            {"label": "性别", "name": "gender", "component_name": "Radio.Group",
+             "options": [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}]},
+            {"label": "兴趣", "name": "hobbies", "component_name": "CheckboxGroup",
+             "options": [{"label": "阅读", "value": "1"}, {"label": "运动", "value": "2"}]},
+            {"label": "学科", "name": "subject", "component_name": "SelectSingle",
+             "options": [{"label": "语文", "value": "1"}, {"label": "数学", "value": "2"},
+                         {"label": "英语", "value": "3"}, {"label": "物理", "value": "4"}]},
+        ]
+        original = self.agent.compile_form_proposal({"plan_items": [
+            {"capability": "proposal.begin", "slots": {"summary": "学生信息表", "title": "学生信息表",
+                "result_kind": "form_fields", "mode": "replace_empty_form", "request_intent": "form_creation"}},
+            *[{"capability": "form.field.define", "slots": {**field,
+                "client_ref": field["name"], "required": False}} for field in fields],
+        ]}, host)["output"]["form_proposal"]
+        self.assertEqual(original["status"], "ready", original)
+        host["proposalDraft"] = deepcopy(original)
+        host["requestId"] = "rename-student-name"
+        before = deepcopy(host)
+        run = self.registered_runner(host, original, [
+            revision_ir(original, [{"action_id": original["actions"][0]["actionId"],
+                                    "payload": {"props": {"label": "名字"}}}])],
+            work_item=item(label="姓名", properties=["label"]))
+        run.step.inputs = "将姓名的名称改为名字，保留其他配置，先不应用"
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        revised = result["output"]["form_proposal"]
+        self.assertEqual(revised["status"], "ready", revised)
+        self.assertEqual(revised["baseProposalId"], original["proposalId"])
+        self.assertEqual(revised["mode"], "replace_empty_form")
+        self.assertEqual(len(revised["actions"]), 5)
+        expected = deepcopy(original["actions"])
+        expected[0]["payload"]["props"]["label"] = "名字"
+        for actual, wanted in zip(revised["actions"], expected):
+            self.assertEqual(actual["actionId"], wanted["actionId"])
+            self.assertEqual(actual["payload"], wanted["payload"])
+            self.assertEqual(actual["dependsOn"], wanted["dependsOn"])
+        self.assertEqual(host, before)
+        run.step.clarification.request.assert_not_awaited()
+        run.step.event_publisher.assert_awaited_once()
+
     async def test_registered_removal_and_addition_recompile_the_complete_batch(self):
         for remove_all in (False, True):
             with self.subTest(remove_all=remove_all):
@@ -341,7 +590,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                 run = self.registered_runner(host, original, [revision_ir(original)])
                 if when != "before":
                     helper = ComponentWorkflowTests()
-                    limit = run.keys.index("form_work_advance_001") + 1 if when == "after-generation" else 1
+                    limit = run.keys.index("form_work_process") + 1 if when == "after-generation" else 1
                     for key in run.keys[:limit]:
                         result = await helper.run_step(run, key)
                         self.assertEqual(result["status"], "completed", result)
@@ -371,6 +620,28 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                          [{"question": "新的标题是什么？", "text": "类型"}])
         run.step.clarification.request.assert_awaited_once()
         run.step.event_publisher.assert_awaited_once()
+
+    async def test_registered_revision_defers_rejection_with_a_business_question_without_clearing_draft(self):
+        from test_component_workflow import fragment
+        host = profile_host()
+        original = generate(host)
+        host["proposalDraft"] = deepcopy(original)
+        before = deepcopy(host)
+        run = self.registered_runner(host, original, [
+            fragment("proposal.unsupported", summary="仍需确认业务含义", code="UNSUPPORTED_PROPERTY",
+                     question="会话是指绘画吗？", choices=["是", "不是"]),
+            fragment("proposal.unsupported", summary="确认后仍不支持该项操作", code="UNSUPPORTED_PROPERTY")],
+            answers=[{"kind": "selected", "selected_option_id": "choice-1"}])
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertNotIn("actions", proposal)
+        self.assertNotIn("baseProposalId", proposal)
+        self.assertEqual(run.calls[-1]["input_data"]["clarification_history"],
+                         [{"question": "会话是指绘画吗？", "text": "是"}])
+        run.step.clarification.request.assert_awaited_once()
+        self.assertEqual(host, before)
 
     async def test_registered_new_request_ignores_unrelated_pending_draft(self):
         from test_component_workflow import creation

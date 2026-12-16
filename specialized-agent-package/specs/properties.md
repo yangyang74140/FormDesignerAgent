@@ -148,6 +148,8 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 | backgroundColor | 背景颜色：#RGB／#RRGGBB／#RRGGBBAA／transparent | props.styles.backgroundColor |
 | border | 边框：width、style（none／solid／dashed／dotted）、color、radius；尺寸为非负安全整数 px，颜色同上 | props.styles.borderWidth／borderStyle／borderColor／borderRadius |
 
+模型候选值的入口 schema 仅用于把当前授权语义键送入本地编译器；候选结构不完整或与类型、枚举、范围、颜色格式不符时，Agent 先使用原生问题澄清收集业务信息，再按最新画布和真实 `valueSchema` 重编译。复合配置只保留或调整真实可表达的子项，最终 `form.update_form_config` 仍须完整通过宿主约束；该入口放宽不扩大配置授权，也不接受任意路径或跳过整批校验。
+
 标题符号按 Unicode 码点仅允许 P（标点）和 S（符号），启用时非空；禁用允许空串，但非空仍须校验。fieldIds 不接受 clientRef、猜测或重复身份，均须来自真实已有节点并在最终候选存活；启用 fields 范围至少选择一项。同批删除或替换相关字段不能留下引用。全局设置不逐字段重写标签或覆盖字段配置，局部值与有效展示优先级保持真实设计器行为。
 
 每个 `form.update_form_config` 动作只含 `payload.changes` 的一个规范语义键，复合对象必须完整且无额外字段。before 对基础／背景为原始单值，对前后缀为原始完整对象，对 margin/padding/border 为已有样式叶子组成的 flat 对象；没有任何受影响键时 exists=false。0、空串、false 不能视为不存在，不用默认有效值伪造 before。样式执行按登记映射逐项合并，不替换整包 styles，保留无关叶子。模型视图可用真实导出默认值补出 currentValue，执行 before 仍保留原始存在性。

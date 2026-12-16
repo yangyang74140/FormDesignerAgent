@@ -1,8 +1,18 @@
 # 单一动作草稿：Agent、ai-chat 与设计器宿主接入
 
+## 2026-12-15 业务澄清触发修复
+
+Agent内部规划强制声明是否需要业务澄清，并校验问题与判断一致；含unsupported工作项仍先完成已结构化的业务问题。组件及续改片段的拒绝／无变更状态若带question，则转为原生澄清并按原题询问，不被属性补值问题替换；回答后原Run继续，保留原始要求、草稿基准及真实能力校验。纯能力缺失且没有业务歧义仍直接拒绝。无表单引导、转换确认和最终应用确认保持原条件，未新增宿主或ai-chat接口。平台外层计划文字不等同等待事件；本地模拟回归不能证明真实模型识别、interrupt.waiting装配、客户端渲染或部署已验收。既有1.3.17 ZIP未包含本次后续源码修改。
+
 ## 2026-12-14 未应用提案续改与验收
 
 Agent 1.3.11新增显式pending基准，不改变平台接口。每轮仍用相同主体和conversation_id发起invoke，并传真实完整最新context；`proposalDraft`可选，值为用户当前编辑后、选定的完整ready提案，含唯一actions及原snapshotFingerprint。Agent不从聊天摘要恢复缺失动作。应用成功才更新`proposalId`/`proposal_id`及executionResult；生成、编辑和勾选不更新应用标记。两个非空标记不一致时Agent拒绝。
+
+2026-12-15 Agent内部续改修复：新增字段建议仅修改标题等局部配置时，由Python将模型给出的局部payload合并到原动作，保留数据库字段名称及未改配置，再整批复验；身份、类型和位置不可借此改写。最终仍交付完整actions，消费端仍回传完整proposalDraft，不改ai-chat回调、宿主上下文和Apply协议；该修复的本地回归不能证明真实平台已更新。
+
+Agent上下文补充：纯提案讨论在同一注册流水线读取完整、含当前编辑／勾选状态的草稿，只交付不含actions或baseProposalId的no_change说明；消费端应保留原确认卡。只有明确移除全部建议产生的关联no_change才清除匹配旧卡。Agent模型视图内部区分pending、applied、absent及带诊断的unavailable，过滤已应用残留或不完整草稿，不改写宿主快照。成功Apply后的下一轮即使误带匹配的旧草稿，模型也只据最新真实画布处理已应用表单；宿主仍须发送成功标记、真实回执和新快照。失败／取消不能更新成功标记。
+
+`include_conversation_context=True` 已在需要承接对话的各次模型调用开启，只读取平台已装配历史，不代替本轮context、完整草稿或最新画布，也不控制最终正文模型的上下文。继续使用同一conversation_id并在发送前获取完整最新context；无需为本次Agent改动新增平台接口或宿主字段。当前新增证据仅为模型门面模拟下的Agent注册流水线回归，真实模型历史、在线Apply和刷新恢复仍按下表分别验收。
 
 指定本地 ai-chat 与设计器宿主源码已接入下列链路，验收范围见下表；源码和本地构建通过不代表已经发包或部署：
 
@@ -53,7 +63,7 @@ ai-chat 公开 `ChatSessionProps.onFormProposalDraftChange?: (event: FormProposa
 
 ## 2026-12-10 逐组件生成检查点接入
 
-Agent 1.3.0 改为稳定骨架与预注册的逐组件／属性依赖组步骤，每批最多20个组件。内部生成与澄清结果均为 `internal`，不含可应用的 `form_proposal`，不触发逐项 Apply；全部完成后由现有编译器整批生成唯一最终确认草稿。内部旧数据不兼容，最终动作、确认组件和 Apply 通道不变。新内部暂停／续跑入口及首版未完全迁入的跨需求交互见[包说明](../specialized-agent-package/README.md#130-逐组件检查点流程)；其存在不表示消费端已提供暂停恢复按钮或跨需求工作图。
+历史Agent 1.3.0使用稳定骨架与预注册的逐组件／属性依赖组步骤，且每批最多20个组件；该限制和预留步骤已由Agent 1.4.0静态按需串行工作流替代，当前版本按完整用户需求工作，不设组件数量上限。内部生成与澄清结果均为 `internal`，不含可应用的 `form_proposal`，不触发逐项 Apply；全部完成后由现有编译器整批生成唯一最终确认草稿。内部旧数据不兼容，最终动作、确认组件和 Apply 通道不变。新内部暂停／续跑入口及首版未完全迁入的跨需求交互见[包说明](../specialized-agent-package/README.md#140-静态按需串行工作队列当前实现)；其存在不表示消费端已提供暂停恢复按钮或跨需求工作图。
 
 平台线上将步骤状态折叠为 `status.update`，以 `payload.source_event_type=pipeline.step.started/resumed/completed/failed` 区分；原始历史事件可直接使用对应事件名。真实已留流样例中的 `payload.pipeline_key` 与 `payload.step_key` 共同定位步骤，`title/step_title/status_title` 与 `summary` 提供展示文案。仅 `pipeline_key=form_proposal_generation` 的步骤进入此流程进展；计划映射、模型输出、日志和 `pipeline.step.output.completed` 不作为执行完成。预注册但本轮无需处理的槽位不能标成新增组件数量，也不把流水线完成冒充用户已经确认或宿主已经应用。
 

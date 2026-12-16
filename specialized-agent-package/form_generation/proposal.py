@@ -194,7 +194,7 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
         },
         {
             "capability": "proposal.no_change",
-            "semantics": "当前状态已经满足需求，或仅解释执行回执且无需新动作。",
+            "semantics": "当前状态已满足需求，或仅解释待确认提案内容、执行回执且无需新动作；不清除待确认草稿。",
             "slots_schema": {
                 "type": "object",
                 "required": ["summary"],

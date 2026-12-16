@@ -179,6 +179,19 @@ class CompactContextTests(unittest.TestCase):
         REQUIREMENTS.validate_ir_scope({"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
             "summary": "确认提示内容", "question": "是必填提示还是范围提示？", "clarification_kind": "property"}}]}, scope, host)
 
+    def test_natural_language_search_phrase_resolves_to_dropdown_search_property(self):
+        host = compact_host()
+        host["currentSchema"]["fields"][0].update(componentName="SelectSingle", props={
+            "label": "性别", "name": "gender", "options": [{"primaryKey": "1", "value": "1", "label": "男"}]})
+        host["nodePolicies"]["n1"] = {"canRead": True, "canModify": True, "saved": False,
+                                      "disabledName": False, "allowedProperties": list(CONTRACT.COMPONENT_DEFINITIONS["SelectSingle"])}
+        scope = REQUIREMENTS.resolve_scope({"components": ["SelectSingle"], "properties": [
+            {"component_name": "SelectSingle", "property": "允许进行搜索"}], "node_ids": ["n1"]}, host)
+        self.assertEqual(scope["properties"], [{"component_name": "SelectSingle", "property": "showSearch"}])
+        visible = MODEL.model_host_context(host, scope)
+        self.assertEqual(set(visible["capabilities"]["components"]["SelectSingle"]["properties"]), {"showSearch"})
+        self.assertEqual(host["currentSchema"]["fields"][0]["props"]["label"], "性别")
+
     def test_scope_guard_covers_clarification_candidates(self):
         scope = {"components": ["Input"], "properties": [], "node_ids": []}
         for slots in (
