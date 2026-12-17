@@ -411,6 +411,51 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("移动到表单最后暂不支持", proposal["summary"])
         run.step.clarification.request.assert_not_awaited()
 
+    async def test_blank_pending_form_field_addition_retains_all_ten_existing_fields(self):
+        from test_component_workflow import item
+        host = profile_host()
+        host["currentSchema"]["fields"] = []
+        host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        fields = [
+            {"client_ref": f"survey-{index:02d}", "component_name": "Input",
+             "label": f"问卷问题{index}", "name": f"survey_question_{index:02d}", "required": False}
+            for index in range(1, 11)
+        ]
+        original = self.agent.compile_form_proposal({"plan_items": [
+            {"capability": "proposal.begin", "slots": {
+                "summary": "客户满意度调查问卷", "title": "客户满意度调查问卷",
+                "result_kind": "form_fields", "mode": "replace_empty_form",
+                "request_intent": "form_creation"}},
+            *[{"capability": "form.field.define", "slots": field} for field in fields],
+        ]}, host)["output"]["form_proposal"]
+        self.assertEqual(original["status"], "ready", original)
+        self.assertEqual(len(original["actions"]), 10)
+        host["proposalDraft"] = deepcopy(original)
+        host["requestId"] = "add-eleventh-survey-field"
+        addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": "survey-note", "componentName": "Input",
+            "props": {"label": "备注", "name": "survey_note"},
+            "target": {"kind": "root", "index": 10}}}}
+        run = self.registered_runner(host, original, [revision_ir(original, additions=[addition])],
+            base=False, work_item=item(label="备注", component="Input"))
+
+        result = await self.finish_registered(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["mode"], "replace_empty_form")
+        self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+        self.assertEqual(len(proposal["actions"]), 11)
+        for actual, expected in zip(proposal["actions"][:10], original["actions"]):
+            self.assertEqual(actual["actionId"], expected["actionId"])
+            self.assertEqual(actual["payload"], expected["payload"])
+        self.assertEqual(proposal["actions"][10]["payload"]["props"]["label"], "备注")
+        self.assertEqual(proposal["actions"][10]["payload"]["target"]["index"], 10)
+        run.step.clarification.request.assert_not_awaited()
+        run.step.event_publisher.assert_awaited_once()
+
     async def test_registered_property_revision_keeps_before_and_unmodified_action(self):
         from test_component_workflow import item
         host = profile_host()

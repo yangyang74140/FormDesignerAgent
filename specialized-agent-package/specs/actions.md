@@ -14,6 +14,8 @@
 
 需求索引和生成模型视图共享内部 `contextState={canvasSource:"currentSchema",draftStatus,...}`，状态为 `pending/applied/absent/unavailable`。仅 `pending` 暴露完整草稿；与成功应用标记匹配的残留草稿为 `applied`，校验不通过的材料为 `unavailable` 并携明确 `code/message`，没有材料为 `absent`。成功标记冲突同样不可用。原始宿主快照不改写，编译仍检查真实草稿、完整画布和全部约束；不能从失败／取消回执推断已应用。成功应用后以本轮最新 `currentSchema` 为事实来源，不用残留草稿或普通历史替代，也不绕过读取授权。本状态不新增宿主入参、最终输出格式或Apply协议。
 
+当真实画布为空且携带有效pending的 `replace_empty_form` 草稿时，若本轮规划明确为 `field_change` 且所有工作项都是新增字段，Python自动冻结该草稿为 `base_proposal_id`，跳过“是否先准备空白表单”问题，续改后保留原动作并追加新字段。明确另建表单的 `form_creation`、删除／修改等非纯新增操作不会触发自动关联；普通非空画布需求也不消费无关草稿。最终仍校验快照指纹、目标、宿主能力和完整批次。
+
 内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`。续改 `form.add_component` 时，payload 是局部补丁，只提交本次改变的顶层项或 `props` 项；Python将其合并到原载荷，未提及的字段标题、数据库字段名称及其他配置保持原值。明确传入的 `nodeId`、`fieldId`、`clientRef`、`target` 或 `componentName` 必须与原动作相同，不能借局部补丁改身份、类型或位置。其他动作仍提交完整payload；属性建议也不换目标语义。未修改动作由Python保留。新增建议作为本批普通受控动作编译，优先使用显式位置的form.add_component。字段缺核心信息拒绝，不返回部分ready。
 
 例如只把姓名改为名字，内部更新为 `{action_id:原动作ID,payload:{props:{label:"名字"}}}`。合并只到 `props` 项这一层，数组和复合配置值整体替换并复验，不递归补全子配置、不把 `null` 当作省略或删除；显式非法值、空补丁、未知属性和本来就不完整的原草稿仍拒绝。该调整仅影响Agent内部IR，最终提案仍输出完整actions，ai-chat与宿主Apply协议不变。
@@ -28,7 +30,7 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 
 2026-12-15 澄清执行补充：`form.work.plan.slots.clarification_required` 必填；为true必须提供非空question，为false不带question或候选。普通业务候选使用choices，场景推荐沿用scenario_options，二者互斥且均依附明确问题。标记缺失或不一致拒绝，不从summary／requirements／平台计划正文猜测是否已确认。前置原生澄清及回答解释完成前，不得继续生成或终态交付；含unsupported工作项也先处理已结构化的业务歧义。组件／续改内部unsupported或no_change携question时先归一为needs_clarification，按原题而非通用属性补值题收集答案；只有候选没有问题拒绝。原需求、明确配置、基准和累计问答保留，原Run重入、暂停／取消、10轮预算及全部授权校验不变。能力缺失且无业务歧义时不询问，业务确认不能扩大选项增删／排序能力，最终应用确认仍独立。此为内部IR及路由调整，不扩展最终提案或平台协议，模型识别准确性与线上等待展示另验收。
 
-内部生成以稳定骨架驱动并改为四个固定阶段：规划骨架、按真实需求逐项处理、整批校验、唯一最终交付；不改变宿主动作名称、最终单一 actions、确认和 Apply 协议。
+内部生成保持四个阶段：规划骨架、按真实需求逐项处理、整批校验、唯一最终交付；不改变宿主动作名称、最终单一 actions、确认和 Apply 协议。规划阶段仅在用户明确引用文档／图片作为表单需求时调用 `document_evidence.read(question=...)`，使用固定、明确的检索问题读取平台解析证据，并在同一阶段完成一次模型规划调用；不新增 Pipeline 阶段或模型调用。原生证据状态、coverage 与 messages 冻结到内部检查点；文档字段须附原文片段，只有证据可用且完整时才能转为现有字段种子。文档／图片与 XLSX／JSON 导入或待确认草稿续改不混用。缺少解析内容、明确不完整或存在不能完整表达的要求时，不交付部分提案；业务歧义仍走原生澄清，之后复用已冻结证据。最终新增组件仍经本地结构规则、宿主真实创建授权、字段补齐与整批候选校验。
 
 1. 规划按用户需求完整列出组件、顺序、稳定引用和要求；不设旧20个组件上限，不截断、合并或遗漏独立要求。每表64行／64列、属性依赖组8组、普通业务澄清10轮等仍是各自材料或业务规则预算，不是组件总数限制。
 2. `form_work_process` 是一个静态串行工作阶段，内部按冻结顺序处理当前真实组件和属性依赖组；不动态注册步骤、不预留195个空槽。没有对应任务就没有模型调用、原生提问或空步骤。每个真实工作单元完成后保存检查点，只有真实业务缺口才等待，不增加逐组件继续问题。
@@ -343,8 +345,9 @@ ai-chat 严格识别上述原生身份及树结构后，把 custom 分支显示�
 ## 错误与应用
 
 组件、属性、动作或动作版本能力缺失不得静默忽略。规划阶段可将无依赖的未支持需求单列为 `operation=unsupported, independent=true`，与同一节点唯一的可执行工作项并存；例如移动未授权但标题修改已授权，仍生成标题修改的待确认提案，无须先额外确认接受“仅改名”。独立拒绝项不调用生成模型，也不终止其余工作。逐组件属性生成以冻结 `component_work.requirements/properties` 为写入范围，完整原文仅保留共同约束；只读内部 `independently_unsupported` 记录已排除需求，生成、回答解释与续改均保留，不把原文中的这些操作重新视为纯属性范围冲突。属性组提示与纯属性整请求提示分开，成功直接提交属性片段，不要求 `proposal.begin` 或额外业务确认；独立整请求入口的越界拒绝仍保持。最终 `summary` 与 `diagnostics.message` 使用 `UNSUPPORTED_COMPONENT_REQUIREMENT` 明确逐项说明未纳入的需求及原因。全部均不支持时仍为 `unsupported`，无动作或确认卡。用户明确要求同时成立、创建必要约束、复合配置、引用依赖、附件完整性、安全校验失败以及实际动作编译的能力缺失仍整批阻断；不能编译失败后删除动作换取 ready。其余典型码：MISSING_COMPONENT_CATALOG、UNSUPPORTED_COMPONENT、MISSING_WRITABLE_PROPS、UNSUPPORTED_PROPERTY、ACTION_UNSUPPORTED、ACTION_VERSION_UNSUPPORTED。最终动作继续整批校验、确认及宿主复验，不自动应用或保存。例如未声明禁用语义时说明“暂时还不支持禁用”，不猜 disabled/readOnly/edit=false/access 或以禁止手工编辑替代；用户明确要求且授权的权限操作仍使用既有语义。
-
 可补齐的生成业务信息缺口（字段、名称、类型及真实选项）进入上述 form_completion 原生澄清，不再将缺少 option 直接作为 Run 失败。其余非法 payload、引用或值由生产 handler 转为 `form_proposal_validation_failed` 并中止 Run；锚点缺失/歧义为 needs_clarification。其他属性诊断见属性规范。非 ready 状态不携带执行动作。原始新增选项组件先核对宿主新增及 options 写入授权，再识别缺少或无效真实选项并进入补问，保留已确认的完整属性；补齐后的完整候选仍接受组件创建规则与整批校验。候选冻结中的能力不足保留原始诊断并返回 unsupported，不转成普通校验异常。
+
+多字段统一设置必填属于有限逐字段例外：用户明确要求至少两个已有字段统一设置 `required` 时，可跳过本地组件不支持、节点锁定或宿主本轮未授权的目标，并在 `summary` 与 `diagnostics` 中逐项列明原因。其他满足条件的属性仍须完整编译；此例外不绕过授权或编辑锁，也不适用于单字段、其他属性或全局协议／动作版本／快照／目录错误。
 
 生成校验只针对生成时快照；用户可编辑 payload，因此宿主必须再次校验最终草稿的目标、revision、能力/动作版本、before、依赖、引用、确定性顺序、位置与最终候选。类型转换的默认值、迁移、有损决定以及删除引用完整性须由支持处理器验证，不能用 UI 投影伪造。全部成功才原子应用，以独立 Apply 幂等键防重放，形成真实撤销事务；应用只更新画布，保存另行完成。完整请求和回执边界见[三端接入说明](../../doc/ai-chat-property-edit-integration.md)。
 

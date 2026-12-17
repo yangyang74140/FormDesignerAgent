@@ -31,7 +31,8 @@ def creation(label="姓名", component="Input", **extra):
 
 
 class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
-    def runner(self, work_plan, responses, *, context=None, answers=()):
+    def runner(self, work_plan, responses, *, context=None, answers=(),
+               document_evidence=None):
         builder = MagicMock()
         builder.pipeline_step.return_value = builder
         delivered = []
@@ -48,7 +49,11 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
         async def generate(**kwargs):
             calls.append(kwargs)
-            ir = work_plan if len(calls) == 1 else next(pending)
+            capability = kwargs["allowed_capabilities"][0]["capability"]
+            if capability == "form.work.plan":
+                ir = work_plan
+            else:
+                ir = next(pending)
             if callable(ir):
                 ir = ir(kwargs)
             return kwargs["compiler"](deepcopy(ir), None)
@@ -65,7 +70,10 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             checkpoint_store=SimpleNamespace(save=save, load=load),
             inputs="新增姓名、性别字段；保持全部明确要求。", context=deepcopy(context or host()),
             native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)),
-            clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))), event_publisher=AsyncMock())
+            clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))),
+            document_evidence=(SimpleNamespace(read=AsyncMock(return_value=document_evidence))
+                               if document_evidence is not None else None),
+            event_publisher=AsyncMock())
         return SimpleNamespace(keys=keys, registrations=registrations, calls=calls, step=step, delivered=delivered)
 
     async def run_step(self, run, key):
@@ -273,12 +281,89 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_registered_pipeline_processes_only_requested_tasks_without_reserved_slots(self):
         run = self.runner(plan(item()), [creation()])
-        self.assertEqual(run.keys, ["form_work_plan", "form_work_process", "form_work_assemble", "form.proposal.generate"])
+        self.assertEqual(run.keys, ["form_work_plan", "form_work_process", "form_work_assemble",
+                                    "form.proposal.generate"])
         result = await self.finish(run)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
         self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 1)
         self.assertEqual(len(run.calls), 2)
         self.assertEqual(len(run.delivered), 1)
+
+    async def test_document_evidence_becomes_seeded_fields_and_reuses_the_existing_compiler(self):
+        run = self.runner({
+            "capability": "form.work.plan",
+            "slots": {
+                "summary": "依据请假申请单整理字段。",
+                "request_intent": "field_change",
+                "mode": "append",
+                "items": [],
+                "clarification_required": False,
+                "document_source": {
+                    "status": "ready",
+                    "coverage_assessment": "complete",
+                    "fields": [{
+                        "field": {"label": "姓名", "component_name": "Input", "required": True},
+                        "source_text": "姓名（必填）",
+                        "location": "第1页表格第1行",
+                    }],
+                    "unsupported_requirements": [],
+                },
+            },
+        }, [], document_evidence={
+            "status": "complete",
+            "reason_code": None,
+            "coverage": {"complete": True},
+            "messages": [{"role": "assistant", "content": "姓名（必填）"}],
+        })
+        run.step.inputs = "根据上传的请假申请单.docx生成字段"
+        result = await self.finish(run)
+
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 1)
+        self.assertEqual(run.step.document_evidence.read.await_count, 1)
+        self.assertEqual(run.step.document_evidence.read.await_args.kwargs["question"],
+                         "读取本轮用户明确引用的文档或图片的完整已解析内容，用于整理表单字段需求。"
+                         "保留原始顺序、字段标签、表格行列、可见选项、必填标记、提示文字、位置线索及平台覆盖状态；"
+                         "不得补造缺页、遮挡或解析缺失的内容。")
+        plan_call = next(call for call in run.calls
+                         if call["allowed_capabilities"][0]["capability"] == "form.work.plan")
+        self.assertEqual(plan_call["input_data"]["document_evidence"]["coverage"], {"complete": True})
+        self.assertEqual(
+            result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["label"], "姓名")
+
+    async def test_incomplete_document_evidence_does_not_return_partial_actions(self):
+        run = self.runner({
+            "capability": "form.work.plan",
+            "slots": {
+                "summary": "依据文档整理字段。",
+                "request_intent": "field_change",
+                "mode": "append",
+                "items": [],
+                "clarification_required": False,
+                "document_source": {
+                    "status": "ready",
+                    "coverage_assessment": "complete",
+                    "fields": [{
+                        "field": {"label": "姓名", "component_name": "Input"},
+                        "source_text": "姓名",
+                    }],
+                    "unsupported_requirements": [],
+                },
+            },
+        }, [], document_evidence={
+            "status": "partial",
+            "reason_code": "coverage_incomplete",
+            "coverage": {"complete": False},
+            "messages": [{"role": "assistant", "content": "姓名"}],
+        })
+        run.step.inputs = "根据上传的申请单.docx生成字段"
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", result)
+        self.assertNotIn("actions", proposal)
+        self.assertIn("不完整", proposal["summary"])
+        self.assertEqual(run.step.document_evidence.read.await_count, 1)
 
     async def test_number_range_plan_loads_the_authorized_compound_property(self):
         for case in ("authorized", "read_only", "changed_bound"):

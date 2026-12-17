@@ -163,6 +163,7 @@ class PackagingTests(unittest.TestCase):
                 steps = [call.kwargs for call in builder.pipeline_step.call_args_list[first_step:]]
                 self.assertEqual(steps[0]["key"], "form_work_plan")
                 self.assertEqual(steps[-1]["key"], "form.proposal.generate")
+                self.assertEqual(steps[0]["input_from"], "original_input")
                 self.assertTrue(all(entry["output_visibility"] == "internal" for entry in steps[:-1]))
                 self.assertEqual(steps[-1]["output_visibility"], "final_artifact")
                 self.assertEqual(builder.output_pipeline.call_args.kwargs["steps"],

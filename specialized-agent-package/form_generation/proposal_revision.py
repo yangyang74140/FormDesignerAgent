@@ -29,6 +29,8 @@ REVISION_RULE = (
     "未修改动作由Python保留，不重新生成或遗漏。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
     "新增建议使用已授权form.add_component及明确target附在同一plan_items，不能把草稿clientRef当作当前画布node_id。"
+    "当前真实画布为空且有有效pending的replace_empty_form草稿时，用户以field_change继续向该表单新增字段，应选用该草稿并追加；"
+    "明确要求form_creation创建另一张表单时不消费这份无关草稿。"
     "保留本轮真实授权、完整快照及最终确认；只讨论规则或另起新需求时不填写draft_revision。"
     "仅讨论选定提案内容时用proposal.no_change.slots.summary回答，不填写draft_revision或baseProposalId，"
     "不生成动作、不清除或替换原草稿；当前画布值仍走真实属性查询。"

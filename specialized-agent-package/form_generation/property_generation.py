@@ -14,7 +14,7 @@ _PROPERTY_CAPABILITIES = {
 }
 
 _REQUEST_RULES = [
-    "本轮仅准备已有组件的语义属性变更。完整保留user_input中的全部要求、顺序及澄清前已确认配置，不静默省略、替换、拆批或交付部分成功；若原需求还含新增、删除、移动、转换、查询、撤销、规则或联动等其他操作，明确说明范围冲突并拒绝，不能忽略其他操作后生成ready。",
+    "本轮仅准备已有组件的语义属性变更。完整保留user_input中的全部要求、顺序及澄清前已确认配置，不静默省略、替换、拆批或交付部分成功。唯一逐字段部分成功场景是用户明确要求对至少两个已有字段统一设置required：保留每个目标的必填操作，Python只跳过本地不支持、宿主未授权或节点锁定的字段并在结果提示；其他满足条件的操作继续进入同一提案，不绕过授权。若原需求还含新增、删除、移动、转换、查询、撤销、规则或联动等其他操作，明确说明范围冲突并拒绝，不能忽略其他操作后生成ready。",
     "只输出严格JSON，根对象必须且只能是{plan_items:[{capability,slots},...]}，每项含capability字符串和slots对象。必须且只能有一个proposal.*状态项目。不得输出代码围栏、解释文字或最终form_proposal、actions、presentation、before/after；Python负责整批编译和最终草稿。",
     "完整变更使用proposal.begin，slots={summary,result_kind:property_changes,mode:append}；后续每个完整语义操作一条form.property.change，不使用原始form.update_component绕行，不重复已有节点或改写Schema。歧义用proposal.needs_clarification，能力不足用proposal.unsupported，已满足需求可用proposal.no_change。最终提案须协商本轮真实form_change_proposal.v1、form_change_actions.v1及shared.form-change-confirm，不回退旧契约。",
 ]
@@ -30,7 +30,7 @@ _RULES = [
     "property使用本轮capabilities.components中已加载的语义键；operation仅set/clear/unset/reset/copy。set必须有value；clear/unset/reset不带value，不能把null、空对象、清空、删除和重置混同。copy使用真实source_node_id和source_property。用户明确要求selected=true，额外建议selected=false。before和动作依赖由Python从完整快照生成。",
     "host_context仅是按需模型视图，独立完整快照用于编译；requirement_scope不是能力授权。每项均须满足本轮宿主操作授权、节点策略、专用处理器、值Schema、条件和最终候选校验。缺少所需规则、授权、来源或处理器时说明具体组件、配置项和原因，不猜值、不改指纹、不让用户手填内部身份或能力目录。",
     "字段保存状态只依据本轮真实currentSchema字段props.sourceFieldId：有效值表示已入库，缺失或空值表示未入库，不从saved/isSaved/persisted/disabledName/bindingState推断，也不要求补saved=false。属性视图savedLock是合并后的有效保存锁；editableAfterSave=true且savedLock=false的属性不能仅因saved、disabledName或sourceFieldId拒绝。节点显式lockedProperties/readOnlyProperties、操作授权仍有效；savedLock=true才按保存状态处理。不能要求用户先保存、更换目标或绕过节点锁。",
-    "语义属性写操作仅PC Flow；只读取canvas.deviceMode和layoutMode，空值默认pc/flow，非法值或布局冲突明确unsupported，不从schema.grid猜布局。当前待编译属性动作违反范围限制或缺少能力时仍整批拒绝，不删除失败动作换取ready。",
+    "语义属性写操作仅PC Flow；只读取canvas.deviceMode和layoutMode，空值默认pc/flow，非法值或布局冲突明确unsupported，不从schema.grid猜布局。除多字段统一设置required时逐字段跳过不合规目标外，范围限制或能力缺失仍按整批拒绝处理；全局协议、动作版本、快照或目录结构错误不得按字段跳过。",
     "使用真实valueSchema、description、options和dependencies确定值类型、范围、枚举、复合结构及依赖；默认值须满足最终约束，同批启用开关与子配置须兼容。保留已有唯一数字保存值和真实引用；非数字选项值由编译器按本轮规则确定性改码，不猜编码、默认阈值或动态来源。相关静态配置不以运行时服务接入为前提；接口依赖的关联来源、监控及公式等暂缓配置不能用ID、URL或任意对象绕过。",
     "字段标题更新label，已有数据库字段名称name及身份绑定禁止修改。用户要求禁用时，不能自行替换为edit=false、readOnly、禁止手工编辑或其他未授权配置；缺少真实禁用语义时明确说明暂不支持禁用。",
     "歧义只询问影响本次结果的业务信息，使用question及可选choices和clarification_kind=property/target/other；外层保持问题澄清，题目简短，不问新增字段或表单用途，不重复已知要求。面向用户的summary、question和拒绝原因使用面板标准中文名和真实选项名，不展示JSON、槽位键或要求填写代码。",

@@ -30,6 +30,11 @@ PROPERTY_RESULT_KINDS = frozenset({"property_changes", "property_query", "proper
 PROPERTY_ACTION_VERSION = "form_property_actions.v1"
 COMPONENTS = PROPERTY_COMPONENTS
 _FORBIDDEN = frozenset({"name", "identifiers", "id", "__proto__", "prototype", "constructor"})
+_BULK_REQUIRED_SKIP_CODES = frozenset({
+    "UNSUPPORTED_COMPONENT", "UNSUPPORTED_PROPERTY", "PROPERTY_READ_ONLY",
+    "NODE_READ_ONLY", "SAVED_PROPERTY_LOCKED", "MISSING_NODE_POLICY",
+    "FIELD_BINDING_UNKNOWN", "OPERATION_UNSUPPORTED",
+})
 
 
 def property_capabilities() -> list[dict[str, Any]]:
@@ -357,6 +362,61 @@ def _operation_allowed(definition: dict[str, Any], operation: str) -> None:
         _reject("OPERATION_UNSUPPORTED", f"宿主没有注册操作 {operation}。")
 
 
+def required_property_write_blocker(node: dict[str, Any], context: Mapping[str, Any]) -> dict[str, str] | None:
+    """Return a field-local required-property blocker for bulk best-effort updates."""
+    try:
+        definition = _definition(node, "required", context.get("capabilities", {}), context)
+        _operation_allowed(definition, "set")
+        _policy(node, "required", definition, context)
+        get_component_rules(node["componentName"]).validate_handler("required", definition)
+    except CapabilityUnavailable as error:
+        if error.code not in _BULK_REQUIRED_SKIP_CODES:
+            raise
+        return {"code": error.code, "message": str(error)}
+    except _Rejected as error:
+        if error.code not in _BULK_REQUIRED_SKIP_CODES:
+            raise
+        return {"code": error.code, "message": error.message}
+    return None
+
+
+def _is_bulk_required_change(work: list[Any], nodes: list[dict[str, Any]], context: Mapping[str, Any]) -> bool:
+    targets = set()
+    for item in work:
+        if not isinstance(item, dict) or item.get("capability") != "form.property.change":
+            continue
+        slots = item.get("slots")
+        if not isinstance(slots, dict) or slots.get("operation") != "set":
+            continue
+        node = _target(slots, nodes, context)
+        if _canonical(slots.get("property"), node.get("componentName")) == "required":
+            targets.add(node["id"])
+    return len(targets) > 1
+
+
+def _append_skipped_required(proposal: dict[str, Any], skipped: list[dict[str, str]]) -> None:
+    if not skipped:
+        return
+    for item in skipped:
+        label = item.get("fieldLabel") or "未命名字段"
+        component = item.get("componentName") or "未知组件"
+        message = f'字段“{label}”（{component}）的必填未修改：{item["message"]}'
+        proposal["diagnostics"].append({
+            "code": item["code"], "message": message, "nodeId": item["nodeId"],
+            "componentName": component, "property": "required",
+        })
+    if proposal.get("status") == "no_change":
+        prefix = "未生成可修改动作。"
+    elif proposal.get("status") == "ready":
+        prefix = "已为符合条件的字段生成提案。"
+    else:
+        prefix = "其余要求尚未形成可应用动作。"
+    proposal["summary"] = (
+        f'{proposal.get("summary", "").rstrip("。")}。{prefix}'
+        f'{len(skipped)}个字段未修改，详见逐项诊断。'
+    )
+
+
 def _references(value: Any, nodes: list[dict[str, Any]], definition: dict[str, Any]) -> None:
     ids = {n["id"] for n in nodes}
     if isinstance(value, dict):
@@ -490,6 +550,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         candidate = deepcopy(nodes)
         rows, actions, touched, conditions, validations = [], [], set(), [], []
         selected_values = {}
+        bulk_required = _is_bulk_required_change(work, nodes, context)
+        skipped_required = []
         for item in work:
             if not isinstance(item, dict) or not isinstance(item.get("slots"), dict):
                 _reject("INVALID_IR", "属性项目缺少 slots。")
@@ -504,6 +566,15 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 component = node.get("componentName")
                 label = get_component_rules(component).property_metadata(prop).get("label", prop) if component in COMPONENTS else prop
                 property_context = f"{component} 的{label}（{prop}）"
+                if bulk_required and prop == "required" and slots.get("operation") == "set":
+                    blocker = required_property_write_blocker(node, context)
+                    if blocker is not None:
+                        skipped_required.append({
+                            **blocker, "nodeId": node["id"], "componentName": component or "",
+                            "fieldLabel": node.get("props", {}).get("label") or "",
+                        })
+                        property_context = ""
+                        continue
                 definition = _definition(node, prop, caps, context)
                 op = slots.get("operation")
                 if isinstance(editing, Mapping) and op not in editing.get("operations", []):
@@ -615,10 +686,12 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         if candidate == nodes and all(get_component_rules(row["componentName"]).matches(
                 row["property"], row["before"], row["after"]) for row in rows):
             proposal["status"] = "no_change"
+            _append_skipped_required(proposal, skipped_required)
             return proposal
         set_action_draft(proposal, actions, mode="append", action_version=CHANGE_VERSION,
                          kind=CHANGE_KIND, title=begin.get("title", "组件属性修改建议"))
         proposal["status"] = "ready"
+        _append_skipped_required(proposal, skipped_required)
         return proposal
     except CapabilityUnavailable as error:
         proposal.update(status="unsupported", summary=str(error), diagnostics=[{"code": error.code, "message": str(error)}])
