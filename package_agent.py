@@ -8,6 +8,8 @@ import json
 import os
 import platform
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,11 +24,44 @@ MAX_ARCHIVE_SIZE_BYTES = MAX_UPLOAD_REQUEST_SIZE_BYTES - UPLOAD_ENVELOPE_RESERVE
 ARCHIVE_COMPRESSION_LEVEL = 9
 
 
+def _check_archive_size(path, hint=""):
+    size = Path(path).stat().st_size
+    if size >= MAX_ARCHIVE_SIZE_BYTES:
+        raise ValueError(f"ZIP is {size} bytes; upload archives must be smaller than {MAX_ARCHIVE_SIZE_BYTES} bytes "
+                         f"to reserve {UPLOAD_ENVELOPE_RESERVE_BYTES} bytes for multipart upload framing "
+                         f"under the {MAX_UPLOAD_REQUEST_SIZE_BYTES}-byte request budget{hint}")
+
+
 def write_archive(path, contents):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED,
                          compresslevel=ARCHIVE_COMPRESSION_LEVEL) as archive:
         for name, content in contents.items():
             archive.writestr(name, content)
+    if Path(path).stat().st_size < MAX_ARCHIVE_SIZE_BYTES:
+        return
+    compressor = shutil.which("7zz")
+    if not compressor:
+        _check_archive_size(path, "; install 7-Zip and put 7zz on PATH to try stronger DEFLATE")
+        return
+    with tempfile.TemporaryDirectory(dir=Path(path).parent, prefix=".deflate-") as directory:
+        compact = Path(directory) / "agent.zip"
+        # Stream the bytes: filesystem-level reads can pick up encrypted source instead of plaintext.
+        for name, content in contents.items():
+            subprocess.run(
+                [compressor, "a", "-tzip", "-mm=Deflate", "-mx=9", "-mpass=15", "-mfb=258",
+                 "-mta=off", "-mtc=off", "-mtp=2", "-bso0", "-bsp0", f"-si{name}", str(compact)],
+                input=content, check=True,
+            )
+        _check_archive_size(compact)
+        with zipfile.ZipFile(compact) as archive:
+            names = archive.namelist()
+            if len(names) != len(contents) or set(names) != contents.keys() or any(
+                member.compress_type not in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED)
+                or archive.read(member) != contents[member.filename] for member in archive.infolist()
+            ):
+                raise ValueError("7zz output does not match the upload source files")
+        compact.chmod(stat.S_IMODE(Path(path).stat().st_mode))
+        compact.replace(path)
 
 
 def validate_archive(path):
@@ -74,11 +109,7 @@ def validate_archive(path):
                     target = "/".join(parts + module.split("."))
                     if f"{target}.py" not in names and f"{target}/__init__.py" not in names:
                         raise ValueError(f"{name}: missing relative import {target}.py")
-    size = Path(path).stat().st_size
-    if size >= MAX_ARCHIVE_SIZE_BYTES:
-        raise ValueError(f"ZIP is {size} bytes; upload archives must be smaller than {MAX_ARCHIVE_SIZE_BYTES} bytes "
-                         f"to reserve {UPLOAD_ENVELOPE_RESERVE_BYTES} bytes for multipart upload framing "
-                         f"under the {MAX_UPLOAD_REQUEST_SIZE_BYTES}-byte request budget")
+    _check_archive_size(path)
 
 
 def source_files(source):

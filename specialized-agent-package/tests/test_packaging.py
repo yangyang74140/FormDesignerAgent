@@ -7,6 +7,7 @@ import importlib.util
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -24,6 +25,17 @@ SPEC.loader.exec_module(PACKAGING)
 
 
 class PackagingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory(dir=ROOT, prefix=".form-agent-package-test-")
+        cls.addClassCleanup(directory.cleanup)
+        cls.valid_archive = Path(directory.name) / "valid.zip"
+        cls.contents = {
+            path.relative_to(SOURCE).as_posix(): path.read_text(encoding="utf-8").encode("utf-8")
+            for path in PACKAGING.source_files(SOURCE)
+        }
+        PACKAGING.write_archive(cls.valid_archive, cls.contents)
+
     def setUp(self):
         directory = ROOT / f".form-agent-package-test-{uuid4().hex}"
         directory.mkdir()
@@ -31,16 +43,21 @@ class PackagingTests(unittest.TestCase):
         self.archive_path = directory / "agent.zip"
 
     def write_archive(self, overrides=None, omitted=(), prefix=""):
-        files = PACKAGING.source_files(SOURCE)
-        contents = {
-            path.relative_to(SOURCE).as_posix(): path.read_text(encoding="utf-8").encode("utf-8")
-            for path in files
-        }
-        contents.update(overrides or {})
+        if not (overrides or omitted or prefix):
+            shutil.copyfile(self.valid_archive, self.archive_path)
+            return
+        contents = {**self.contents, **(overrides or {})}
         with zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for name, content in contents.items():
                 if name not in omitted:
                     archive.writestr(prefix + name, content)
+
+    def test_oversize_archive_without_7zz_reports_how_to_retry(self):
+        with patch.object(PACKAGING, "MAX_ARCHIVE_SIZE_BYTES", 1), patch.object(
+            PACKAGING.shutil, "which", return_value=None
+        ):
+            with self.assertRaisesRegex(ValueError, "put 7zz on PATH"):
+                PACKAGING.write_archive(self.archive_path, {"manifest.yaml": b"version: 1\n"})
 
     def test_upload_archive_stays_under_the_platform_size_limit(self):
         self.write_archive()

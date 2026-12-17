@@ -12,7 +12,7 @@
 
 脚本调用 `package_agent.py`，首次运行全量回归测试；源码、测试／fixtures、规范、根目录脚本与资料、doc 文件及 Python 环境均未变化时，复用上次成功测试结果。缓存按文件内容计算，新增、删除或修改都会失效，损坏缓存会自动重测。缓存位于 `.cache/form-agent-package/`，不进入上传包；首次或输入变化后的全量测试仍需原有耗时。
 
-每次都以最高 DEFLATE 压缩级别重新生成并校验实际 ZIP 的 CRC、UTF-8、Python 语法和相对导入；本地按 1 MiB（1,048,576 字节）上传请求预算预留 32 KiB 的 multipart 封装空间，归档必须小于 992 KiB（1,015,808 字节），否则打包失败并保留已有产物。该预算防止 ZIP 本身通过、完整上传请求却超过网关大小限制；不是平台页面所示 50 MB 文件上限，也不代表已核验部署网关配置。按 `specialized-agent-package/manifest.yaml` 中的版本输出根目录下的 `specialized-agent-package-<版本>.zip`。成功后原子替换同版本压缩包；测试、校验失败或运行期间输入变化时保留已有产物。脚本显示测试及压缩校验的分段耗时。也可直接运行 `python3 -B package_agent.py`。
+每次使用标准 DEFLATE 重新生成并校验实际 ZIP 的 CRC、UTF-8、Python 语法和相对导入。本地按 1 MiB（1,048,576 字节）上传请求预算预留 32 KiB 的 multipart 封装空间，归档必须小于 992 KiB（1,015,808 字节）。Python 标准库压缩后若超出预算，脚本使用 PATH 中的 7-Zip 命令 `7zz` 进行多轮 DEFLATE，并逐项校验内容不变；缺少 `7zz` 或仍超限时打包失败，保留已有产物。该预算防止 ZIP 本身通过、完整上传请求却超过网关大小限制；不是平台页面所示 50 MB 文件上限，也不代表已核验部署网关配置。按 `specialized-agent-package/manifest.yaml` 中的版本输出根目录下的 `specialized-agent-package-<版本>.zip`。成功后原子替换同版本压缩包；测试、校验失败或运行期间输入变化时保留已有产物。脚本显示测试及压缩校验的分段耗时。也可直接运行 `python3 -B package_agent.py`。
 
 若输出 `FAILED (failures=...)` 后退出，说明打包前的回归测试失败，ZIP 尚未生成；先处理日志中的 `FAIL`／`ERROR`。更新真实能力基线后应同步文档示例的 `profileRef` 与固定引用测试；行为规则变更也须同步测试数据和预期，不能通过跳过测试生成上传包。
 

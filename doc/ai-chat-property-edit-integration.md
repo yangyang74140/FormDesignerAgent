@@ -137,7 +137,7 @@ Agent全量686项、SDK主回归46项及末次版本子集回归31项、设计�
 
 ## 2026-12-03 未入库组件原子替换
 
-三端源码在本机 `FormDesignerAgent`、`form-refactor/ts-ui-ai-form-frontend-refactor` 和 `form-refactor/ai-chat` 接入，完整载荷与边界见[替换契约](../specialized-agent-package/specs/actions.md#组件原子替换与入库硬校验2026-12-03)。没有新增平台事件、远程工具或保存接口；每轮真实 context 提供 bindingState、canConvert、目录版本及 `componentConversion={contractVersion:"component_replacement.v1",atomic:true}`，宿主复验真实绑定和保存基线。sourceFieldId 及任一入库锁优先于未保存标记，原始与语义存储写入共同受保护。
+三端源码在本机 `FormDesignerAgent`、`form-refactor/ts-ui-ai-form-frontend-refactor` 和 `form-refactor/ai-chat` 接入，完整载荷与边界见[替换契约](../specialized-agent-package/specs/actions.md#组件原子替换与入库硬校验2026-12-03)。没有新增平台事件、远程工具或保存接口；每轮真实 context 提供 canConvert、目录版本及 `componentConversion={contractVersion:"component_replacement.v1",atomic:true}`。2026-12-17 起，宿主和 Agent 仅依据本轮真实字段 props.sourceFieldId 判定入库：有效值为已入库，缺失或空值为未入库，非法绑定值安全拒绝；不再用保存基线或 saved/isSaved/persisted/disabledName/bindingState 判定，也不要求额外 saved=false。原始与语义存储写入共同受保护，独立权限和显式属性锁继续校验。
 
 替换仅一条 `form.convert_component`，受控 props 保留一份目标值；ai-chat 从同一动作投影类型差异、全部属性及删除重建影响，整体勾选与确认，不自动调用 Apply。宿主 `component-conversion.ts` 复用真实工厂、创建和语义处理器，保持 root 位置、新节点身份及未入库业务 name。后续 Agent 迁移规则已扩为同名语义属性与兼容静态默认值，排除 name 和身份绑定；目标未登记的专有配置不自动迁移。字段／公式／联动引用未接入重写时拒绝。缺真实选项先业务澄清，来源与公式等暂缓配置不解除。
 

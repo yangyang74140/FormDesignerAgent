@@ -246,6 +246,7 @@ class CreationPropertiesTests(unittest.TestCase):
         request = items(kind="form_changes")
         # Removing a temporary field is independently authorized; the envelope still needs v2.
         host.context["currentSchema"]["fields"][0]["isSaved"] = False
+        host.context["currentSchema"]["fields"][0]["props"].pop("sourceFieldId")
         request.append({"capability": "form.remove_component", "slots": {"payload": {"nodeId": "reason"}}})
         result = compile_items(request, host)
         self.assertEqual(result["status"], "unsupported", result)

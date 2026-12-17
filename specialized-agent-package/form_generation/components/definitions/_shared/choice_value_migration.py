@@ -27,7 +27,7 @@ def simulate_transaction(node, prop, after, definition, original, candidate, con
         old_items, raw.get("nextValueSeed", 1) if isinstance(raw, dict) else 1)
     if not mapping:
         return
-    if binding_state(previous, context) not in ("unbound", "temporary"):
+    if binding_state(previous, context) != "unbound":
         reject("SAVED_OPTION_VALUE_LOCKED", "已入库或入库状态不明确的选项不能改码，需要先处理真实数据迁移。")
     if previous.get("props", {}).get("defaultValueConfig") == "formula" or _has_formula(previous.get("props", {})):
         reject("OPTION_VALUE_REFERENCE_UNSUPPORTED", "字段包含公式，当前无法安全迁移其选项保存值。")
@@ -61,7 +61,7 @@ def simulate_transaction(node, prop, after, definition, original, candidate, con
             if child_changed:
                 row["childOptionValues"] = [mapping.get(value, value) for value in row["childOptionValues"]]
         if updated != current:
-            if binding_state(old_child, context) not in ("unbound", "temporary"):
+            if binding_state(old_child, context) != "unbound":
                 reject("SAVED_OPTION_VALUE_LOCKED", "关联字段已入库或状态不明确，不能同步改写其选项引用。")
             relation_definition = _definition(old_child, "relatedParentField", context["capabilities"], context)
             _operation_allowed(relation_definition, "set")

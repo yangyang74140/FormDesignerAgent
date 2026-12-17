@@ -88,6 +88,189 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 return result
         return result
 
+    async def test_unsupported_move_does_not_veto_independent_title_change(self):
+        context = saved_dropdown_context()
+        context["currentSchema"]["fields"][0]["props"]["label"] = "总体满意度"
+        original = deepcopy(context)
+        rename = item("property_changes", "总体满意度", "SelectSingle", "existing", ["label"],
+            requirements="将字段标题改为满意度，独立于位置调整。",
+            confirmed=[{"property": "label", "value": "满意度"}])
+        move = item("unsupported", "总体满意度", "SelectSingle", "existing", independent=True,
+            requirements="将总体满意度移到表单最后；当前宿主未提供字段顺序调整能力。")
+        for items in ((move, rename), (rename, move)):
+            with self.subTest(order=[entry["operation"] for entry in items]):
+                run = self.runner(plan(*items), [fragment("form.property.change", node_id="existing",
+                    property="label", operation="set", value="满意度")], context=context)
+                run.step.inputs = "把总体满意度移到表单最后，且标题叫满意度"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                action, = proposal["actions"]
+                self.assertEqual(action["action"], "form.apply_property_change")
+                self.assertEqual(action["payload"]["property"], "label")
+                self.assertEqual(action["payload"]["value"], "满意度")
+                self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": "总体满意度"})
+                self.assertIn("字段顺序调整能力", proposal["summary"])
+                self.assertIn("未应用或保存", proposal["summary"])
+                self.assertTrue(any("字段顺序调整能力" in diagnostic["message"]
+                                    for diagnostic in proposal["diagnostics"]))
+                self.assertEqual(len(run.calls), 2)
+                for call in run.calls:
+                    self.assertIn(workflow._INDEPENDENT_REQUIREMENTS_RULE, call["prompt_rules"])
+                run.step.clarification.request.assert_not_awaited()
+                self.assertEqual(context, original)
+
+    async def test_property_group_does_not_reject_independent_move_in_original_request(self):
+        rename = item("property_changes", "姓名", "Input", "existing", ["label"],
+            requirements="把现有姓名字段的标题改为学生姓名。",
+            confirmed=[{"property": "label", "value": "学生姓名"}])
+        move = item("unsupported", "姓名", "Input", "existing", independent=True,
+            requirements="把姓名字段移到表单最后；当前未授权移动。")
+        context = host()
+        context["currentSchema"]["fields"][0]["props"]["label"] = "姓名"
+        original = deepcopy(context)
+        def follow_property_scope_rules(request):
+            self.assertEqual(request["input_data"]["user_input"], "把‘姓名’移到表单最后，且标题叫‘学生姓名’")
+            self.assertEqual(request["input_data"]["component_work"]["requirements"], rename["requirements"])
+            prompts = " ".join(request["prompt_rules"])
+            if "若原需求还含新增、删除、移动" in prompts:
+                return fragment("proposal.unsupported", code="OUT_OF_SCOPE_FIELD_MOVE",
+                    summary="原需求还含移动，按已有属性范围规则整批拒绝，未单独交付标题修改。")
+            self.assertIn("independently_unsupported", request["input_data"])
+            self.assertEqual(request["input_data"]["independently_unsupported"][0]["requirements"], move["requirements"])
+            self.assertIn("component_work", prompts)
+            self.assertNotIn("完整变更使用proposal.begin", prompts)
+            self.assertNotIn("必须且只能有一个proposal.*状态项目", prompts)
+            self.assertNotIn("form.move_component", {entry["capability"] for entry in request["allowed_capabilities"]})
+            return fragment("form.property.change", node_id="existing", property="label", operation="set", value="学生姓名")
+        run = self.runner(plan(rename, move), [follow_property_scope_rules], context=context)
+        run.step.inputs = "把‘姓名’移到表单最后，且标题叫‘学生姓名’"
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        action, = proposal["actions"]
+        self.assertEqual(action["payload"]["value"], "学生姓名")
+        self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": "姓名"})
+        self.assertIn("当前未授权移动", proposal["summary"])
+        run.step.clarification.request.assert_not_awaited()
+        self.assertEqual(context, original)
+
+    async def test_supported_creation_and_property_groups_do_not_inherit_whole_request_refusal(self):
+        rename = item("property_changes", "原姓名", "Input", "existing", ["label"],
+                      requirements="将标题改为学生姓名")
+        def generate_property(request):
+            prompts = " ".join(request["prompt_rules"])
+            self.assertNotIn("若原需求还含新增、删除、移动", prompts)
+            self.assertEqual(request["input_data"]["independently_unsupported"], [])
+            return fragment("form.property.change", node_id="existing", property="label",
+                            operation="set", value="学生姓名")
+        run = self.runner(plan(item(label="备注"), rename), [creation("备注"), generate_property])
+        run.step.inputs = "新增备注字段，并将原姓名标题改为学生姓名"
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["action"] for action in proposal["actions"]],
+                         ["form.add_component", "form.apply_property_change"])
+        self.assertEqual(proposal["actions"][1]["payload"]["value"], "学生姓名")
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_independent_refusals_do_not_relax_atomic_or_node_validation(self):
+        rename = item("property_changes", "原姓名", "Input", "existing", ["label"],
+                      requirements="将标题改为新姓名")
+        move = item("unsupported", "原姓名", "Input", "existing", independent=True,
+                    requirements="当前未授权移动字段")
+        change = fragment("form.property.change", node_id="existing", property="label", operation="set", value="新姓名")
+        for scenario in ("all_unsupported", "atomic", "locked", "duplicate_write", "invalid_flag", "unknown_node"):
+            with self.subTest(scenario=scenario):
+                context = host()
+                items, responses = [move, rename], [change]
+                if scenario == "all_unsupported":
+                    items, responses = [move], []
+                elif scenario == "atomic":
+                    items, responses = [{**move, "independent": False}], []
+                elif scenario == "locked":
+                    context["nodePolicies"]["existing"]["lockedProperties"] = ["label"]
+                elif scenario == "duplicate_write":
+                    items, responses = [move, rename, rename], []
+                elif scenario == "invalid_flag":
+                    items, responses = [{**rename, "independent": True}], []
+                else:
+                    items, responses = [{**move, "node_id": "missing"}, rename], []
+                run = self.runner(plan(*items), responses, context=context)
+                result = await self.finish(run)
+                if scenario in {"duplicate_write", "invalid_flag", "unknown_node"}:
+                    self.assertEqual(result["status"], "failed", result)
+                    self.assertFalse(run.delivered)
+                else:
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "unsupported", proposal)
+                    self.assertNotIn("actions", proposal)
+                    self.assertNotIn("presentation", proposal)
+                    if scenario == "locked":
+                        self.assertTrue(any(entry["code"] == "PROPERTY_READ_ONLY" for entry in proposal["diagnostics"]))
+
+    async def test_independent_refusal_keeps_completed_work_across_native_wait(self):
+        class Waiting(Exception):
+            pass
+        move = item("unsupported", "原姓名", "Input", "existing", independent=True,
+                    requirements="移动暂不支持")
+        run = self.runner(plan(move, item(), item(label="性别", component="SelectSingle")),
+            [creation(required=True), creation("性别", "SelectSingle")])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        original = deepcopy(run.step.inputs)
+        questions = []
+        async def wait(**kwargs):
+            questions.append(deepcopy(kwargs))
+            raise Waiting()
+        run.step.clarification.request.side_effect = wait
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(len(run.calls), 3)
+        run.step.inputs = original
+        run.step.resume_metadata = {"clarification_key": questions[0]["key"],
+                                   "clarification_answer": {"kind": "text", "text": "甲、乙"}}
+        run.step.clarification.request.side_effect = None
+        run.step.clarification.request.return_value = run.step.resume_metadata["clarification_answer"]
+        for key in run.keys[1:]:
+            result = await self.run_step(run, key)
+            self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 2)
+        self.assertIn("移动暂不支持", proposal["summary"])
+        self.assertEqual(len(run.calls), 3)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_independent_flag_cannot_discard_attachment_requirements(self):
+        from test_excel_requirements import import_template_source
+        move = item("unsupported", "原姓名", "Input", "existing", independent=True,
+                    requirements="不能省略材料要求")
+        run = self.runner(plan(move, intent="form_creation", excel_source=import_template_source()), [])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertIn("附件材料须完整处理", result["summary"])
+        self.assertFalse(run.delivered)
+
+    async def test_independent_refusal_survives_business_clarification(self):
+        move = item("unsupported", "原姓名", "Input", "existing", independent=True,
+                    requirements="移动暂不支持")
+        rename = item("property_changes", "原姓名", "Input", "existing", ["label"],
+                      requirements="将标题改为新姓名")
+        run = self.runner(plan(move, rename, question="标题是否改为新姓名？"),
+            [plan(move, rename), fragment("form.property.change", node_id="existing", property="label",
+                                        operation="set", value="新姓名")],
+            answers=[{"kind": "text", "text": "是，改为新姓名"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 1)
+        self.assertIn("移动暂不支持", proposal["summary"])
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+
     async def test_registered_pipeline_processes_only_requested_tasks_without_reserved_slots(self):
         run = self.runner(plan(item()), [creation()])
         self.assertEqual(run.keys, ["form_work_plan", "form_work_process", "form_work_assemble", "form.proposal.generate"])
@@ -106,6 +289,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 context["nodePolicies"]["existing"] = policy("NumberPicker")
                 if case == "changed_bound":
                     context["currentSchema"]["fields"][0]["saved"] = True
+                    context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-number"
                     context["nodePolicies"]["existing"]["saved"] = True
                 if case == "read_only":
                     context["nodePolicies"]["existing"]["allowedProperties"].remove("numericRange")
@@ -951,7 +1135,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         known = [{"property": "required", "value": True}]
         context = host()
         context["currentSchema"]["fields"][0]["saved"] = True
-        context["currentSchema"]["fields"][0]["props"]["required"] = True
+        context["currentSchema"]["fields"][0]["props"].update(required=True, sourceFieldId="stored-name")
         context["nodePolicies"]["existing"]["saved"] = True
         run = self.runner(
             plan(item("property_changes", "原姓名", "Input", "existing", ["required"], confirmed=known)),
@@ -2197,6 +2381,125 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["changes"], {"backgroundColor": "#FF0000"})
 
+    def person_description_run(self, planned="平铺", generated="text", *, component="PersonSelect", saved=True):
+        context = host()
+        context["currentSchema"]["fields"][0].update(
+            componentName=component, saved=saved,
+            props={"label": "人员选择", "name": "person", "extraType": "icon"})
+        if saved:
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-person"
+        context["nodePolicies"]["existing"] = {**policy(component), "saved": saved}
+        work = item("property_changes", "人员选择", component, "existing", ["descriptionDisplay"],
+                    confirmed=[{"property": "descriptionDisplay", "value": planned}])
+        run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+            property="descriptionDisplay", operation="set", value=generated)], context=context)
+        run.step.inputs = "描述显示方式改为平铺"
+        return run
+
+    async def test_saved_person_description_display_accepts_confirmed_panel_label(self):
+        for component in ("PersonSelect", "DepartmentSelect", "CorrespondenceUnit", "Input"):
+            for planned, generated, expected in (("平铺", "text", "text"), ("text", "平铺", "text"),
+                                                  ("平铺", "平铺", "text"), ("问号", "icon", "icon")):
+                with self.subTest(component=component, planned=planned, generated=generated):
+                    run = self.person_description_run(planned, generated, component=component)
+                    stored = "text" if expected == "icon" else "icon"
+                    run.step.context["currentSchema"]["fields"][0]["props"]["extraType"] = stored
+                    run.step.context["currentSchema"]["props"] = {"extraType": "icon"}
+                    before = deepcopy(run.step.context)
+                    result = await self.finish(run)
+                    self.assertEqual(result["status"], "completed", result)
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "ready", proposal)
+                    self.assertEqual(len(proposal["actions"]), 1)
+                    action = proposal["actions"][0]
+                    self.assertEqual(action["payload"], {
+                        "nodeId": "existing", "componentName": component, "property": "descriptionDisplay",
+                        "operation": "set", "value": expected})
+                    self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": stored})
+                    self.assertEqual(run.calls[-1]["input_data"]["component_work"]["confirmed"],
+                                     [{"property": "descriptionDisplay", "value": expected}])
+                    self.assertEqual(run.step.context, before)
+                    run.step.clarification.request.assert_not_awaited()
+
+    async def test_description_display_normalization_preserves_guards(self):
+        for case in ("wrong_option", "unknown_label", "locked", "unauthorized", "invalid", "wrong_type", "frozen_reset", "reset"):
+            with self.subTest(case=case):
+                run = self.person_description_run("icon" if case == "unknown_label" else "平铺",
+                    "icon" if case == "wrong_option" else "悬浮" if case == "unknown_label" else "text")
+                if case == "locked":
+                    run.step.context["nodePolicies"]["existing"]["lockedProperties"] = ["descriptionDisplay"]
+                elif case == "unauthorized":
+                    run.step.context["nodePolicies"]["existing"]["allowedProperties"].remove("descriptionDisplay")
+                elif case == "frozen_reset":
+                    work = item("property_changes", "人员选择", "PersonSelect", "existing", ["descriptionDisplay"],
+                        confirmed=[{"property": "descriptionDisplay", "value": "平铺"}])
+                    run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+                        property="descriptionDisplay", operation="reset")], context=run.step.context)
+                elif case in {"invalid", "wrong_type", "reset"}:
+                    invalid = fragment("form.property.change", node_id="existing", property="descriptionDisplay",
+                        operation="reset") if case == "reset" else fragment("form.property.change", node_id="existing",
+                        property="descriptionDisplay", operation="set", value=True if case == "wrong_type" else "invalid")
+                    run = self.runner(plan(item("property_changes", "人员选择", "PersonSelect", "existing",
+                        ["descriptionDisplay"])), [invalid], context=run.step.context)
+                result = await self.finish(run)
+                if case in {"locked", "unauthorized", "invalid", "wrong_type"}:
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "unsupported", result)
+                    self.assertNotIn("actions", proposal)
+                elif case == "reset":
+                    self.assertEqual(result["output"]["form_proposal"]["status"], "no_change", result)
+                else:
+                    self.assertEqual(result["status"], "failed", result)
+                    self.assertIn("冻结", result["summary"])
+                    self.assertFalse(run.delivered)
+
+    def test_description_display_label_normalization_covers_pending_fragment(self):
+        run = self.person_description_run()
+        work = item("property_changes", "人员选择", "PersonSelect", "existing",
+            ["descriptionDisplay"], confirmed=[{"property": "descriptionDisplay", "value": "平铺"}])
+        host_context = workflow.normalize_host_context(run.step)
+        entries = fragment("form.property.change", node_id="existing", property="descriptionDisplay",
+                           operation="set", value="text")["plan_items"]
+        pending = workflow._make_pending(work, 0, 0, entries, host_context)
+        self.assertEqual(work["confirmed"], [{"property": "descriptionDisplay", "value": "text"}])
+        self.assertEqual(pending["entries"], entries)
+
+    async def test_existing_panel_option_values_use_shared_metadata_without_string_coercion(self):
+        for prop, planned, generated, expected in (("size", "大", "large", "large"),
+                ("readOnlyDisplay", "显示文本", True, True), ("titlePosition", "上下", "top", "top")):
+            with self.subTest(property=prop):
+                context = self.person_description_run().step.context
+                work = item("property_changes", "人员选择", "PersonSelect", "existing", [prop],
+                            confirmed=[{"property": prop, "value": planned}])
+                run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+                    property=prop, operation="set", value=generated)], context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                value = proposal["actions"][0]["payload"]["value"]
+                self.assertEqual(value, expected)
+                self.assertIs(type(value), type(expected))
+
+    def test_description_display_confirmed_aliases_do_not_hide_real_conflicts(self):
+        work = item("property_changes", "人员选择", "PersonSelect", "existing", ["descriptionDisplay"],
+                    confirmed=[{"property": "extraType", "value": "平铺"},
+                               {"property": "descriptionDisplay", "value": "text"}])
+        self.assertEqual(workflow._known_values(work), {"descriptionDisplay": "text"})
+        work["confirmed"][1]["value"] = "icon"
+        with self.assertRaisesRegex(ValueError, "冲突"):
+            workflow._known_values(work)
+        for value in (True, 1, ["平铺"], {"value": "平铺"}, "TEXT", " 平铺 ", "悬浮"):
+            with self.subTest(value=value):
+                self.assertEqual(workflow._property_option_value(work, "descriptionDisplay", value), value)
+        metadata = {"options": [{"label": "冲突", "value": "text"}, {"label": "冲突", "value": "icon"}]}
+        rules = SimpleNamespace(property_metadata=lambda prop: metadata)
+        with patch.object(workflow, "get_component_rules", return_value=rules):
+            self.assertEqual(workflow._property_option_value(work, "descriptionDisplay", "冲突"), "冲突")
+        metadata["options"] = [{"label": "text", "value": "icon"}, {"label": "平铺", "value": "text"}]
+        with patch.object(workflow, "get_component_rules", return_value=rules):
+            self.assertEqual(workflow._property_option_value(work, "descriptionDisplay", "text"), "text")
+
     async def test_unsaved_field_confirmed_property_can_be_changed(self):
         context = host()
         work = item("property_changes", "原姓名", "Input", "existing", ["placeholder"],
@@ -2209,9 +2512,30 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["value"], "调整后的提示")
 
+    async def test_legacy_saved_flags_do_not_freeze_unbound_field_confirmed_property(self):
+        for props in ({}, {"sourceFieldId": None}, {"sourceFieldId": " \t"}, {"sourceFieldId": 0}):
+            with self.subTest(props=props):
+                context = host()
+                field = context["currentSchema"]["fields"][0]
+                flags = {"saved": True, "isSaved": True, "persisted": True,
+                         "disabledName": True, "bindingState": "persisted"}
+                field.update(flags, sourceFieldId="node-id", meta={**flags, "sourceFieldId": "meta-id"})
+                field["props"].update(flags, **props)
+                context["nodePolicies"]["existing"].update(flags, sourceFieldId="policy-id")
+                work = item("property_changes", "原姓名", "Input", "existing", ["placeholder"],
+                            confirmed=[{"property": "placeholder", "value": "确认的提示"}])
+                run = self.runner(plan(work), [fragment("form.property.change", node_id="existing",
+                    property="placeholder", operation="set", value="调整后的提示")], context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["actions"][0]["payload"]["value"], "调整后的提示")
+
     async def test_saved_field_confirmed_property_remains_frozen(self):
         context = host()
         context["currentSchema"]["fields"][0]["saved"] = True
+        context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-name"
         context["nodePolicies"]["existing"]["saved"] = True
         work = item("property_changes", "原姓名", "Input", "existing", ["placeholder"],
                     confirmed=[{"property": "placeholder", "value": "确认的提示"}])

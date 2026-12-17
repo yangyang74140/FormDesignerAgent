@@ -73,15 +73,15 @@ class ChoicePatchCompatibilityTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "INVALID_OPTIONS")
 
     def test_numeric_migration_rejects_persisted_formula_and_arbitrary_recode(self):
-        for case in ("saved", "formula", "wrong-code", "partial"):
+        for case in ("persisted", "formula", "wrong-code", "partial"):
             with self.subTest(case=case):
                 context = option_context(array=True)
                 definition = context["capabilities"]["components"]["SelectSingle"]["properties"]["options"]
                 definition.update(handlerId="option-patches.v2", valueSchema=deepcopy(CHOICE.NUMERIC_PATCH_SCHEMA))
                 node = context["currentSchema"]["fields"][0]
                 patch = [{"primaryKey": "pk-a", "label": "新甲"}]
-                if case == "saved":
-                    node["saved"] = True
+                if case == "persisted":
+                    node["props"]["sourceFieldId"] = "stored-choice"
                 elif case == "formula":
                     node["props"]["defaultValueConfig"] = "formula"
                 elif case == "wrong-code":

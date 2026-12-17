@@ -248,6 +248,7 @@ class CascadeCycleReminderPublicTests(unittest.TestCase):
         for name in LABELS:
             context = host(name)
             context["nodePolicies"]["a"]["saved"] = True
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-component"
             self.ready(compile_changes([change("自定义标题", True), change("自定义标题文字", "new")], context))
             result = compile_changes([change("提示内容", "必填提示"), change("必填", True)], context)
             actions = self.ready(result)

@@ -275,14 +275,27 @@ class NumberConversionTests(unittest.TestCase):
 
     def test_saved_lock_authorization_and_real_host_gaps_remain_explicit(self):
         for prop, value in (("小数位数", 2), ("类型", "percent")):
-            for flag in ("saved", "disabledName"):
-                context = number_host()
-                context["nodePolicies"]["a"][flag] = True
-                for operation in ("set", "reset", "unset"):
-                    self.rejected(run([change(prop, value, operation=operation)], context), "SAVED_PROPERTY_LOCKED")
+            for source_field_id in ("stored-number", 7):
+                with self.subTest(property=prop, source_field_id=source_field_id):
+                    context = number_host()
+                    context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
+                    for operation in ("set", "reset", "unset"):
+                        self.rejected(run([change(prop, value, operation=operation)], context), "SAVED_PROPERTY_LOCKED")
+            for flags in ({}, {"saved": True, "disabledName": True}):
+                with self.subTest(property=prop, flags=flags):
+                    context = number_host()
+                    context["nodePolicies"]["a"] = {"system": False, "writable": True, **flags}
+                    self.ready(run([change(prop, value)], context))
+            context = number_host()
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = []
+            self.rejected(run([change(prop, value)], context), "FIELD_BINDING_UNKNOWN")
             context = number_host()
             context["nodePolicies"]["a"] = {"canModify": True, "allowedProperties": list(EXPECTED_PROPERTIES)}
-            self.rejected(run([change(prop, value)], context), "MISSING_NODE_POLICY")
+            self.ready(run([change(prop, value)], context))
+            for key in ("canModify", "allowedProperties"):
+                missing_permission = deepcopy(context)
+                missing_permission["nodePolicies"]["a"].pop(key)
+                self.rejected(run([change(prop, value)], missing_permission), "MISSING_NODE_POLICY")
         context = number_host(real_catalog=True)
         for prop, value in (("customTitle", "新"), ("readOnlyDisplay", True), ("minEnable", True), ("relatedField", {})):
             self.rejected(run([change(prop, value)], context), "UNSUPPORTED_PROPERTY")

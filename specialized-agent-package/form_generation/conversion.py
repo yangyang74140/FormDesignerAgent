@@ -119,7 +119,7 @@ def validate_replacement_batch(actions: list[dict[str, Any]], context: Mapping[s
     for action in actions:
         if action["action"] == "form.remove_component":
             node = nodes.get(target_node_id(action["payload"], context), {})
-            if binding_state(node, context) not in ("unbound", "temporary"):
+            if binding_state(node, context) != "unbound":
                 raise CapabilityUnavailable("PERSISTED_FIELD_REPLACEMENT_FORBIDDEN",
                                             "不能将已入库或入库状态不明确的字段删除与新增／转换组合为替换；普通删除须单独按删除权限确认。")
 
@@ -257,8 +257,7 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
             for other in synthetic["currentSchema"]["fields"]]
         synthetic["resolvedProperties"] = {}
         synthetic["nodePolicies"] = {**dict(policies), node_id: {
-            "canModify": True, "canRead": True, "saved": False, "disabledName": False,
-            "bindingState": "unbound", "allowedProperties": list(definitions)}}
+            "canModify": True, "canRead": True, "allowedProperties": list(definitions)}}
         items = [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes"}}] + [
             {"capability": "form.property.change", "slots": {
                 "node_id": node_id, "property": prop, "operation": "set", "value": value}}

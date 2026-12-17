@@ -278,8 +278,6 @@ def _policy(node: dict[str, Any], prop: str, definition: dict[str, Any], context
     writable = policy.get("canModify", policy.get("writable"))
     if type(system) is not bool or type(writable) is not bool:
         _reject("MISSING_NODE_POLICY", "节点策略必须明确写入授权。")
-    if not modern and (type(policy.get("saved")) is not bool or type(policy.get("disabledName")) is not bool):
-        _reject("MISSING_NODE_POLICY", "节点策略必须明确 saved/disabledName。")
     if "allowedProperties" in policy and prop not in policy["allowedProperties"] and _STORAGE.get(prop, prop) not in policy["allowedProperties"]:
         _reject("PROPERTY_READ_ONLY", "属性不在节点授权列表中。")
     if modern and not isinstance(policy.get("allowedProperties"), list):
@@ -294,15 +292,11 @@ def _policy(node: dict[str, Any], prop: str, definition: dict[str, Any], context
     if rule is not None and rule.editable_after_save:
         locked = False
     if locked:
-        saved = policy.get("saved", node.get("saved"))
-        disabled = policy.get("disabledName", node.get("props", {}).get("disabledName"))
         state = binding_state(node, context)
-        if saved is True or disabled is True or state == "persisted":
+        if state == "persisted":
             _reject("SAVED_PROPERTY_LOCKED", "已保存字段的此属性不可修改。")
-        if type(saved) is not bool or type(disabled) is not bool:
-            _reject("MISSING_NODE_POLICY", "受保存锁保护的属性需要明确 saved/disabledName。")
         if state == "unknown":
-            _reject("FIELD_BINDING_UNKNOWN", "字段入库状态不明确，不能修改存储相关属性。")
+            _reject("FIELD_BINDING_UNKNOWN", "字段 sourceFieldId 无效，不能修改存储相关属性。")
 
 
 def _snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any]:

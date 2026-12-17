@@ -164,10 +164,13 @@ class OrganizationCompilerTests(unittest.TestCase):
             self.assertEqual([a["payload"]["property"] for a in actions], ["placeholder", "multiple"])
             self.assertIs(actions[1]["payload"]["value"], False)
             self.assertEqual(context, before)
-            for flag in ("saved", "disabledName"):
+            for source_field_id in ("stored-organization", 7):
                 saved = deepcopy(context)
-                saved["nodePolicies"]["a"][flag] = True
+                saved["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
                 self.rejected(run([change("开启单选", False)], saved), "SAVED_PROPERTY_LOCKED")
+            legacy = deepcopy(context)
+            legacy["nodePolicies"]["a"].update(saved=True, disabledName=True)
+            self.ready(run([change("开启单选", False)], legacy))
             for value in (1, "false", None):
                 self.rejected(run([change("开启单选", value)], context), "INVALID_VALUE")
             self.rejected(run([change("数据库字段名称", "other")], context), "FORBIDDEN_PROPERTY")

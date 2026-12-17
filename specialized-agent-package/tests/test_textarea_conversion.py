@@ -220,6 +220,7 @@ class TextAreaConversionTests(unittest.TestCase):
         for value in (3, 10, 5.0):
             self.assertIn(compile_changes([change("行数", value)], context)["status"], ("ready", "no_change"))
         context["nodePolicies"]["a"].update(saved=True, disabledName=True)
+        context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-textarea"
         for prop, value in (("rows", 5), ("disableAutoHeight", True), ("showEmptyLines", True)):
             self.assertEqual(compile_changes([change(prop, value)], context)["status"], "ready")
 

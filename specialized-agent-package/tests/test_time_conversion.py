@@ -137,10 +137,13 @@ class TimeConversionTests(unittest.TestCase):
             self.assertEqual(actions[0]["display"]["effects"], [])
         for value in ("HH", "hh:mm", "YYYY-MM-DD", True, None):
             self.rejected(compile_changes([change("格式", value)]))
-        for flag in ("saved", "disabledName"):
+        for source_field_id in ("stored-time", 7):
             context = time_host()
-            context["nodePolicies"]["a"][flag] = True
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
             self.rejected(compile_changes([change("格式", "HH:mm")], context), "SAVED_PROPERTY_LOCKED")
+        context = time_host()
+        context["nodePolicies"]["a"].update(saved=True, disabledName=True)
+        self.ready(compile_changes([change("格式", "HH:mm")], context))
         self.rejected(compile_changes([change("格式", operation="clear")]), "CLEAR_UNSUPPORTED")
 
     def test_steps_are_integer_bounded_and_default_to_one(self):

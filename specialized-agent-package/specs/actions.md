@@ -40,7 +40,8 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 ## 1.3.0—1.3.14 逐组件生成与整批交付（历史实现）
 3. 同一任务的场景和组件普通业务追问共享最多10轮，全部问题与回答随原始需求保存在检查点，解释回答和后续组件生成都读取累计记录；等待重入不重跑已完成模型。规划、组件生成及回答解释均开启平台会话历史，但不以历史替代当前快照或授权。第10轮后仍缺业务信息明确以 `form_guidance_round_limit` 中止，不发布第11题；显式暂停恢复不清零预算，字段结构逐题补齐仍按独立既有预算。逐步产物只填内部骨架，不写宿主、不发布可应用中间草稿。步骤真实完成后由平台发布进度；不得用模型输出、定时器、`plan_step.mapped` 或 `pipeline.step.output.completed` 冒充执行完成。
 
-逐组件工作流的 `confirmed` 用于保护用户明确配置：已有字段仅在宿主完整快照证明目标字段已入库时，后续步骤才拒绝改写其中的属性值；目标字段尚未保存时，允许后续生成或澄清步骤更新确认值，并同步内部 `confirmed`。选择组件的既有选项仍必须满足完整确认状态与真实受控补丁的匹配规则，不因字段未保存而开放选项新增／删除。入库状态由共享 `binding_state` 根据真实节点、属性和节点策略判定；未知状态不视为已保存。此规则不授权宿主写入，属性操作仍受本轮能力、节点策略、处理器、整批候选校验约束；字段创建和表单容器配置没有已有字段状态，不使用这项冻结。
+逐组件工作流的 `confirmed` 用于保护用户明确配置：已有字段仅在宿主完整快照证明目标字段已入库时，后续步骤才拒绝改写其中的属性值；目标字段尚未保存时，允许后续生成或澄清步骤更新确认值，并同步内部 `confirmed`。选择组件的既有选项仍必须满足完整确认状态与真实受控补丁的匹配规则，不因字段未保存而开放选项新增／删除。入库状态由共享 `binding_state` 仅根据本轮真实字段 `props.sourceFieldId` 判定；缺失或空值即未入库，非法绑定值不视为已保存且仍由存储操作校验拒绝。此规则不授权宿主写入，属性操作仍受本轮能力、节点策略、处理器、整批候选校验约束；字段创建和表单容器配置没有已有字段状态，不使用这项冻结。
+已有字段属性工作项的明确值及后续 `set` 片段先使用本地同组件属性 `options` 元数据归一面板选项：真实值优先，中文标签仅唯一精确匹配才转为登记值，如描述显示方式“平铺”与 `text` 等价、“问号”与 `icon` 等价。同义表示不触发冻结冲突，不把描述文字或真实业务选项当作面板枚举，不猜测未知／歧义标签、空白、大小写或复合结构。实际值不同仍按既有保存状态执行冻结保护，操作、节点锁、宿主授权和整批校验不因归一放宽。
 4. 所有组件完成后按骨架顺序合成单份 IR，使用独立完整宿主快照整批编译。结构、授权、身份、before、引用、依赖、选项数字编码与最终候选校验均保留，校验失败不删除要求后交付部分结果。
 5. 仅最终 `form.proposal.generate` 交付唯一 `{form_proposal: proposal}`，普通 ready 才进入确认卡；用户确认后仍由宿主复验和原子应用，撤销与保存独立。后续增量只生成相关组件必要动作，不重建整个表单。
 
@@ -180,7 +181,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 ### 组件原子替换与入库硬校验（2026-12-03）
 
-字段状态由宿主真实 Schema 和节点策略提供，不新增平台工具或 SDK 接口。有效 `sourceFieldId`（节点、props、meta 或策略）及任一 `isSaved/saved/persisted/disabledName=true` 优先判定为已入库；`bindingState=persisted` 同样拒绝转换。无入库证据时，须有明确 `bindingState=unbound/temporary` 或已有未保存布尔证明；格式错误、未知声明或未知状态拒绝。宿主每次发送 context 和 Apply 时重新从真实节点、字段绑定与保存基线计算，不能使用用户可编辑的草稿标记授权。
+2026-12-17 用户确认：字段是否已保存／入库仅由本轮真实 Schema 字段 `props.sourceFieldId` 判定，不新增平台工具或 SDK 接口。非空白字符串或有限非零数值表示已入库；缺失、null、空白字符串或数值0表示未入库，不要求额外 saved=false。布尔值、数组、对象及非有限数等非法绑定值仍返回未知并拒绝转换／存储操作。不读取节点、meta、策略中的同名值，不再以 isSaved/saved/persisted/disabledName/bindingState 或保存基线作为独立证据；旧标记无论 true/false 都不影响此判定。宿主每次发送 context 和 Apply 都从真实完整画布重新读取，草稿不能修改绑定值。独立节点和属性权限锁、能力及并发复验不变。
 
 替换额外要求 `capabilities.componentConversion={contractVersion:"component_replacement.v1",atomic:true}`、对应动作、`catalogVersion`、唯一顶层节点及 `nodePolicies[nodeId].canConvert=true`。缺少声明返回 unsupported，不回退为多条普通删除／新增。原节点系统／容器或目标不在本地基础新增范围、真实 create、端／布局中均拒绝；同类型请求应走普通属性修改。输入 `targetComponentName` 仍可归一，但不能与 componentName 冲突。
 
@@ -196,7 +197,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 `conversionGuidance` 仅是无动作状态中的内部冻结草稿，保留整批原 IR、当前问题、确认与延期决定及完整宿主快照指纹；不进入 ready 提案，不成为第二份可执行清单。暂停保留草稿，取消结束本次转换；缺原生问答接口则保持非执行状态。等待重放不重新调用模型，回答前后核对快照和授权，变化即阻断；回答后重编译整批，全部通过才交付唯一 actions。业务引导确认不代替 ai-chat 的最终应用确认，也不直接改画布或保存。
 
-已入库或入库状态未知字段的删除，不得与新增／转换出现在同批，保守阻止通过拆成普通动作绕过替换保护；普通纯删除仍按既有独立权限、引用、确认和事务处理。原始 update/options 与语义属性路径共同保护存储相关配置，入库证据不能被 saved=false 覆盖。存储属性按本地 saved_lock 与真实宿主策略逐项判断，不根据名称推断；2026-12-07 起选项组件的自定义选项（options）、颜色（enableColor）和关联父字段（relatedParentField）在保存或入库后可通过受控语义属性路径修改，但节点显式锁、本轮授权、处理器与候选校验仍生效，原始整包 options 更新不能绕过该路径。其他存储属性继续适用保存锁，纯 UI 属性仍须逐项授权。正常删除不是转换授权，也不得由 Agent 自动拆成两次应用实施替换。
+已入库或入库状态未知字段的删除，不得与新增／转换出现在同批，保守阻止通过拆成普通动作绕过替换保护；普通纯删除仍按既有独立权限、引用、确认和事务处理。原始 update/options 与语义属性路径共同保护存储相关配置，入库证据仅取真实字段 props.sourceFieldId，旧 saved 等标记不参与判定。存储属性按本地 saved_lock 与真实宿主策略逐项判断，不根据名称推断；2026-12-07 起选项组件的自定义选项（options）、颜色（enableColor）和关联父字段（relatedParentField）在保存或入库后可通过受控语义属性路径修改，但节点显式锁、本轮授权、处理器与候选校验仍生效，原始整包 options 更新不能绕过该路径。其他存储属性继续适用保存锁，纯 UI 属性仍须逐项授权。正常删除不是转换授权，也不得由 Agent 自动拆成两次应用实施替换。
 
 宿主通过真实工厂分配新节点身份，在事务副本原 root 槽位创建目标节点；只保留未入库业务 name，不复制持久化绑定。其他组件、布局位置保持；当前不重写外部字段／公式／联动引用，发现引用整批拒绝。最终已编辑草稿再次验证全部属性、绑定、固定目标、revision、引用与目录版本，全部成功后一次写 Store，新增一个可撤销历史帧，更新草稿 ID 及选择并返回真实 actualChanges；失败不提交，幂等仍绑定最终请求。应用不是保存。
 
@@ -341,7 +342,7 @@ ai-chat 严格识别上述原生身份及树结构后，把 custom 分支显示�
 
 ## 错误与应用
 
-组件、属性、动作或动作版本能力缺失时整批 `unsupported`，summary 与 diagnostics.message 说明原因，无执行动作或可应用确认卡。典型码：MISSING_COMPONENT_CATALOG、UNSUPPORTED_COMPONENT、MISSING_WRITABLE_PROPS、UNSUPPORTED_PROPERTY、ACTION_UNSUPPORTED、ACTION_VERSION_UNSUPPORTED。不得交付忽略不支持要求的部分 ready 提案。例如未声明禁用语义时说明“暂时还不支持禁用”，不猜 disabled/readOnly/edit=false/access 或以禁止手工编辑替代；用户明确要求且授权的权限操作仍使用既有语义。
+组件、属性、动作或动作版本能力缺失不得静默忽略。规划阶段可将无依赖的未支持需求单列为 `operation=unsupported, independent=true`，与同一节点唯一的可执行工作项并存；例如移动未授权但标题修改已授权，仍生成标题修改的待确认提案，无须先额外确认接受“仅改名”。独立拒绝项不调用生成模型，也不终止其余工作。逐组件属性生成以冻结 `component_work.requirements/properties` 为写入范围，完整原文仅保留共同约束；只读内部 `independently_unsupported` 记录已排除需求，生成、回答解释与续改均保留，不把原文中的这些操作重新视为纯属性范围冲突。属性组提示与纯属性整请求提示分开，成功直接提交属性片段，不要求 `proposal.begin` 或额外业务确认；独立整请求入口的越界拒绝仍保持。最终 `summary` 与 `diagnostics.message` 使用 `UNSUPPORTED_COMPONENT_REQUIREMENT` 明确逐项说明未纳入的需求及原因。全部均不支持时仍为 `unsupported`，无动作或确认卡。用户明确要求同时成立、创建必要约束、复合配置、引用依赖、附件完整性、安全校验失败以及实际动作编译的能力缺失仍整批阻断；不能编译失败后删除动作换取 ready。其余典型码：MISSING_COMPONENT_CATALOG、UNSUPPORTED_COMPONENT、MISSING_WRITABLE_PROPS、UNSUPPORTED_PROPERTY、ACTION_UNSUPPORTED、ACTION_VERSION_UNSUPPORTED。最终动作继续整批校验、确认及宿主复验，不自动应用或保存。例如未声明禁用语义时说明“暂时还不支持禁用”，不猜 disabled/readOnly/edit=false/access 或以禁止手工编辑替代；用户明确要求且授权的权限操作仍使用既有语义。
 
 可补齐的生成业务信息缺口（字段、名称、类型及真实选项）进入上述 form_completion 原生澄清，不再将缺少 option 直接作为 Run 失败。其余非法 payload、引用或值由生产 handler 转为 `form_proposal_validation_failed` 并中止 Run；锚点缺失/歧义为 needs_clarification。其他属性诊断见属性规范。非 ready 状态不携带执行动作。原始新增选项组件先核对宿主新增及 options 写入授权，再识别缺少或无效真实选项并进入补问，保留已确认的完整属性；补齐后的完整候选仍接受组件创建规则与整批校验。候选冻结中的能力不足保留原始诊断并返回 unsupported，不转成普通校验异常。
 

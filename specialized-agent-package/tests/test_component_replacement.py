@@ -61,22 +61,44 @@ class ComponentReplacementTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("原位置重建", action["display"]["effects"][0])
         self.assertEqual(result["catalogVersion"], "component-properties.v1")
 
-    def test_persisted_evidence_overrides_all_unsaved_claims(self):
-        for evidence in ({"sourceFieldId": "stored"}, {"persisted": True}, {"disabledName": True}):
-            context = self.context()
-            context.context["currentSchema"]["fields"][1]["props"].update(evidence)
-            self.rejected(compile_items(self.items(), context), "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
-        node = {"id": "a", "isSaved": False, "meta": {"saved": True}, "props": {}}
-        self.assertEqual(binding_state(node, {}), "persisted")
+    def test_props_source_field_id_overrides_all_legacy_unsaved_claims(self):
+        for source_field_id in (" stored ", 7, -1.5):
+            with self.subTest(source_field_id=source_field_id):
+                context = self.context()
+                node = context.context["currentSchema"]["fields"][1]
+                flags = {"saved": False, "isSaved": False, "persisted": False,
+                         "disabledName": False, "bindingState": "temporary"}
+                node.update(flags, meta=deepcopy(flags))
+                node["props"].update(flags, sourceFieldId=source_field_id)
+                context.context["capabilities"]["nodePolicies"]["draft-choice"].update(flags)
+                self.rejected(compile_items(self.items(), context), "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
 
-    def test_unknown_and_invalid_binding_states_do_not_authorize_replacement(self):
-        for evidence in ({}, {"saved": "false"}, {"sourceFieldId": []}):
-            context = self.context()
-            node = context.context["currentSchema"]["fields"][1]
-            node.pop("isSaved")
-            node["props"].update(evidence)
-            context.context["capabilities"]["nodePolicies"]["draft-choice"].pop("bindingState")
-            self.rejected(compile_items(self.items(), context), "FIELD_BINDING_UNKNOWN")
+    def test_legacy_flags_and_source_field_ids_outside_props_do_not_block_replacement(self):
+        for props in ({}, {"sourceFieldId": None}, {"sourceFieldId": " \t"}, {"sourceFieldId": 0}):
+            with self.subTest(props=props):
+                context = self.context()
+                node = context.context["currentSchema"]["fields"][1]
+                flags = {"saved": True, "isSaved": True, "persisted": True,
+                         "disabledName": True, "bindingState": "persisted"}
+                node.update(flags, sourceFieldId="not-authoritative", meta={**flags, "sourceFieldId": "meta-id"})
+                node["props"].update(flags, **props)
+                context.context["capabilities"]["nodePolicies"]["draft-choice"].update(
+                    flags, sourceFieldId="policy-id")
+                self.assertEqual(binding_state(node, context.context), "unbound")
+                result = compile_items(self.items(), context)
+                self.assertEqual(result["status"], "needs_clarification", result)
+                self.assertEqual(result["clarificationKind"], "component_conversion")
+                self.assertNotIn("actions", result)
+
+    def test_invalid_props_source_field_ids_do_not_authorize_replacement(self):
+        for source_field_id in (True, False, [], {}):
+            with self.subTest(source_field_id=source_field_id):
+                context = self.context()
+                node = context.context["currentSchema"]["fields"][1]
+                node.pop("isSaved")
+                node["props"]["sourceFieldId"] = source_field_id
+                context.context["capabilities"]["nodePolicies"]["draft-choice"].pop("bindingState")
+                self.rejected(compile_items(self.items(), context), "FIELD_BINDING_UNKNOWN")
 
     def test_capabilities_and_node_permission_are_required(self):
         for key in ("componentConversion", "nodePolicies", "catalogVersion"):

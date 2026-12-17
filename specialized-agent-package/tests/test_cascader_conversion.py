@@ -313,6 +313,7 @@ class CascaderPublicConversionTests(unittest.TestCase):
         self.rejected(compile_changes([change("multipleContentDisplay", "wrap")]), "PROPERTY_MODE_UNSUPPORTED")
         modified = host()
         modified["nodePolicies"]["a"]["saved"] = True
+        modified["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-cascader"
         self.rejected(compile_changes([change("数据源", {"dataSource": tree()})], modified), "SAVED_PROPERTY_LOCKED")
         for prop in ("数据库字段名称", "primaryKey", "singleSelect", "enableColor", "foo.bar"):
             self.rejected(compile_changes([change("showSearch", True), change(prop, "x")]))

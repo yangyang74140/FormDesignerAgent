@@ -19,7 +19,7 @@ def host_context(**overrides):
         "currentSchema": {
             "schemaVersion": "1.0.0",
             "fields": [
-                {"id": "reason", "componentName": "Input", "props": {"label": "事由", "name": "reason"}, "isSaved": True},
+                {"id": "reason", "componentName": "Input", "props": {"label": "事由", "name": "reason", "sourceFieldId": "stored-reason"}, "isSaved": True},
                 {"id": "draft-choice", "componentName": "SelectSingle", "props": {"label": "类型", "name": "leave_type"}, "isSaved": False},
                 {"id": "section", "componentName": "Tabs", "props": {}, "children": []},
             ],

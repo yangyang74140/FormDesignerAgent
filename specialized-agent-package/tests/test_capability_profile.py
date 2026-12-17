@@ -37,7 +37,7 @@ def saved_dropdown_context(component="SelectSingle"):
     context = host()
     field = context["currentSchema"]["fields"][0]
     field.update(componentName=component, saved=True)
-    field["props"].update(options={"dataSource": [
+    field["props"].update(sourceFieldId="stored-choice", options={"dataSource": [
         {"primaryKey": "pk-a", "value": "1", "label": "甲", "disabled": False,
          "activeKey": True, "color": "#112233", "unknown": {"keep": True}},
         {"primaryKey": "pk-b", "value": "2", "label": "乙", "disabled": False,
@@ -269,6 +269,7 @@ class CapabilityProfileTests(unittest.TestCase):
 
         context = host()
         context["currentSchema"]["fields"][0].update(componentName="NumberPicker", saved=True)
+        context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-number"
         context["nodePolicies"]["existing"] = policy("NumberPicker") | {"saved": True}
         visible = MODEL.model_host_context(context, {
             "components": ["NumberPicker"],
@@ -436,16 +437,16 @@ class CapabilityProfileTests(unittest.TestCase):
 
     def test_saved_choice_options_and_color_use_production_profile(self):
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
-            for state in ("saved", "disabledName", "sourceFieldId"):
+            for state in ("persisted", "unbound", "invalid"):
                 with self.subTest(component=component, state=state):
                     context = saved_dropdown_context(component)
                     field = context["currentSchema"]["fields"][0]
-                    policy = context["nodePolicies"]["existing"]
-                    field["saved"] = policy["saved"] = False
-                    if state == "sourceFieldId":
-                        field["props"][state] = "persisted-choice"
-                    else:
-                        policy[state] = True
+                    node_policy = context["nodePolicies"]["existing"]
+                    field["saved"] = node_policy["saved"] = node_policy["disabledName"] = state != "persisted"
+                    if state == "unbound":
+                        field["props"].pop("sourceFieldId")
+                    elif state == "invalid":
+                        field["props"]["sourceFieldId"] = []
                     before = deepcopy(context)
                     patches = [{"primaryKey": "pk-a", "label": "新甲", "color": "#abcdef"}]
                     actions = self.ready(compile_proposal(context, property_ir(
@@ -486,18 +487,19 @@ class CapabilityProfileTests(unittest.TestCase):
                     "relations": [{"parentOptionValue": "parent-a", "parentOptionLabel": "父甲",
                                    "childOptionValues": ["1"]}]}
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
-            for state in ("saved", "disabledName", "sourceFieldId"):
+            for state in ("persisted", "unbound", "invalid"):
                 with self.subTest(component=component, state=state):
                     context = saved_dropdown_context(component)
                     field = context["currentSchema"]["fields"][0]
                     node_policy = context["nodePolicies"]["existing"]
-                    field["saved"] = node_policy["saved"] = False
-                    if state == "sourceFieldId":
-                        field["props"][state] = "persisted-choice"
-                    else:
-                        node_policy[state] = True
+                    field["saved"] = node_policy["saved"] = node_policy["disabledName"] = state != "persisted"
+                    if state == "unbound":
+                        field["props"].pop("sourceFieldId")
+                    elif state == "invalid":
+                        field["props"]["sourceFieldId"] = []
                     parent = deepcopy(field)
                     parent.update(id="parent", saved=False)
+                    parent["props"].pop("sourceFieldId", None)
                     parent["props"].update(name="parent_choice", label="父选择",
                         options={"dataSource": [
                             {"primaryKey": "parent-pk-a", "value": "parent-a", "label": "父甲", "disabled": False, "activeKey": False, "color": "#112233"},
@@ -514,26 +516,35 @@ class CapabilityProfileTests(unittest.TestCase):
                             change("关联父字段", operation=operation))))
                         self.assertEqual(cleared[0]["payload"]["operation"], operation)
 
-    def test_saved_choice_non_numeric_codes_cannot_be_migrated_by_production_profile(self):
+    def test_choice_numeric_migration_uses_only_props_source_field_id(self):
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
-            for state in ("saved", "disabledName", "sourceFieldId", "unknown"):
+            for state, source_field_id in (("persisted", "stored-choice"), ("absent", None),
+                                          ("blank", " "), ("zero", 0), ("invalid", [])):
                 with self.subTest(component=component, state=state):
                     context = saved_dropdown_context(component)
                     field = context["currentSchema"]["fields"][0]
                     node_policy = context["nodePolicies"]["existing"]
-                    field.pop("saved")
-                    node_policy.pop("saved")
-                    node_policy.pop("disabledName")
-                    if state == "sourceFieldId":
-                        field["props"][state] = "persisted-choice"
-                    elif state != "unknown":
-                        node_policy[state] = True
+                    field["saved"] = node_policy["saved"] = node_policy["disabledName"] = state not in ("persisted", "invalid")
+                    if state == "absent":
+                        field["props"].pop("sourceFieldId")
+                    else:
+                        field["props"]["sourceFieldId"] = source_field_id
                     field["props"]["options"]["dataSource"][0]["value"] = "legacy"
-                    field["props"]["defaultValue"] = ["legacy"] if component in ("SelectMulti", "CheckboxGroup") else "legacy"
+                    multiple = component in ("SelectMulti", "CheckboxGroup")
+                    field["props"]["defaultValue"] = ["legacy"] if multiple else "legacy"
                     before = deepcopy(context)
                     result = compile_proposal(context, property_ir(
                         change("options", [{"primaryKey": "pk-a", "label": "新甲"}])))
-                    self.refused(result, "SAVED_OPTION_VALUE_LOCKED")
+                    if state in ("persisted", "invalid"):
+                        self.refused(result, "SAVED_OPTION_VALUE_LOCKED")
+                    else:
+                        actions = self.ready(result)
+                        self.assertEqual(actions[0]["payload"]["value"],
+                                         [{"primaryKey": "pk-a", "label": "新甲", "value": "9"}])
+                        rules = load_compiler_module("components").get_component_rules(component)
+                        candidate = deepcopy(field)
+                        rules.simulate(candidate, "options", {"exists": True, "value": actions[0]["payload"]["value"]})
+                        self.assertEqual(candidate["props"]["defaultValue"], ["9"] if multiple else "9")
                     self.assertEqual(context, before)
 
     def test_saved_choice_properties_retain_explicit_locks_and_authorization(self):
@@ -545,6 +556,13 @@ class CapabilityProfileTests(unittest.TestCase):
                         context["nodePolicies"]["existing"][lock] = [prop]
                         self.refused(compile_proposal(context, property_ir(change(prop, value))), "PROPERTY_READ_ONLY")
                     context = saved_dropdown_context(component)
+                    context["nodePolicies"]["existing"].pop("saved")
+                    context["nodePolicies"]["existing"].pop("disabledName")
+                    self.ready(compile_proposal(context, property_ir(change(prop, value))))
+                    for key in ("canModify", "allowedProperties"):
+                        missing_permission = deepcopy(context)
+                        missing_permission["nodePolicies"]["existing"].pop(key)
+                        self.refused(compile_proposal(missing_permission, property_ir(change(prop, value))), "MISSING_NODE_POLICY")
                     context["nodePolicies"]["existing"]["canModify"] = False
                     self.refused(compile_proposal(context, property_ir(change(prop, value))), "NODE_READ_ONLY")
                     context = saved_dropdown_context(component)
@@ -580,6 +598,7 @@ class CapabilityProfileTests(unittest.TestCase):
         field = context["currentSchema"]["fields"][0]
         field.update(componentName="SelectSingle", id="target-select", saved=True)
         field["props"].update({
+            "sourceFieldId": "stored-target-select",
             "label": "测试下拉单选", "enableCustomTitle": False, "customTitle": "",
             "extra": "", "extraType": "icon", "required": False, "requiredMessage": "",
             "edit": True, "display": True, "disableManualEdit": False, "hideTitle": False,

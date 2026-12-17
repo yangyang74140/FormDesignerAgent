@@ -218,6 +218,7 @@ class RichNumberCalculationTests(unittest.TestCase):
         context = fixture("Calculate")
         context["currentSchema"]["fields"][0]["props"]["functionFormula"] = {"formulaContent": "existing"}
         context["nodePolicies"]["a"]["saved"] = True
+        context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-calculation"
         node, actions = self.apply(context, [change("小数位数", 15), change("金额大写", True), change("大写显示位置", "inner"), change("大写在输入框内时", "uppercaseOnly"), change("千分位", True)])
         self.assertEqual(node["props"]["precision"], 15)
         self.assertIn(actions[1]["actionId"], actions[3]["dependsOn"])

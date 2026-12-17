@@ -89,6 +89,7 @@ class DropdownConversionTests(unittest.TestCase):
             with self.subTest(property=prop):
                 context = dropdown_host()
                 context["nodePolicies"]["a"]["saved"] = True
+                context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-choice"
                 before = deepcopy(context)
                 result = PROPOSAL.compile_form_proposal({"plan_items": [
                     {"capability": "proposal.begin", "slots": {"result_kind": "property_changes"}},
@@ -210,6 +211,7 @@ class DropdownConversionTests(unittest.TestCase):
             for patch in ([{"primaryKey": "pk-a", "value": "changed"}], [{"primaryKey": "new", "label": "新增"}], [{"primaryKey": "pk-a"}], [{"primaryKey": "pk-a", "label": "  "}], [{"primaryKey": "pk-a", "disabled": True}]):
                 self.rejected(run([change("options", patch)], context))
             context["nodePolicies"]["a"]["saved"] = True
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-choice"
             result = run([change("options", [{"primaryKey": "pk-a", "label": "修改"}])], context)
             self.ready(result)
             self.assertEqual(run([change("可搜索", True)], context)["status"], "ready")

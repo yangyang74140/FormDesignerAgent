@@ -304,12 +304,11 @@ class ChoiceGroupConversionTests(unittest.TestCase):
     def test_options_editable_after_save_but_handler_and_final_candidate_checks_remain(self):
         for component in GROUPS:
             patch = [{"primaryKey": "pk-a", "label": "new"}]
-            for state in ("saved", "disabledName", "sourceFieldId"):
+            for state in ("persisted", "unbound", "invalid"):
                 context = group_host(component)
-                if state == "sourceFieldId":
-                    context["currentSchema"]["fields"][0]["props"][state] = "stored-choice"
-                else:
-                    context["nodePolicies"]["a"][state] = True
+                context["nodePolicies"]["a"].update(saved=state != "persisted", disabledName=state != "persisted")
+                if state != "unbound":
+                    context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-choice" if state == "persisted" else []
                 self.ready(compile_changes([change("options", patch)], context))
             context = group_host(component)
             context["capabilities"]["components"][component]["properties"]["options"].pop("handlerId")
@@ -385,8 +384,10 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             mixed[0]["slots"]["selected"] = False
             self.rejected(compile_changes(mixed, context), "SELECTION_DEPENDENCY")
             context["nodePolicies"]["a"]["saved"] = True
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-choice"
             self.ready(compile_changes([change("关联父字段", relation)], context))
             context["nodePolicies"]["a"]["saved"] = False
+            context["currentSchema"]["fields"][0]["props"].pop("sourceFieldId")
             definition.pop("handlerId")
             self.rejected(compile_changes([change("关联父字段", relation)], context), "MISSING_COMPOUND_HANDLER")
 
@@ -446,12 +447,11 @@ class ChoiceGroupConversionTests(unittest.TestCase):
             self.rejected(compile_changes(items, context), "SELECTION_DEPENDENCY")
             context = group_host(component, array=True)
             self.rejected(compile_changes([change("颜色", True)], context))
-            for state in ("saved", "disabledName", "sourceFieldId"):
+            for state in ("persisted", "unbound", "invalid"):
                 context = group_host(component)
-                if state == "sourceFieldId":
-                    context["currentSchema"]["fields"][0]["props"][state] = "stored-choice"
-                else:
-                    context["nodePolicies"]["a"][state] = True
+                context["nodePolicies"]["a"].update(saved=state != "persisted", disabledName=state != "persisted")
+                if state != "unbound":
+                    context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-choice" if state == "persisted" else []
                 self.ready(compile_changes([change("颜色", True)], context))
             context = group_host(component)
             context["capabilities"]["components"][component]["properties"]["enableColor"].pop("handlerId")

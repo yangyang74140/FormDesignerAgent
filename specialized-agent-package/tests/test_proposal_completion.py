@@ -384,6 +384,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         ir["plan_items"].insert(1, {"capability": "form.remove_component", "slots": {"payload": {"nodeId": "reason"}}})
         transient = host_context().context
         transient["currentSchema"]["fields"][0]["isSaved"] = False
+        transient["currentSchema"]["fields"][0]["props"].pop("sourceFieldId")
         context = self.context(ir, {"kind": "text", "text": "自选=custom"}, host=transient)
         result = await self.finish(context)
         final = result["output"]["form_proposal"]

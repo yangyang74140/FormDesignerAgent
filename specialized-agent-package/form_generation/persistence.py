@@ -1,40 +1,22 @@
 """Authoritative field-state checks shared by every writable entry point."""
+from math import isfinite
 from typing import Any, Mapping
 
 from .modes import CapabilityUnavailable
 
 
 def binding_state(node: Mapping[str, Any], context: Mapping[str, Any]) -> str:
-    caps = context.get("capabilities")
-    caps = caps if isinstance(caps, Mapping) else {}
-    policies = context.get("nodePolicies", caps.get("nodePolicies", {}))
-    policy = policies.get(node.get("id"), {}) if isinstance(policies, Mapping) else {}
-    sources = [node, node.get("props", {}), node.get("meta", {}), policy]
-    flags, invalid = [], False
-    declared = policy.get("bindingState") if isinstance(policy, Mapping) else None
-    if declared == "persisted":
-        return "persisted"
-    for source in sources:
-        if not isinstance(source, Mapping):
-            continue
-        value = source.get("sourceFieldId")
-        if (isinstance(value, str) and value.strip()) or (type(value) is int and value != 0):
-            return "persisted"
-        if value is not None and value != "":
-            invalid = True
-        for key in ("isSaved", "saved", "persisted", "disabledName"):
-            if key in source:
-                if source[key] is True:
-                    return "persisted"
-                if type(source[key]) is not bool:
-                    invalid = True
-                elif key != "disabledName":
-                    flags.append(source[key])
-    if invalid or declared not in (None, "unbound", "temporary", "unknown") or declared == "unknown":
+    props = node.get("props", {})
+    if not isinstance(props, Mapping):
         return "unknown"
-    if declared in ("unbound", "temporary"):
-        return declared
-    return "temporary" if flags else "unknown"
+    value = props.get("sourceFieldId")
+    if value is None or isinstance(value, str) and not value.strip():
+        return "unbound"
+    if isinstance(value, str):
+        return "persisted"
+    if type(value) is int or type(value) is float and isfinite(value):
+        return "persisted" if value != 0 else "unbound"
+    return "unknown"
 
 
 def require_replaceable(node: Mapping[str, Any], context: Mapping[str, Any]) -> None:
@@ -46,7 +28,7 @@ def require_replaceable(node: Mapping[str, Any], context: Mapping[str, Any]) -> 
             "①在设计器中按平台规则手动调整；②新增独立临时组件；③取消本次修改。",
         )
     if state == "unknown":
-        raise CapabilityUnavailable("FIELD_BINDING_UNKNOWN", "宿主未明确证明字段未入库，请刷新字段绑定状态后重试。")
+        raise CapabilityUnavailable("FIELD_BINDING_UNKNOWN", "字段 sourceFieldId 无效，请刷新真实字段绑定后重试。")
 
 
 def validate_storage_write(node: Mapping[str, Any], changes: Mapping[str, Any], context: Mapping[str, Any]) -> None:
@@ -63,5 +45,5 @@ def validate_storage_write(node: Mapping[str, Any], changes: Mapping[str, Any], 
         for prop, rule in rules.properties.items():
             if rule.saved_lock:
                 protected.update((prop, rules.property_storage(prop).split(".")[0]))
-    if protected.intersection(changes) and binding_state(node, context) not in ("unbound", "temporary"):
+    if protected.intersection(changes) and binding_state(node, context) != "unbound":
         raise CapabilityUnavailable("SAVED_PROPERTY_LOCKED", "已入库或入库状态不明确的字段不允许修改存储相关属性。")

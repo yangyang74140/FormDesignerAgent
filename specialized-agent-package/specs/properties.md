@@ -162,9 +162,9 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 宿主提供 `capabilities.catalogVersion`、`propertyRules` 集合引用及 `components.<componentName>.properties` 的逐项轻量授权；执行Schema、handler映射、default/clear/reset等定义来自匹配的本地规则，实际operations/handler可用性、节点与范围来自本轮宿主。supported=false明确关闭，不接受旧完整属性定义。
 
-节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；其余受保存锁保护的属性还需明确 saved/disabledName。已保存数字的 precision/numberType、日期时间 format 等仍受锁属性继续拒绝修改。2026-12-07 用户确认：四类选项组件（`SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup`）的 options／自定义选项、enableColor／颜色、relatedParentField／关联父字段，在保存或入库后仍可按原有语义修改；本地规则对这三项标记 editable_after_save，覆盖已核验宿主定义中的 lockAfterSave，但不改写宿主执行集合／profile 指纹，也不扩展 operations、handler 或值结构。宿主显式 lockedProperties/readOnlyProperties、节点可写策略、本轮能力与处理器授权仍优先生效，真实宿主最终应用仍独立复验。
+节点策略须明确读写授权。现代策略使用 canRead、canModify、allowedProperties；受保存锁保护的属性也仅根据本轮完整 Schema 中字段 props.sourceFieldId 判定是否入库，不要求额外 saved/disabledName。已保存数字的 precision/numberType、日期时间 format 等仍受锁属性继续拒绝修改。2026-12-07 用户确认：四类选项组件（`SelectSingle`、`SelectMulti`、`Radio.Group`、`CheckboxGroup`）的 options／自定义选项、enableColor／颜色、relatedParentField／关联父字段，在保存或入库后仍可按原有语义修改；本地规则对这三项标记 editable_after_save，覆盖已核验宿主定义中的 lockAfterSave，但不改写宿主执行集合／profile 指纹，也不扩展 operations、handler 或值结构。宿主显式 lockedProperties/readOnlyProperties、节点可写策略、本轮能力与处理器授权仍优先生效，真实宿主最终应用仍独立复验。
 
-2026-12-03 入库证据采用共享确定性判定：真实 sourceFieldId 或任一入库／保存锁不能被 saved=false 覆盖。原始 update/options 同样禁止改写身份、绑定、类型及受保存锁保护的存储配置；纯 UI 属性继续按现有规则独立授权。组件替换的 props 是目标节点的受控语义配置，复用相同 schema、handler、条件及候选验证，不开放通用创建或本批新节点属性引用；详见[组件原子替换](./actions.md#组件原子替换与入库硬校验2026-12-03)。
+2026-12-17 用户确认入库证据改为唯一来源：本轮真实字段 props.sourceFieldId 有有效值即已入库，缺失或空值即未入库；不读取其他位置的 sourceFieldId，不以 saved/isSaved/persisted/disabledName/bindingState 或保存基线推断，也不要求 saved=false。非法绑定值仍拒绝相关存储操作；该规则覆盖2026-12-03的多标记判定。原始 update/options 同样禁止改写身份、绑定、类型及受保存锁保护的存储配置；纯 UI 属性继续按现有规则独立授权。组件替换的 props 是目标节点的受控语义配置，复用相同 schema、handler、条件及候选验证，不开放通用创建或本批新节点属性引用；详见[组件原子替换](./actions.md#组件原子替换与入库硬校验2026-12-03)。
 
 最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”需要远程元数据并按约定暂缓，自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 

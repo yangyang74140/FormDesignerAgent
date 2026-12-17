@@ -371,12 +371,45 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(proposal["actions"][1]["payload"], original["actions"][1]["payload"])
                 self.assertFalse(proposal["actions"][1]["display"]["selectedByDefault"])
                 self.assertEqual(host, before)
-                self.assertEqual(len(run.keys), 195)
+                self.assertEqual(run.keys, ["form_work_plan", "form_work_process", "form_work_assemble", "form.proposal.generate"])
                 self.assertEqual(len(run.calls), 2)
                 self.assertTrue(all(call["include_conversation_context"] for call in run.calls))
                 self.assertTrue(all(call["output_type"] == "internal" for call in run.calls))
                 run.step.clarification.request.assert_not_awaited()
                 run.step.event_publisher.assert_awaited_once()
+
+    async def test_registered_revision_keeps_independent_rename_when_move_is_unsupported(self):
+        from test_component_workflow import item, plan
+        host = profile_host()
+        original = self.agent.compile_form_proposal(
+            property_ir(change("label", "总体满意度"), change("required", True)), host)["output"]["form_proposal"]
+        host["proposalDraft"] = deepcopy(original)
+        payload = deepcopy(original["actions"][0]["payload"])
+        payload["value"] = "满意度"
+        run = self.registered_runner(host, original,
+            [revision_ir(original, [{"action_id": original["actions"][0]["actionId"], "payload": payload}])])
+        work_plan = plan(
+            item("unsupported", "原姓名", "Input", "existing", independent=True,
+                 requirements="移动到表单最后暂不支持"),
+            item("property_changes", "原姓名", "Input", "existing", ["label"],
+                 requirements="将待确认标题改为满意度"), base_proposal_id=original["proposalId"])
+        original_generate = run.step.native_capability.generate.side_effect
+        async def generate(**kwargs):
+            if not run.calls:
+                run.calls.append(kwargs)
+                return kwargs["compiler"](deepcopy(work_plan), None)
+            return await original_generate(**kwargs)
+        run.step.native_capability.generate.side_effect = generate
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+        self.assertEqual(proposal["actions"][0]["payload"], payload)
+        self.assertEqual(proposal["actions"][0]["preconditions"], original["actions"][0]["preconditions"])
+        self.assertEqual(proposal["actions"][1], original["actions"][1])
+        self.assertIn("移动到表单最后暂不支持", proposal["summary"])
+        run.step.clarification.request.assert_not_awaited()
 
     async def test_registered_property_revision_keeps_before_and_unmodified_action(self):
         from test_component_workflow import item

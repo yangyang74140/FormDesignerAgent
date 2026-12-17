@@ -122,10 +122,12 @@ class DateConversionTests(unittest.TestCase):
         node["props"]["placeholder"] = "自定义"
         action = self.ready(compile_changes([change("日期格式", "YYYY-MM-DD")], context))[0]
         self.assertEqual(action["display"]["effects"], [])
-        for flag in ("saved", "disabledName"):
-            context["nodePolicies"]["a"][flag] = True
+        for source_field_id in ("stored-date", 7):
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
             self.rejected(compile_changes([change("格式", "YYYY")], context), "SAVED_PROPERTY_LOCKED")
-            context["nodePolicies"]["a"][flag] = False
+        context["currentSchema"]["fields"][0]["props"].pop("sourceFieldId")
+        context["nodePolicies"]["a"].update(saved=True, disabledName=True)
+        self.ready(compile_changes([change("格式", "YYYY")], context))
         for value in ("YYYY/DD/MM", "HH:mm", None, 1, True):
             self.rejected(compile_changes([change("日期格式", value)]))
 

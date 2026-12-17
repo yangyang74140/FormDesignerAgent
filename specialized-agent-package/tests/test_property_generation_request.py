@@ -209,6 +209,29 @@ class PropertyGenerationRequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(rule, prompts)
         self.assertEqual(context, original)
 
+    def test_component_group_uses_fragment_rules_without_reclassifying_the_complete_request(self):
+        from importlib import import_module
+        request_builder = import_module(self.agent.__package__ + ".form_generation.property_generation")
+        context, scope, _ = self.batch()
+        for component_group in (False, True):
+            with self.subTest(component_group=component_group):
+                request = request_builder.property_generation_request(context, scope,
+                    "移动字段并修改标题", self.agent.FORM_DOMAIN_RULE, component_group=component_group)
+                prompts = " ".join(request["prompt_rules"])
+                names = {entry["capability"] for entry in request["allowed_capabilities"]}
+                self.assertEqual("proposal.begin" in names, not component_group)
+                self.assertEqual("若原需求还含新增、删除、移动" in prompts, not component_group)
+                self.assertEqual("完整变更使用proposal.begin" in prompts, not component_group)
+                if component_group:
+                    self.assertIn("component_work.requirements", prompts)
+                    self.assertIn("independently_unsupported", prompts)
+                    self.assertNotIn("必须且只能有一个proposal.*状态项目", prompts)
+                    self.assertFalse(any(entry["capability"] == "proposal.begin"
+                                         for example in request["examples"]
+                                         for entry in example["output"]["plan_items"]))
+                self.assertNotIn("form.move_component", names)
+                self.assertNotIn("form.remove_component", names)
+
     def test_blank_form_and_form_config_do_not_use_the_existing_property_shortcut(self):
         from importlib import import_module
         request_builder = import_module(self.agent.__package__ + ".form_generation.property_generation")

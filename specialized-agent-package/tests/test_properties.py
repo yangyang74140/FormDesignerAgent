@@ -109,20 +109,37 @@ class PropertyTests(unittest.TestCase):
 
     def test_saved_locks_and_missing_policies(self):
         for component, prop, value in (("NumberPicker", "precision", 2), ("DatePicker", "format", "YYYY"), ("TimePicker", "format", "HH:mm")):
-            for flag in ("saved", "disabledName"):
-                context = host(component)
-                context["nodePolicies"]["a"][flag] = True
-                self.rejected(run([change(prop, value)], context), "SAVED_PROPERTY_LOCKED")
+            for source_field_id in ("stored-field", 7):
+                with self.subTest(component=component, source_field_id=source_field_id):
+                    context = host(component)
+                    context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
+                    self.rejected(run([change(prop, value)], context), "SAVED_PROPERTY_LOCKED")
+            context = host(component)
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = []
+            self.rejected(run([change(prop, value)], context), "FIELD_BINDING_UNKNOWN")
         context = host()
         del context["nodePolicies"]
         self.rejected(run([change()], context), "MISSING_NODE_POLICY")
-        for key in ("system", "writable", "saved", "disabledName"):
+        for key in ("system", "writable"):
             context = host()
             del context["nodePolicies"]["a"][key]
             self.rejected(run([change()], context), "MISSING_NODE_POLICY")
         context = host()
         context["nodePolicies"]["a"]["system"] = True
         self.rejected(run([change()], context), "NODE_READ_ONLY")
+
+    def test_legacy_saved_flags_are_not_required_and_do_not_lock_storage(self):
+        for flags in ({}, {"saved": True, "disabledName": True},
+                      {"saved": "invalid", "disabledName": []}):
+            with self.subTest(flags=flags):
+                context = host("NumberPicker")
+                context["nodePolicies"]["a"] = {"system": False, "writable": True, **flags}
+                self.property_action(run([change("precision", 2)], context))
+                context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-number"
+                self.rejected(run([change("precision", 2)], context), "SAVED_PROPERTY_LOCKED")
+        context = host("NumberPicker")
+        context["nodePolicies"]["a"] = {"system": False, "writable": False}
+        self.rejected(run([change("precision", 2)], context), "NODE_READ_ONLY")
 
     def test_layout_device_restrictions(self):
         context = host()

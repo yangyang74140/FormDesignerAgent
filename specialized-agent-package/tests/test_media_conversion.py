@@ -154,8 +154,9 @@ class MediaConversionTests(unittest.TestCase):
         self.assertEqual(action["preconditions"]["before"], {"exists": True, "value": False})
         for prop in ("uploadType", "uploadQuantityLimit"):
             self.rejected(compile_changes([change(prop, operation="clear")], context), "CLEAR_UNSUPPORTED")
-        for flag in ("saved", "disabledName"):
-            context["nodePolicies"]["a"][flag] = True
+        for source_field_id in (None, "stored-image", []):
+            context["nodePolicies"]["a"].update(saved=True, disabledName=True)
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
             self.ready(compile_changes([change("单图片上传", True), change("上传数量限制", 8)], context))
         self.rejected(compile_changes([change("数据库字段名称", "renamed")], context), "FORBIDDEN_PROPERTY")
         context["nodePolicies"]["a"]["lockedProperties"] = ["singleImageUpload"]

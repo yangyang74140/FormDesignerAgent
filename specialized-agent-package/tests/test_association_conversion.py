@@ -202,9 +202,11 @@ class AssociationConversionTests(unittest.TestCase):
             self.assertIn(actions[0]["actionId"], actions[1]["dependsOn"])
             self.rejected(compile_changes([change("defaultValue", [], selected=False), change("开启单选", False)], context), "SELECTION_DEPENDENCY")
             context["nodePolicies"]["a"]["saved"] = True
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-association"
             self.rejected(compile_changes([change("开启单选", False)], context), "SAVED_PROPERTY_LOCKED")
         context = association_host("AssociateDocument")
         context["nodePolicies"]["a"]["saved"] = True
+        context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-document"
         self.ready(compile_changes([change("开启单选", True)], context))
         context["currentSchema"]["fields"][0]["props"]["single"] = True
         self.rejected(compile_changes([change("多选内容显示", "wrap")], context), "PROPERTY_CONDITION_UNMET")

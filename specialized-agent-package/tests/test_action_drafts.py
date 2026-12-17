@@ -132,6 +132,7 @@ class ActionDraftTests(unittest.TestCase):
         remove = {"capability": "form.remove_component", "slots": {"payload": {"nodeId": "reason"}}}
         context = host_context()
         context.context["currentSchema"]["fields"][0]["isSaved"] = False
+        context.context["currentSchema"]["fields"][0]["props"].pop("sourceFieldId")
         with self.assertRaisesRegex(ValueError, "已删除"):
             compile_items([begin, convert, remove, deepcopy(remove)], context)
 

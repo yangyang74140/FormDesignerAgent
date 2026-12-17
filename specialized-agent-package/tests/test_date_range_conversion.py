@@ -178,10 +178,13 @@ class RangeConversionTests(unittest.TestCase):
             self.rejected(compile_changes([change(prop, "x")]))
         for value in ("HH:mm", "YYYY-MM-DD HH:mm:ss.SSS", True, None):
             self.rejected(compile_changes([change("日期格式", value)]))
-        for flag in ("saved", "disabledName"):
+        for source_field_id in ("stored-range", 7):
             context = range_host()
-            context["nodePolicies"]["a"][flag] = True
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
             self.rejected(compile_changes([change("日期格式", "YYYY")], context), "SAVED_PROPERTY_LOCKED")
+        context = range_host()
+        context["nodePolicies"]["a"].update(saved=True, disabledName=True)
+        self.ready(compile_changes([change("日期格式", "YYYY")], context))
         node = range_host()["currentSchema"]["fields"][0]
         node["props"].update(placeholder="legacy untouched", disabledDays={"enabled": True, "days": ["1"]})
         COMPONENTS.get_component_rules("RangePicker").simulate(node, "dateFormat", {"exists": True, "value": "YYYY"})
@@ -278,7 +281,11 @@ class RangeConversionTests(unittest.TestCase):
         context = range_host()
         context["nodePolicies"]["a"].pop("saved")
         context["nodePolicies"]["a"].pop("disabledName")
-        self.rejected(compile_changes([change("日期格式", "YYYY")], context))
+        self.ready(compile_changes([change("日期格式", "YYYY")], context))
+        for key in ("system", "writable"):
+            missing_permission = deepcopy(context)
+            missing_permission["nodePolicies"]["a"].pop(key)
+            self.rejected(compile_changes([change("日期格式", "YYYY")], missing_permission), "MISSING_NODE_POLICY")
         context = range_host()
         context["nodePolicies"]["a"]["canRead"] = False
         query = {"capability": "form.property.query", "slots": {"node_id": "a", "property": "默认值"}}

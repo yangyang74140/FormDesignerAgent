@@ -37,7 +37,15 @@ _CLARIFICATION_RULE = (
     "不能只在summary、requirements、拒绝理由或平台计划中写“请确认”，也不能猜测同音词、错别字。"
     "同批含未支持要求时，已识别的业务歧义仍先澄清，回答后保留全部原要求重新校验；"
     "确认含义不授予选项增删、排序或其他未支持能力，不自动应用或保存。"
-    "仅有确定的能力缺失且没有业务歧义时直接unsupported，不询问授权、内部标识或无效的执行确认。"
+    "仅有确定的能力缺失且没有业务歧义时记录unsupported；可独立完成的其他需求继续生成待确认提案，不询问授权、内部标识或无效的执行确认。"
+)
+_INDEPENDENT_REQUIREMENTS_RULE = (
+    "将可独立完成的需求与未支持需求分别规划并保留，不因同一字段的一个能力缺失否决其他独立修改。"
+    "例如“总体满意度移到最后，且标题叫满意度”：若移动未授权，仍为标题生成待确认提案，"
+    "另用operation=unsupported、independent=true记录移动及真实原因，不再要求用户先接受只改名。"
+    "independent仅用于可独立排除的能力缺失项；用户明确要求两项必须同时成立、创建字段的必要约束、"
+    "复合配置、引用依赖、附件完整性或安全校验失败不能拆开，不得用删除重建绕过移动或身份限制。"
+    "未纳入项必须在最终summary及diagnostics明确说明；所有可交付动作仍整批校验并等待最终应用确认，未应用或保存。"
 )
 WORK_PLAN_STEP = "form_work_plan"
 ASSEMBLE_STEP = "form_work_assemble"
@@ -58,6 +66,7 @@ _ITEM_SCHEMA = {"type": "object", "additionalProperties": False,
         "properties": {"type": "array", "maxItems": 64, "uniqueItems": True,
                        "items": {"type": "string", "minLength": 1}},
         "capability": {"type": "string", "minLength": 1},
+        "independent": {"type": "boolean", "description": "仅unsupported可用；能力缺失项与其他需求无依赖，可单独说明而不否决其余提案。"},
         "references": {"type": "array", "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "required": ["node_id", "property"],
             "properties": {"node_id": {"type": "string", "minLength": 1},
@@ -274,7 +283,8 @@ def _check_current(context, data):
 
 
 def _unique_targets(items):
-    targets = [item["node_id"] for item in items if item.get("node_id")]
+    targets = [item["node_id"] for item in items if item.get("node_id")
+               and not (item["operation"] == "unsupported" and item.get("independent"))]
     if len(targets) != len(set(targets)):
         raise ValueError("同一已有节点不能重复规划为多个组件项，请合并其全部要求。")
 
@@ -290,13 +300,25 @@ def _item_property(item, prop):
     return prop
 
 
+def _property_option_value(item, prop, value):
+    if (item.get("operation") != "property_changes" or not isinstance(value, str)
+            or item.get("component_name") not in PROPERTY_COMPONENTS):
+        return value
+    options = get_component_rules(item["component_name"]).property_metadata(prop).get("options", [])
+    if any(type(option["value"]) is type(value) and option["value"] == value for option in options):
+        return value
+    matches = [option["value"] for option in options if option["label"] == value]
+    return deepcopy(matches[0]) if len(matches) == 1 else value
+
+
 def _known_values(item):
     values = {}
     for entry in item.get("confirmed", []):
         prop = _item_property(item, entry["property"])
-        if prop in values and (type(values[prop]) is not type(entry["value"]) or values[prop] != entry["value"]):
+        value = _property_option_value(item, prop, entry["value"])
+        if prop in values and (type(values[prop]) is not type(value) or values[prop] != value):
             raise ValueError("同一配置存在冲突的明确值。")
-        values[prop] = deepcopy(entry["value"])
+        values[prop] = deepcopy(value)
     return values
 
 
@@ -315,6 +337,7 @@ def _freeze_values(item, values, host=None):
     frozen = _confirmed_values_frozen(item, host)
     for prop, value in values.items():
         prop = _item_property(item, prop)
+        value = _property_option_value(item, prop, value)
         if prop in known and (type(known[prop]) is not type(value) or known[prop] != value):
             if frozen:
                 raise ValueError(f"当前回答不能改写已保存字段中冻结的明确配置：{prop}。")
@@ -445,6 +468,8 @@ def _normalize_planned_option_default(item, node):
 def _canonical_item(value, host, index):
     item = deepcopy(value)
     _normalize_creation_identity(item)
+    if item.get("independent") and item["operation"] != "unsupported":
+        raise ValueError("仅独立的未支持需求可标记independent，不能借此放宽可执行组件校验。")
     nodes = node_index(host.get("currentSchema", {}))
     node_id = item["node_id"]
     if node_id:
@@ -488,6 +513,8 @@ def _freeze_plan(slots, host, user_input):
         if frozen_json_source(user_input) is None:
             raise ValueError("JSON 字段只能来自本轮实际提供并冻结的附件材料。")
         validate_planned_json_source(slots[source_key], user_input)
+    if source_key and any(item.get("independent") for item in slots["items"]):
+        raise ValueError("附件材料须完整处理，不能独立排除其中要求后交付部分草稿。")
     if source_key:
         attachment = freeze_attachment_source("excel" if source_key == "excel_source" else "json",
                                               slots[source_key], host)
@@ -608,16 +635,16 @@ async def _plan(context, domain_rule):
         input_data={"user_input": user_input, "host_index": requirement_context(host)},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": deepcopy(_PLAN_SCHEMA)}], compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, REVISION_RULE,
+        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, REVISION_RULE,
             "只输出{capability:form.work.plan,slots:{summary,request_intent,mode,items,clarification_required}}，明确表单名保留在可选title。items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。不能输出schema/actions或执行任何写入。",
             "clarification_required必须显式填写：识别到业务歧义或尚未回答的用户确认要求时为true，"
             "同时填写question及可选choices；没有歧义为false且不带question/choices。"
             "例如“会话”是否原意为“绘画”不能擅自纠正，应原生询问，即使同批选项增删暂不支持。"
             "已知答案不重复询问，不把正常最终确认应用当作业务缺口；仅场景推荐使用scenario_options。",
-            "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；items不承载最终字段值。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，不把同一组件分成多项。",
+            "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；items不承载最终字段值。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，同一组件的可执行要求仍放一项；可独立排除的未支持需求另列unsupported且independent=true，可引用同一node_id，但不能重复可执行节点。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
             "用户承接、修改或移除未应用提案建议时，base_proposal_id选择host_index.proposalDraft的真实proposalId；items只列本次相关要求和需要读取的规则，未修改动作由Python保留。仅问这份提案有哪些字段、拟配置或选择理由时，同样选择该基准，items仅用no_change，request_intent=other，由后续只读步骤结合完整草稿回答，requirements保留用户问题而不是猜测答案；不是component_description或property_query。泛问组件规则仍用component_description且不选基准；问当前画布值仍用property_query，不把未应用值当作当前值。草稿新增节点仍不是画布已有节点，node_id填null，不把clientRef或actionId放入node_id；模式继承完整草稿。新需求、纯规则说明或修改已应用画布时省略base_proposal_id，不消费无关草稿。",
-            "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property仅使用propertyIndex中的正式属性语义键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements逐组件完整保留用户的明确值、保留约束、位置及未支持要求；不因能力不足删除要求。属性键按propertyIndex识别，创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config项，不能扫写全部字段。",
+            "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。已有属性的面板选项使用已登记的真实value，不能把中文label当编码；描述显示方式平铺=text、问号=icon，不猜未登记映射。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property仅使用propertyIndex中的正式属性语义键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements保留本工作项的完整要求；可执行项不重复混入已单独登记的independent未支持要求，原文及独立拒绝项共同保留全部要求，不因能力不足静默删除。属性键按propertyIndex识别，创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config项，不能扫写全部字段。",
             "已有数字字段的最小值、最大值及对应开关、提示是一项numericRange，properties只列numericRange。confirmed可用minEnable/min/minMessage/maxEnable/max/maxMessage记录明确的子项值，这些不是独立修改权限；不要把只改一侧的部分范围冻结为整个范围。",
             "已有单选/多选字段设置默认值时，confirmed保留用户实际说出的选项名称或明确保存值；单选是字符串，多选是字符串数组。规划索引不含选项，不把名称猜成编码或序号。选项未同时修改时，Python基于绑定字段的真实选项解析后再冻结。",
             "无表单仍按用户原意给request_intent。仅字段操作=field_change，后续先原生确认才准备草稿；form_creation不需重复场景确认。用途或字段范围未定可填question并保留完整已知要求，由独立回答解释步骤补齐计划，不把平台task_plan当成用户要求。",
@@ -853,7 +880,9 @@ async def _replan(context, domain_rule):
                 matches = [item for item in updated["items"] if (
                     previous.get("node_id") and item.get("node_id") == previous["node_id"] or
                     not previous.get("node_id") and previous.get("label")
-                    and item.get("label") == previous["label"])]
+                    and item.get("label") == previous["label"])
+                    and bool(item.get("independent")) == bool(previous.get("independent"))
+                    and (not previous.get("independent") or item["requirements"] == previous["requirements"])]
                 if len(matches) > 1:
                     raise ValueError("回答后的规划无法唯一匹配此前明确的组件，不能合并配置。")
                 if matches:
@@ -1363,6 +1392,8 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                 raise ValueError("片段不能用其他操作替换已冻结的明确值。")
             if slots.get("operation") == "set":
                 prop = slots["property"]
+                if "value" in slots:
+                    slots["value"] = _property_option_value(item, prop, slots["value"])
                 if prop == "defaultValue" and prop in known and "value" in slots and _uses_snapshot_option_labels(item):
                     node = node_index(host["currentSchema"])[item["node_id"]]
                     slots["value"] = resolve_default_option(node, slots["value"], prefer_value=True)
@@ -1437,6 +1468,11 @@ def _make_pending(item, component_index, group_index, entries, host=None):
             **({"candidateEntries": deepcopy(candidates)} if states and candidates else {})}
 
 
+def _independently_unsupported(data):
+    return [{key: deepcopy(item.get(key)) for key in ("label", "node_id", "requirements")}
+            for item in data["items"] if item["operation"] == "unsupported" and item.get("independent")]
+
+
 async def _generate_group(context, component_index, group_index, domain_rule):
     try:
         data, _ = _checkpoint(context, resolve=False)
@@ -1469,7 +1505,8 @@ async def _generate_group(context, component_index, group_index, domain_rule):
         visible = _visible_host(host, scope, item)
         from .property_generation import property_generation_request
         property_scope = {**scope, "proposal_kinds": ["property_changes"]}
-        property_request = property_generation_request(host, property_scope, data["original_input"], domain_rule) if item["operation"] == "property_changes" else None
+        property_request = property_generation_request(host, property_scope, data["original_input"], domain_rule,
+            component_group=True) if item["operation"] == "property_changes" else None
 
         def compiler(ir, _context):
             try:
@@ -1513,9 +1550,10 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                 "node_id": item["node_id"], "operation": item["operation"], "requirements": item["requirements"],
                 "properties": group, "confirmed": deepcopy(item["confirmed"]), "completed_fragments": item["fragments"],
                 "completed_field": item.get("field")}, "host_context": visible,
+                "independently_unsupported": _independently_unsupported(data),
                 "clarification_history": deepcopy(data.get("clarificationHistory", []))},
             allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
-            compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE,
+            compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
                 *(property_request["prompt_rules"] if property_request else []),
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。完整原文用于保留约束，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
                 "新增首组仅一个form.field.define部分字段；client_ref由Python稳定分配，不输出client_ref。基础label/name/required/placeholder/options只放slots同名槽位，不能放入properties或props；扩展properties只能使用菜单中真实声明的语义键和值约束，不在多个位置重复写同一配置。标题和具体类型已知时必须原样保留，未知留空交原生业务补齐；不能猜required=false、真实options或复杂默认值。name仅明确数据库字段名称时原样提供，否则Python按最终标题生成。后续组仅form.field.define.slots.properties片段，不新增第二个字段、不改已完成值。",
@@ -2122,13 +2160,14 @@ async def _accept_group(context, component_index, group_index, domain_rule):
                 include_conversation_context=True,
                 task=domain_rule + "只解释当前组件的冻结业务回答，不重复前序模型或生成其他组件。",
                 input_data={"original_request": data["original_input"], "component_work": item,
+                            "independently_unsupported": _independently_unsupported(data),
                             "clarification_answer": pending["answer"],
                             "clarification_history": deepcopy(data.get("clarificationHistory", [])),
                             **({"form_config_issue": deepcopy(pending["formConfigIssue"])}
                                if pending.get("formConfigIssue") else {}),
                             "host_context": _visible_host(host, scope, item)},
                 allowed_capabilities=menu, allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
-                compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE,
+                compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
                     "回答后的输出必须且只能是{plan_items:[{capability,slots},...]}；只使用本轮菜单中的能力，不输出解释文字、最终提案、actions或其他组件。"
                     "只补充当前题目缺失信息；保留当前组件已明确的值和所有前序片段。只输出当前组IR，不生成proposal.begin或最终提案。回答仍不足时返回needs_clarification，不能标记完成或猜值。能力不足明确unsupported。",
                     *(["当前表单配置候选未通过本轮真实valueSchema。请依据用户原始要求、澄清回答与宿主当前有效配置，生成完整合法的配置值；复合配置只调整用户明确要求的子项，保留其余有效当前值。仍缺少必要信息时继续原生澄清，不猜值。"]
@@ -2272,9 +2311,10 @@ async def _advance_revision(context, data, host, domain_rule):
                            if discussion else "仅修改选定的未应用提案，不重新生成未修改动作或将草稿当作画布。"),
         input_data={"user_input": deepcopy(data["original_input"]), "component_work": deepcopy(data["items"]),
                     "host_context": model_host_context(host, scope), "requirement_scope": deepcopy(scope),
+                    "independently_unsupported": _independently_unsupported(data),
                     "clarification_history": deepcopy(data.get("clarificationHistory", []))},
         allow_plan_items=True, max_plan_items=64, allowed_capabilities=menu, compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, REVISION_RULE,
+        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, REVISION_RULE,
             *(["本轮仅讨论提案，request_intent填写other，使用proposal.no_change.slots.summary回答字段、拟配置和相关理由，"
                "只依据本轮完整proposalDraft及已加载规则；建议选项不能冒充真实字典。"
                "用户未要求修改时不生成新提案，不宣称已应用或已保存；不携带draft_revision、baseProposalId、actions或清除指令。"
@@ -2306,6 +2346,10 @@ async def _advance_work(context, domain_rule):
         if component_index is None:
             return _completed(data, "全部组件配置已完成，等待整批校验。")
         item = data["items"][component_index]
+        if item["operation"] == "unsupported" and item.get("independent"):
+            item["completedGroups"] = len(item["groups"])
+            item["status"] = "complete"
+            return _completed(data, "已记录独立未支持需求及原因，继续处理其余需求；未应用或保存。")
         if data.get("pending") is None and item["operation"] == "create" and (not item.get("label") or not item.get("component_name")):
             result = await _identity(_PlanContext(context, data), component_index)
             if result.get("status") != "completed":
@@ -2518,7 +2562,14 @@ async def _assemble(context):
                     work.append({"capability": "form.field.define", "slots": item["field"]})
                 work.extend(item["fragments"])
             if not work:
-                ir = {"plan_items": [{"capability": "proposal.no_change", "slots": {"summary": data["summary"], "request_intent": "other"}}]}
+                unsupported = next((item for item in data["items"]
+                                    if item["operation"] == "unsupported" and item.get("independent")), None)
+                state = "proposal.unsupported" if unsupported else "proposal.no_change"
+                slots = {"summary": unsupported["requirements"] if unsupported else data["summary"],
+                         "request_intent": "other"}
+                if unsupported:
+                    slots["code"] = "UNSUPPORTED_COMPONENT_REQUIREMENT"
+                ir = {"plan_items": [{"capability": state, "slots": slots}]}
             else:
                 begin = {"summary": data["summary"], "request_intent": data["request_intent"],
                          "result_kind": _result_kind(data["items"]), "mode": data["mode"]}
@@ -2563,6 +2614,17 @@ async def _assemble(context):
             raise _Stop("budget")
         if proposal.get("status") == "unsupported" and data.get("terminalDiagnostics"):
             proposal["diagnostics"] = data["terminalDiagnostics"]
+        omitted = [item for item in data["items"] if item["operation"] == "unsupported" and item.get("independent")]
+        if omitted:
+            details = [f'“{item.get("label") or "当前需求"}”：{item["requirements"]}' for item in omitted]
+            if proposal.get("status") == "ready" and proposal.get("actions"):
+                proposal["summary"] = "已为可独立完成的需求生成待确认提案，仍需确认应用。\n" + proposal["summary"]
+            proposal["summary"] += "\n以下独立需求未纳入，未应用或保存任何修改：\n" + "\n".join("- " + detail for detail in details)
+            diagnostics = proposal.setdefault("diagnostics", [])
+            for detail in details:
+                diagnostic = {"code": "UNSUPPORTED_COMPONENT_REQUIREMENT", "message": detail}
+                if diagnostic not in diagnostics:
+                    diagnostics.append(diagnostic)
         if proposal.get("status") == "needs_clarification":
             # Completion internals are not an alternative public resume protocol.
             for key in ("actions", "presentation", "mode", "actionVersion", "formCompletion", "conversionGuidance", "fieldClarification"):

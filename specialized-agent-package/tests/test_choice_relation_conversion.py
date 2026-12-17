@@ -166,16 +166,45 @@ class ChoiceRelationConversionTests(unittest.TestCase):
             definition.pop("handlerId")
             self.rejected(compile_relation([change("关联父字段", relation(), operation)], context), "MISSING_COMPOUND_HANDLER")
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
-            for state in ("saved", "disabledName", "sourceFieldId"):
+            for state in ("persisted", "unbound", "invalid"):
                 context = relation_host(component)
-                if state == "sourceFieldId":
-                    context["currentSchema"]["fields"][0]["props"][state] = "stored-choice"
-                else:
-                    context["nodePolicies"]["a"][state] = True
+                context["nodePolicies"]["a"].update(saved=state != "persisted", disabledName=state != "persisted")
+                if state != "unbound":
+                    context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-choice" if state == "persisted" else []
                 self.ready(compile_relation([change("关联父字段", relation())], context))
         context = relation_host()
         context["capabilities"]["components"]["SelectSingle"]["properties"].pop("relatedParentField")
         self.rejected(compile_relation([change("关联父字段", relation())], context))
+
+    def test_numeric_parent_migration_preserves_persisted_child_reference_protection(self):
+        for state, source_field_id in (("absent", None), ("blank", " "), ("zero", 0),
+                                      ("persisted", "stored-child"), ("invalid", [])):
+            with self.subTest(state=state):
+                context = relation_host()
+                child, parent = context["currentSchema"]["fields"]
+                child["props"]["options"]["relatedParentField"] = relation()
+                if state != "absent":
+                    child["props"]["sourceFieldId"] = source_field_id
+                flags = {"saved": state not in ("persisted", "invalid"),
+                         "disabledName": state not in ("persisted", "invalid")}
+                child.update(flags)
+                context["nodePolicies"]["a"].update(flags)
+                definition = context["capabilities"]["components"]["SelectSingle"]["properties"]["options"]
+                definition.update(handlerId="option-patches.v2", valueSchema=deepcopy(CHOICE.NUMERIC_PATCH_SCHEMA))
+                before = deepcopy(context)
+                result = compile_relation([change("options", [{"primaryKey": "pk-parent-a", "label": "父甲"}],
+                                                  node_id=parent["id"])], context)
+                if state in ("persisted", "invalid"):
+                    self.rejected(result, "SAVED_OPTION_VALUE_LOCKED")
+                else:
+                    actions = self.ready(result)
+                    self.assertEqual(len(actions), 1)
+                    self.assertEqual(actions[0]["payload"]["nodeId"], parent["id"])
+                    self.assertEqual(actions[0]["payload"]["value"], [
+                        {"primaryKey": "pk-parent-a", "label": "父甲", "value": "5"},
+                        {"primaryKey": "pk-parent-b", "value": "6"},
+                    ])
+                self.assertEqual(context, before)
 
     def test_parent_identity_and_type_are_fixed_to_the_original_snapshot(self):
         cases = [("missing", "parent_choice", "RELATION_PARENT_NOT_FOUND"),

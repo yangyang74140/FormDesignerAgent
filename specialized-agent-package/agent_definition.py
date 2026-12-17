@@ -507,7 +507,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             FORM_DOMAIN_RULE,
             CONVERSATION_CONTEXT_RULE,
             REVISION_RULE,
-            "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。",
+            "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。字段是否入库只依据本轮真实currentSchema字段props.sourceFieldId，有效值表示已入库，缺失或空值表示未入库；不从其他位置的sourceFieldId或saved/isSaved/persisted/disabledName/bindingState推断，不要求补saved=false。",
             "平台提供的会话历史（若有）始终用于理解用户是否承接、修改或引用历史提案，不以关键词触发历史上下文；新请求忽略无关历史。proposalId只是页面最近应用提案的标记，不是授权或模型可写字段。历史提案只能帮助解释用户意图，不能替代本轮完整currentSchema、target、revision、profileRef或能力校验，也不能把历史字段ID用于当前画布。若用户明确引用历史提案但本轮画布快照缺失或目标状态不匹配，先澄清或阻断，不凭历史内容构造可执行动作。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
             "表单容器全局配置仅在PC Flow且host_context.capabilities.formConfig明确授权时支持。使用form_actions或与字段混合的form_changes + append，每项配置一条form.update_form_config，slots.payload仅含{changes:{已加载语义键:值}}。允许columns、rowHeight、labelPosition、labelWidth、textAlign、titlePrefix/titleSuffix、margin/padding、backgroundColor、border的本轮已授权子集，不输出nodeId，不把容器伪装成字段，不直接传styles对象、CSS或路径。Python按真实规则写入根级schema.props，生成before、v3动作版本和中文展示。纯容器配置不新增字段，空fields的真实Schema也可单独设置；不能为满足至少一个字段而补字段。",
@@ -580,7 +580,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "本轮上下文包括 resolvedProperties、history 和 nodePolicies；按属性视图中的有效 savedLock 遵守保存状态限制，editableAfterSave=true 的属性不因已保存而预先拒绝；节点显式锁、设备和布局限制仍不能绕过。最终动作只在宿主声明支持的协议版本下生成。" ,
             "当前组件绑定发送时 selection.nodeId；无选择且目标依赖当前组件时必须澄清。",
             "首期不生成容器、槽位或 Grid 目标；最终只返回 actions 草稿，presentation 只声明注册 kind 和标题，用户确认后才由宿主应用，不直接替换画布或保存。",
-            "字段类型转换使用单条 form.convert_component，payload={nodeId,componentName,props}；props 使用目标组件语义属性名，不能写 name、ID、sourceFieldId 或复制旧 props。入库状态以宿主真实绑定为准，有 sourceFieldId 或任一入库锁时禁止转换，也禁止用删除加新增绕过；未知状态不猜。仅 componentConversion 明确声明 component_replacement.v1、atomic=true 且节点 canConvert=true 时生成替换。除数据库字段名称name和受保护身份外，同名语义属性由Python读取真实快照并按目标规则迁移，包括兼容的静态默认值；不猜值、不把完整旧props传入模型IR。选项为真实label/value，单选和多选类转换必须经原生问题澄清确认，模型不得自行声明已确认或跳过引导。转多行文本未定行数时由Python询问3、4、6及稍后手动更新；其他迁移歧义继续业务补齐，仅可选配置可明确延期，核心标题、类型及真实选项不能跳过。全部目标属性通过整批校验后交付不可拆分的替换提案，仍须用户另行确认应用；类型不变走普通属性修改。",
+            "字段类型转换使用单条 form.convert_component，payload={nodeId,componentName,props}；props 使用目标组件语义属性名，不能写 name、ID、sourceFieldId 或复制旧 props。入库状态仅以宿主真实字段props.sourceFieldId为准，有效值时禁止转换，也禁止用删除加新增绕过；缺失或空值表示未入库，非法绑定值拒绝。仅 componentConversion 明确声明 component_replacement.v1、atomic=true 且节点 canConvert=true 时生成替换。除数据库字段名称name和受保护身份外，同名语义属性由Python读取真实快照并按目标规则迁移，包括兼容的静态默认值；不猜值、不把完整旧props传入模型IR。选项为真实label/value，单选和多选类转换必须经原生问题澄清确认，模型不得自行声明已确认或跳过引导。转多行文本未定行数时由Python询问3、4、6及稍后手动更新；其他迁移歧义继续业务补齐，仅可选配置可明确延期，核心标题、类型及真实选项不能跳过。全部目标属性通过整批校验后交付不可拆分的替换提案，仍须用户另行确认应用；类型不变走普通属性修改。",
             "规则和公式只能引用真实字段或本批 clientRef，不得生成 SQL、eval、JavaScript 或未注册函数。",
             "executionResult 为 applied 前只能说已生成提案；applied 也不能声称已保存。conflict 时必须刷新上下文。",
             "不要虚构组件、属性、事件、函数、接口、人员 ID、地区编码或数据库字段。",
@@ -951,7 +951,9 @@ def register_agent(context: Any) -> None:
                 "按用户完整需求规划稳定组件骨架，再逐组件及属性依赖组静态串行生成、澄清并返回平台检查点；不设组件数量上限",
                 "规划显式判断业务澄清状态；已识别的含义歧义须提出结构化问题并完成原生问答，"
                 "不能只在计划正文请求确认或被unsupported吞掉；回答不扩展宿主能力，最终应用确认独立。",
-                "全部组件完成后整批编译，只交付一份包含全部要求的 actions 确认草稿，不提前应用",
+                "可独立完成的需求不因另一项能力缺失被否决；例如移动未授权仍生成独立改名的待确认提案，逐项说明未纳入项及原因，不先询问是否接受仅改名。"
+                "用户明确要求同时成立、复合配置、必要约束、依赖、附件完整性及安全校验失败仍整批阻断。",
+                "全部可执行组件完成后整批编译，只交付一份 actions 确认草稿；保留并明确解释独立未支持要求，不提前应用",
                 "所有字段名、选项、组件和动作通过 Python 编译器校验",
                 "修改现有表单使用最小增量动作并保留无关配置",
                 "提案讨论和续改也运行同一Pipeline读取本轮完整proposalDraft，不能仅凭聊天正文回答。"

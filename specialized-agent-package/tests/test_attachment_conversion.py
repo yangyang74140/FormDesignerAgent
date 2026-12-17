@@ -240,9 +240,10 @@ class AttachmentConversionTests(unittest.TestCase):
         self.assertIs(row["resolvedValue"], False)
 
     def test_saved_fields_do_not_invent_upload_locks_and_node_locks_still_apply(self):
-        for flag in ("saved", "disabledName"):
+        for source_field_id in (None, "stored-upload", []):
             context = attachment_host()
-            context["nodePolicies"]["a"][flag] = True
+            context["nodePolicies"]["a"].update(saved=True, disabledName=True)
+            context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source_field_id
             self.ready(compile_changes([change("上传大小", "20"), change("单文件上传", True)], context))
         context["nodePolicies"]["a"]["lockedProperties"] = ["uploadSizeLimit"]
         self.rejected(compile_changes([change("上传大小", "20")], context), "PROPERTY_READ_ONLY")
