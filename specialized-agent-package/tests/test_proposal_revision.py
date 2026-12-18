@@ -155,6 +155,71 @@ class ProposalRevisionTests(unittest.TestCase):
         self.assertEqual(len(result["actions"]), 3)
         self.assertEqual(result["actions"][2]["payload"]["props"]["label"], "用途")
 
+    def test_added_fields_without_names_use_existing_generator_and_reserve_the_whole_batch(self):
+        names = load_fixture_compiler_module("field_names")
+        original_generate_name = names.generate_field_name
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                host, original = self.prepare(existing)
+                before = deepcopy(host)
+                index = len(host["currentSchema"]["fields"]) + len(original["actions"])
+                additions = [
+                    {"capability": "form.add_component", "slots": {"payload": {
+                        "clientRef": f"extra-{offset}", "componentName": "Input",
+                        "props": {"label": "备注"}, "target": {"kind": "root", "index": index + offset}}}}
+                    for offset in range(3)
+                ]
+                additions[2]["slots"]["payload"]["props"]["name"] = "explicit_note"
+                ir = revision_ir(original, additions=additions)
+                before_ir = deepcopy(ir)
+                generated = []
+                def generate_name(title, component, context, used, *, answer_key):
+                    self.assertTrue({"expense_type", "expense_note", "explicit_note"} <= used)
+                    self.assertTrue({node["props"]["name"] for node in context["currentSchema"]["fields"]} <= used)
+                    name = original_generate_name(title, component, context, used, answer_key=answer_key)
+                    generated.append(name)
+                    return name
+
+                with patch.object(names, "generate_field_name", side_effect=generate_name):
+                    result = self.compile(host, ir)
+                self.assertEqual(result["status"], "ready", result)
+                self.assertEqual(result["baseProposalId"], original["proposalId"])
+                self.assertEqual(result["actions"][:2], original["actions"])
+                actual_names = [action["payload"]["props"]["name"] for action in result["actions"]]
+                self.assertEqual(actual_names[-3:-1], generated)
+                self.assertEqual(actual_names[-1], "explicit_note")
+                self.assertEqual(len(set(actual_names)), len(actual_names))
+                for name in generated:
+                    self.assertRegex(name, r"^bz_[a-z0-9]{4}$")
+                replay = self.compile(host, ir)
+                self.assertEqual(replay["actions"], result["actions"])
+                self.assertEqual(host, before)
+                self.assertEqual(ir, before_ir)
+
+    def test_append_does_not_repair_explicitly_invalid_names_or_incomplete_old_drafts(self):
+        for name in ("", None, "invalid name"):
+            with self.subTest(name=name):
+                host, original = self.prepare()
+                ir = revision_ir(original, additions=[
+                    {"capability": "form.add_component", "slots": {"payload": {
+                        "clientRef": "extra", "componentName": "Input", "props": {"label": "备注", "name": name},
+                        "target": {"kind": "root", "index": 2}}}}])
+                try:
+                    result = self.compile(host, ir)
+                except ValueError as error:
+                    self.assertIn("name", str(error))
+                    continue
+                self.assertNotEqual(result["status"], "ready", result)
+                assert_non_executable(self, result)
+        host, original = self.prepare()
+        host["proposalDraft"]["actions"][0]["payload"]["props"].pop("name")
+        result = self.compile(host, revision_ir(original, additions=[
+            {"capability": "form.add_component", "slots": {"payload": {
+                "clientRef": "extra", "componentName": "Input", "props": {"label": "备注"},
+                "target": {"kind": "root", "index": 2}}}}]))
+        self.assertEqual(result["diagnostics"][0]["code"], "INVALID_PROPOSAL_DRAFT")
+        assert_non_executable(self, result)
+
     def test_field_limit_is_checked_for_the_complete_retained_batch(self):
         host = blank_context()
         host["capabilities"]["fieldNameRules"]["maxFields"] = 2
@@ -411,23 +476,38 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("移动到表单最后暂不支持", proposal["summary"])
         run.step.clarification.request.assert_not_awaited()
 
-    async def test_blank_pending_form_field_addition_retains_all_ten_existing_fields(self):
+    async def test_blank_pending_survey_adds_two_followups_without_field_names(self):
         from test_component_workflow import item
         host = profile_host()
         host["currentSchema"]["fields"] = []
         host["canvas"]["isBlank"] = True
         host["selection"] = {}
         fields = [
-            {"client_ref": f"survey-{index:02d}", "component_name": "Input",
-             "label": f"问卷问题{index}", "name": f"survey_question_{index:02d}", "required": False}
-            for index in range(1, 11)
+            *[{"label": label, "component_name": "Rating", "properties": {"count": 5}} for label in (
+                "您对本次整体体验的满意程度如何？", "您对产品质量的满意程度如何？",
+                "您对服务态度的满意程度如何？", "您对问题响应速度的满意程度如何？")],
+            {"label": "您是否愿意向他人推荐本产品或服务？", "component_name": "Radio.Group",
+             "options": [{"label": label, "value": str(index)} for index, label in enumerate(
+                 ("愿意", "不确定", "不愿意"), 1)]},
+            {"label": "您最看重本产品或服务的哪些方面？", "component_name": "CheckboxGroup",
+             "options": [{"label": label, "value": str(index)} for index, label in enumerate(
+                 ("产品质量", "服务态度", "响应速度", "价格合理性", "售后支持"), 1)]},
+            {"label": "您通常通过哪些渠道了解或使用本产品或服务？", "component_name": "CheckboxGroup",
+             "options": [{"label": label, "value": str(index)} for index, label in enumerate(
+                 ("官网", "朋友推荐", "线下门店"), 1)]},
+            {"label": "您在使用过程中遇到的主要问题是什么？", "component_name": "Input.TextArea"},
+            {"label": "您对改进本产品或服务还有哪些建议？", "component_name": "Input.TextArea"},
+            {"label": "您是否愿意接受后续回访？", "component_name": "Radio.Group",
+             "options": [{"label": "愿意", "value": "1"}, {"label": "不愿意", "value": "2"}]},
         ]
         original = self.agent.compile_form_proposal({"plan_items": [
             {"capability": "proposal.begin", "slots": {
                 "summary": "客户满意度调查问卷", "title": "客户满意度调查问卷",
                 "result_kind": "form_fields", "mode": "replace_empty_form",
                 "request_intent": "form_creation"}},
-            *[{"capability": "form.field.define", "slots": field} for field in fields],
+            *[{"capability": "form.field.define", "slots": {
+                **field, "client_ref": f"survey-{index:02d}", "name": f"survey_question_{index:02d}",
+                "required": False}} for index, field in enumerate(fields, 1)],
         ]}, host)["output"]["form_proposal"]
         self.assertEqual(original["status"], "ready", original)
         self.assertEqual(len(original["actions"]), 10)
@@ -435,10 +515,12 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         host["requestId"] = "add-eleventh-survey-field"
         addition = {"capability": "form.add_component", "slots": {"payload": {
             "clientRef": "survey-note", "componentName": "Input",
-            "props": {"label": "备注", "name": "survey_note"},
+            "props": {"label": "备注"},
             "target": {"kind": "root", "index": 10}}}}
         run = self.registered_runner(host, original, [revision_ir(original, additions=[addition])],
             base=False, work_item=item(label="备注", component="Input"))
+        run.step.inputs = "添加一个备注，单行文本"
+        before = deepcopy(host)
 
         result = await self.finish_registered(run)
 
@@ -452,9 +534,37 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(actual["actionId"], expected["actionId"])
             self.assertEqual(actual["payload"], expected["payload"])
         self.assertEqual(proposal["actions"][10]["payload"]["props"]["label"], "备注")
+        self.assertRegex(proposal["actions"][10]["payload"]["props"]["name"], r"^bz_[a-z0-9]{4}$")
         self.assertEqual(proposal["actions"][10]["payload"]["target"]["index"], 10)
+        self.assertEqual(host, before)
         run.step.clarification.request.assert_not_awaited()
         run.step.event_publisher.assert_awaited_once()
+
+        host["proposalDraft"] = deepcopy(proposal)
+        host["requestId"] = "add-twelfth-survey-field"
+        next_addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": "survey-follow-up", "componentName": "Rating",
+            "props": {"label": "售后服务评分", "count": 5}, "target": {"kind": "root", "index": 11}}}}
+        next_run = self.registered_runner(host, proposal, [revision_ir(proposal, additions=[next_addition])],
+            base=False, work_item=item(label="售后服务评分", component="Rating", properties=["count"]))
+        next_run.step.inputs = "再追加一个售后服务评分问题，5星，先不应用"
+        before = deepcopy(host)
+
+        next_result = await self.finish_registered(next_run)
+
+        self.assertEqual(next_result["status"], "completed", next_result)
+        latest = next_result["output"]["form_proposal"]
+        self.assertEqual(latest["status"], "ready", latest)
+        self.assertEqual(latest["baseProposalId"], proposal["proposalId"])
+        self.assertEqual(latest["mode"], "replace_empty_form")
+        self.assertEqual(latest["contractVersion"], original["contractVersion"])
+        self.assertEqual(len(latest["actions"]), 12)
+        self.assertEqual(latest["actions"][:11], proposal["actions"])
+        self.assertEqual(latest["actions"][11]["payload"]["props"]["count"], 5)
+        self.assertRegex(latest["actions"][11]["payload"]["props"]["name"], r"^shfwpf_[a-z0-9]{4}$")
+        self.assertEqual(host, before)
+        next_run.step.clarification.request.assert_not_awaited()
+        next_run.step.event_publisher.assert_awaited_once()
 
     async def test_registered_property_revision_keeps_before_and_unmodified_action(self):
         from test_component_workflow import item

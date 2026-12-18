@@ -29,6 +29,8 @@ REVISION_RULE = (
     "未修改动作由Python保留，不重新生成或遗漏。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
     "新增建议使用已授权form.add_component及明确target附在同一plan_items，不能把草稿clientRef当作当前画布node_id。"
+    "本轮新增字段未指定数据库字段名称时可省略props.name，由Python按字段标题及宿主规则生成，"
+    "避免当前画布、保留草稿及本批显式名称冲突；不提交空name，不重新命名旧建议。"
     "当前真实画布为空且有有效pending的replace_empty_form草稿时，用户以field_change继续向该表单新增字段，应选用该草稿并追加；"
     "明确要求form_creation创建另一张表单时不消费这份无关草稿。"
     "保留本轮真实授权、完整快照及最终确认；只讨论规则或另起新需求时不填写draft_revision。"
@@ -184,6 +186,31 @@ def revision_items(slots, items, context):
         for index, action in enumerate(actions, targets[0]["index"]):
             action["payload"]["target"]["index"] = index
     additions = [deepcopy(item) for item in items if item.get("capability") != "proposal.begin"]
+    from .components import CREATION_COMPONENTS
+    from .creation import requires_name
+    from .field_names import generate_field_name
+    from .proposal import _existing_field_names
+
+    payloads = [action["payload"] for action in actions if action["action"] == "form.add_component"]
+    payloads.extend(item.get("slots", {}).get("payload") for item in additions
+                    if item.get("capability") == "form.add_component")
+    names = _existing_field_names(context)
+    names.update(payload["props"]["name"] for payload in payloads
+                 if isinstance(payload, Mapping) and isinstance(payload.get("props"), Mapping)
+                 and isinstance(payload["props"].get("name"), str))
+    for index, item in enumerate(additions):
+        if item.get("capability") != "form.add_component":
+            continue
+        payload = item.get("slots", {}).get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        component, props = payload.get("componentName"), payload.get("props")
+        if (isinstance(component, str) and component in CREATION_COMPONENTS and requires_name(component)
+                and isinstance(props, Mapping)
+                and "name" not in props and isinstance(props.get("label"), str) and props["label"].strip()):
+            payload["props"] = {**props, "name": generate_field_name(
+                props["label"], component, context, names,
+                answer_key=(original["proposalId"], "revision", index, payload.get("clientRef")))}
     return original, actions, [*(action_item(action) for action in actions), *additions]
 
 

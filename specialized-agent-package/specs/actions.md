@@ -20,6 +20,8 @@
 
 例如只把姓名改为名字，内部更新为 `{action_id:原动作ID,payload:{props:{label:"名字"}}}`。合并只到 `props` 项这一层，数组和复合配置值整体替换并复验，不递归补全子配置、不把 `null` 当作省略或删除；显式非法值、空补丁、未知属性和本来就不完整的原草稿仍拒绝。该调整仅影响Agent内部IR，最终提案仍输出完整actions，ai-chat与宿主Apply协议不变。
 
+续改中本轮追加的 `form.add_component` 若需要数据库字段名称且未提交 `props.name`，在副本中复用现有字段命名器补齐后再整批编译，用户不必先应用旧方案或填写内部名称。生成名避开当前画布、所有保留动作（含未勾选项）及本批显式名称，绑定原提案与稳定新增项以保持重放一致。只补未提交的名称；显式空串、null或非法名称不改写，保留旧动作缺少名称仍拒绝，辅助组件不自动生成名称。不扩展创建授权、动作／字段数量、位置或Apply协议；下一轮继续以最新完整待确认草稿为唯一基准。
+
 Python复验快照指纹、目标、revision、pending状态和动作结构后，整批走现有新增/语义属性/统一变更校验，重新计算展示与真实before；原before与现值不一致拒绝。原依赖保留；移除被依赖动作拒绝；仅整批纯新增、root index连续且独立时重算移除后的下标，复杂位置或混合删除子集拒绝。移除所有建议返回带baseProposalId的no_change，消费端据此停用对应旧卡并清除该草稿，不生成form.remove_component；普通无关联no_change不清除其他待确认草稿。指纹不授权、不替代宿主Apply复验，历史身份也不成为当前节点。
 
 空白画布上的新建续改只允许纯新增，仍输出form_agent_proposal.v1/replace_empty_form/shared.form-create-confirm；已有画布续改仍输出form_change_proposal.v1/append/shared.form-change-confirm。本轮真实双确认、原子/动作版本、目录及语义新增授权保持，mode不随模型自行切换。输出仍为 `{form_proposal:proposal}`，可选 `snapshotFingerprint` 与 `baseProposalId` 仅为基准关联元数据，唯一actions不变。copy操作重新读取真实来源；事务undo草稿不进入此续改路径。组件转换仍受既有转换澄清与绑定/引用校验，不视为草稿编辑自动授权。
