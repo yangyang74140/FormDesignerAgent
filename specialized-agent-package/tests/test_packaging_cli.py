@@ -1,9 +1,8 @@
-"""Keep cached test results bound to all packaging and regression inputs."""
+"""Package without running regression tests or accessing their legacy cache."""
 
 from contextlib import contextmanager, redirect_stdout
 import importlib.util
 import io
-import json
 import os
 from pathlib import Path
 import platform
@@ -15,21 +14,21 @@ import zipfile
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "package_agent.py"
-SPEC = importlib.util.spec_from_file_location("form_agent_packaging_cache_tests", SCRIPT)
+SPEC = importlib.util.spec_from_file_location("form_agent_packaging_cli_tests", SCRIPT)
 PACKAGING = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PACKAGING)
 
 
-class PackagingCacheTests(unittest.TestCase):
+class PackagingCommandTests(unittest.TestCase):
     def setUp(self):
         self.stdout = io.StringIO()
         redirect = redirect_stdout(self.stdout)
         redirect.__enter__()
         self.addCleanup(redirect.__exit__, None, None, None)
         # platform.platform() can itself invoke subprocess.run on macOS; do that
-        # before mocking the packaging test runner.
+        # before checking that packaging never starts the test runner.
         platform.platform()
-        temporary = tempfile.TemporaryDirectory(prefix="form-agent-cache-test-")
+        temporary = tempfile.TemporaryDirectory(prefix="form-agent-cli-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / "specialized-agent-package"
@@ -67,9 +66,8 @@ class PackagingCacheTests(unittest.TestCase):
         return PACKAGING.validation_fingerprint(self.root, self.source)
 
     @contextmanager
-    def successful_tests(self):
-        with patch.object(PACKAGING.subprocess, "run") as run:
-            run.return_value = subprocess.CompletedProcess([], 0)
+    def without_tests(self):
+        with patch.object(PACKAGING.subprocess, "run", side_effect=AssertionError("Unexpected test runner")) as run:
             yield run
 
     def test_fingerprint_tracks_contents_paths_and_all_regression_inputs(self):
@@ -127,35 +125,29 @@ class PackagingCacheTests(unittest.TestCase):
         with patch.dict(os.environ, {"PYTHONPATH": "/different/imports"}):
             self.assertNotEqual(baseline, self.fingerprint())
 
-    def test_cache_round_trip_and_invalid_records_are_misses(self):
-        fingerprint = self.fingerprint()
-        self.assertFalse(PACKAGING.read_test_cache(self.cache, fingerprint))
-        PACKAGING.write_test_cache(self.cache, fingerprint)
-        self.assertEqual(json.loads(self.cache.read_text()), {"version": 1, "fingerprint": fingerprint})
-        self.assertTrue(PACKAGING.read_test_cache(self.cache, fingerprint))
-        self.assertFalse(PACKAGING.read_test_cache(self.cache, "different"))
-        for content in ("not json", "null", "[]", "{}", json.dumps({"version": 2, "fingerprint": fingerprint})):
-            with self.subTest(content=content):
-                self.cache.write_text(content, encoding="utf-8")
-                self.assertFalse(PACKAGING.read_test_cache(self.cache, fingerprint))
-
-    def test_first_build_runs_tests_next_build_reuses_and_retest_forces(self):
-        with self.successful_tests() as run:
+    def test_builds_never_run_tests_or_create_a_test_cache(self):
+        with self.without_tests() as run:
             PACKAGING.main([])
-            self.assertEqual(run.call_count, 1)
             self.assertTrue(self.output.is_file())
             PACKAGING.main([])
-            self.assertEqual(run.call_count, 1)
-            PACKAGING.main(["--retest"])
-            self.assertEqual(run.call_count, 2)
+            run.assert_not_called()
+        self.assertFalse(self.cache.exists())
+        self.assertIn("Tests: not run", self.stdout.getvalue())
         with zipfile.ZipFile(self.output) as archive:
             self.assertIn("form_generation/__init__.py", archive.namelist())
             self.assertNotIn("tests/test_example.py", archive.namelist())
 
-    def test_changed_inputs_and_corrupt_cache_rerun_tests(self):
-        with self.successful_tests() as run:
+    def test_changed_inputs_do_not_read_or_rewrite_legacy_test_cache(self):
+        self.write(".cache/form-agent-package/tests.json", "invalid JSON")
+        original_read = Path.read_text
+
+        def read_without_cache(path, *args, **kwargs):
+            if path == self.cache:
+                raise AssertionError("Packaging read the legacy test cache")
+            return original_read(path, *args, **kwargs)
+
+        with self.without_tests() as run, patch.object(Path, "read_text", read_without_cache):
             PACKAGING.main([])
-            expected_calls = 1
             for name in (
                 "specialized-agent-package/agent_definition.py",
                 "specialized-agent-package/tests/test_example.py",
@@ -168,43 +160,31 @@ class PackagingCacheTests(unittest.TestCase):
                     path = self.root / name
                     path.write_text(path.read_text() + " ", encoding="utf-8")
                     PACKAGING.main([])
-                    expected_calls += 1
-                    self.assertEqual(run.call_count, expected_calls)
-            self.cache.write_text("invalid JSON", encoding="utf-8")
-            PACKAGING.main([])
-            self.assertEqual(run.call_count, expected_calls + 1)
+            run.assert_not_called()
+        self.assertEqual(self.cache.read_text(), "invalid JSON")
 
-    def test_failed_tests_leave_previous_archive_and_no_success_cache(self):
+    def test_failed_compression_keeps_previous_archive_and_cleans_temporary(self):
         self.output.write_bytes(b"previous archive")
-        failure = subprocess.CalledProcessError(1, ["unittest"])
-        with patch.object(PACKAGING.subprocess, "run", side_effect=failure):
-            with self.assertRaises(subprocess.CalledProcessError):
+        with self.without_tests(), patch.object(PACKAGING, "write_archive", side_effect=OSError("compression failed")):
+            with self.assertRaisesRegex(OSError, "compression failed"):
                 PACKAGING.main([])
         self.assertFalse(self.cache.exists())
         self.assertEqual(self.output.read_bytes(), b"previous archive")
+        self.assertEqual(list(self.root.glob("*.tmp")), [])
 
-    def test_changes_during_tests_do_not_publish_or_record_success(self):
-        def change_source(*args, **kwargs):
-            self.write("specialized-agent-package/agent_definition.py", "# changed during tests\n")
-            return subprocess.CompletedProcess([], 0)
+    def test_changes_during_compression_do_not_publish(self):
+        original_write = PACKAGING.write_archive
 
-        with patch.object(PACKAGING.subprocess, "run", side_effect=change_source):
-            with self.assertRaises((RuntimeError, ValueError)):
+        def write_and_change(path, contents):
+            original_write(path, contents)
+            self.write("specialized-agent-package/agent_definition.py", "# changed during compression\n")
+
+        with self.without_tests(), patch.object(PACKAGING, "write_archive", side_effect=write_and_change):
+            with self.assertRaisesRegex(RuntimeError, "Sources changed during packaging"):
                 PACKAGING.main([])
         self.assertFalse(self.output.exists())
         self.assertFalse(self.cache.exists())
-
-    def test_failed_retest_invalidates_previous_success_and_keeps_archive(self):
-        with self.successful_tests():
-            PACKAGING.main([])
-        original = self.output.read_bytes()
-        self.assertTrue(self.cache.exists())
-        failure = subprocess.CalledProcessError(1, ["unittest"])
-        with patch.object(PACKAGING.subprocess, "run", side_effect=failure):
-            with self.assertRaises(subprocess.CalledProcessError):
-                PACKAGING.main(["--retest"])
-        self.assertFalse(self.cache.exists())
-        self.assertEqual(self.output.read_bytes(), original)
+        self.assertEqual(list(self.root.glob("*.tmp")), [])
 
     def test_changes_during_archive_validation_keep_existing_zip_and_clean_temporary(self):
         self.output.write_bytes(b"previous archive")
@@ -214,22 +194,22 @@ class PackagingCacheTests(unittest.TestCase):
             original_validate(path)
             self.write("specialized-agent-package/agent_definition.py", "# changed during ZIP validation\n")
 
-        with self.successful_tests(), patch.object(PACKAGING, "validate_archive", side_effect=validate_and_change):
+        with self.without_tests(), patch.object(PACKAGING, "validate_archive", side_effect=validate_and_change):
             with self.assertRaises((RuntimeError, ValueError)):
                 PACKAGING.main([])
         self.assertEqual(self.output.read_bytes(), b"previous archive")
         self.assertFalse(self.cache.exists())
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
-    def test_cache_hit_still_validates_zip_before_replacing_archive(self):
-        with self.successful_tests() as run:
+    def test_every_build_validates_zip_before_replacing_archive(self):
+        with self.without_tests() as run:
             PACKAGING.main([])
             original = self.output.read_bytes()
             with patch.object(PACKAGING, "validate_archive", side_effect=ValueError("invalid ZIP")) as validate:
                 with self.assertRaisesRegex(ValueError, "invalid ZIP"):
                     PACKAGING.main([])
                 validate.assert_called_once()
-            self.assertEqual(run.call_count, 1)
+            run.assert_not_called()
         self.assertEqual(self.output.read_bytes(), original)
 
     def test_relative_output_is_resolved_from_callers_working_directory(self):
@@ -238,7 +218,7 @@ class PackagingCacheTests(unittest.TestCase):
         previous = Path.cwd()
         try:
             os.chdir(caller)
-            with self.successful_tests():
+            with self.without_tests():
                 PACKAGING.main(["--output", "custom.zip"])
         finally:
             os.chdir(previous)
