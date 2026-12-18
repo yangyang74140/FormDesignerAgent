@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import importlib.abc
 import importlib.util
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -52,52 +53,26 @@ class PackagingTests(unittest.TestCase):
                 if name not in omitted:
                     archive.writestr(prefix + name, content)
 
-    def test_oversize_archive_without_7zz_reports_how_to_retry(self):
-        with patch.object(PACKAGING, "MAX_ARCHIVE_SIZE_BYTES", 1), patch.object(
-            PACKAGING.shutil, "which", return_value=None
-        ):
-            with self.assertRaisesRegex(ValueError, "put 7zz on PATH"):
-                PACKAGING.write_archive(self.archive_path, {"manifest.yaml": b"version: 1\n"})
-
-    def test_upload_archive_stays_under_the_platform_size_limit(self):
+    def test_archive_matches_plaintext_source_without_zip_encryption(self):
         self.write_archive()
-        self.assertLess(self.archive_path.stat().st_size, PACKAGING.MAX_ARCHIVE_SIZE_BYTES)
-        PACKAGING.validate_archive(self.archive_path)
+        PACKAGING.validate_archive(self.archive_path, self.contents)
+        with zipfile.ZipFile(self.archive_path) as archive:
+            self.assertTrue(all(not member.flag_bits & 1 for member in archive.infolist()))
 
-    def test_upload_request_includes_multipart_envelope(self):
+    def test_standard_compression_has_no_size_gate_or_external_process(self):
+        contents = {"large.bin": os.urandom(1024 * 1024 + 1)}
+        with patch("subprocess.run", side_effect=AssertionError("Unexpected external compressor")):
+            PACKAGING.write_archive(self.archive_path, contents)
+            PACKAGING.validate_archive(self.archive_path, contents)
+        self.assertGreater(self.archive_path.stat().st_size, 1024 * 1024)
+
+    def test_rejects_zip_encryption_flag(self):
         self.write_archive()
-        boundary = "----WebKitFormBoundary" + "X" * 48
-        filename = "specialized-agent-package-1.3.11.zip"
-        prefix = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-                  'Content-Type: application/zip\r\n\r\n').encode()
-        suffix = f'\r\n--{boundary}--\r\n'.encode()
-        request_size = len(prefix) + self.archive_path.stat().st_size + len(suffix)
-        self.assertLess(request_size, 1024 * 1024, "ZIP-only size checks miss HTTP 413 multipart overhead")
-        self.assertGreaterEqual(1024 * 1024 - self.archive_path.stat().st_size, 32 * 1024)
-
-    def test_archive_budget_reserves_upload_envelope_at_boundary(self):
-        for offset in (-1, 0):
-            with self.subTest(offset=offset):
-                self.write_archive()
-                filename = "padding.bin"
-                overhead = 76 + 2 * len(filename.encode())
-                padding = PACKAGING.MAX_ARCHIVE_SIZE_BYTES + offset - self.archive_path.stat().st_size - overhead
-                self.assertGreater(padding, 0)
-                with zipfile.ZipFile(self.archive_path, "a", compression=zipfile.ZIP_STORED) as archive:
-                    archive.writestr(filename, b"x" * padding)
-                self.assertEqual(self.archive_path.stat().st_size, PACKAGING.MAX_ARCHIVE_SIZE_BYTES + offset)
-                self.assertLess(self.archive_path.stat().st_size, PACKAGING.MAX_UPLOAD_REQUEST_SIZE_BYTES)
-                if offset == 0:
-                    with self.assertRaisesRegex(ValueError, "reserve 32768 bytes for multipart"):
-                        PACKAGING.validate_archive(self.archive_path)
-                else:
-                    PACKAGING.validate_archive(self.archive_path)
-
-    def test_rejects_archive_at_the_platform_size_limit(self):
-        self.write_archive()
-        with zipfile.ZipFile(self.archive_path, "a", compression=zipfile.ZIP_STORED) as archive:
-            archive.writestr("overflow.bin", b"x" * PACKAGING.MAX_ARCHIVE_SIZE_BYTES)
-        with self.assertRaisesRegex(ValueError, "upload archives must be smaller than"):
+        data = bytearray(self.archive_path.read_bytes())
+        flags = data.index(b"PK\x01\x02") + 8
+        data[flags] |= 1
+        self.archive_path.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "ZIP member is encrypted"):
             PACKAGING.validate_archive(self.archive_path)
 
     def test_upload_archive_loads_entrypoint_in_two_revision_namespaces(self):
@@ -229,45 +204,24 @@ class PackagingTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, name):
                             PACKAGING.validate_archive(self.archive_path)
 
-    def test_rejects_syntax_errors_in_archive_members(self):
+    def test_does_not_check_python_syntax(self):
         name = "form_generation/properties.py"
         self.write_archive({name: b"def broken(:\n"})
-        with self.assertRaisesRegex(ValueError, name):
-            PACKAGING.validate_archive(self.archive_path)
+        PACKAGING.validate_archive(self.archive_path)
 
     def test_rejects_extra_parent_directory(self):
         self.write_archive(prefix="specialized-agent-package/")
-        with self.assertRaisesRegex(ValueError, "root"):
-            PACKAGING.validate_archive(self.archive_path)
+        with self.assertRaisesRegex(ValueError, "entries do not match"):
+            PACKAGING.validate_archive(self.archive_path, self.contents)
 
-    def test_rejects_missing_relative_imports(self):
-        for name in (
-            "form_generation/proposal.py",
-            "form_generation/action_rules/component.py",
-            "form_generation/components/__init__.py",
-            "form_generation/components/definitions/__init__.py",
-            "form_generation/components/definitions/NumberPicker.py",
-            "form_generation/components/definitions/RangePicker.py",
-            "form_generation/components/definitions/CascaderSelect.py",
-            "form_generation/components/definitions/Upload.py",
-            "form_generation/components/definitions/CustomText.py",
-            "form_generation/components/definitions/CustomButton.py",
-            "form_generation/components/definitions/Divider.py",
-            "form_generation/components/definitions/ImageUpload.py",
-            "form_generation/components/definitions/Switch.py",
-            "form_generation/components/definitions/CustomParagraph.py",
-            "form_generation/components/definitions/CustomSlider.py",
-            "form_generation/components/definitions/Rating.py",
-            "form_generation/components/definitions/_shared/__init__.py",
-            "form_generation/components/definitions/_shared/helper.py",
-            "form_generation/components/definitions/_shared/text.py",
-            "form_generation/components/definitions/_shared/temporal.py",
-            "form_generation/components/definitions/_shared/choice.py",
-        ):
-            with self.subTest(name=name):
-                self.write_archive(omitted=(name,))
-                with self.assertRaisesRegex(ValueError, name.removesuffix("/__init__.py").removesuffix(".py")):
-                    PACKAGING.validate_archive(self.archive_path)
+    def test_does_not_check_relative_imports(self):
+        self.write_archive(omitted=("form_generation/proposal.py",))
+        PACKAGING.validate_archive(self.archive_path)
+
+    def test_rejects_archive_content_differing_from_read_source(self):
+        self.write_archive({"bootstrap.py": b"# different plaintext\n"})
+        with self.assertRaisesRegex(ValueError, "bootstrap.py: ZIP content does not match"):
+            PACKAGING.validate_archive(self.archive_path, self.contents)
 
     def test_source_collection_includes_nested_rules_and_specs_only(self):
         self.write_archive()

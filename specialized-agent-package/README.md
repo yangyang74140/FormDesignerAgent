@@ -105,7 +105,7 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 1.3.11 ZIP 为1,048,317字节，仅比1 MiB少259字节；只含文件的常见 multipart 封装回放为1,048,596字节，超过1 MiB。截图中的 `package-imports` 返回HTTP 413，与请求体大小超限一致；未取得响应体或网关配置，不将回放假设说成已核验的平台限制，也不把本错误解释为插件编译或版本号校验失败。页面显示的50 MB文件上限不证明中间代理允许同样大小。
 
-现将全量Unihan拼音首字母字典改为码点差分的无损压缩存储（原Unicode许可证保留），运行时还原相同的23组、44,348字符，完整映射SHA-256回归保持不变，不删除字段命名能力、组件、规则、规范或真实能力定义。构建使用1 MiB保守请求预算，为multipart封装预留32 KiB，ZIP须小于992 KiB；新增上传封装和预算边界回归，避免再次交付只差数百字节的临界包。
+现将全量Unihan拼音首字母字典改为码点差分的无损压缩存储（原Unicode许可证保留），运行时还原相同的23组、44,348字符，完整映射SHA-256回归保持不变，不删除字段命名能力、组件、规则、规范或真实能力定义。当时构建曾使用1 MiB保守请求预算，为multipart封装预留32 KiB，要求ZIP小于992 KiB；2026-12-18 用户已取消该本地体积门禁和强压缩，当前仅普通压缩并核对未加密原文，上传体积由实际平台验收。
 
 上传新版 `specialized-agent-package-1.3.12.zip`；保留1.3.11业务修复，旧包不覆盖。更新成功仍须单独发布并确认调用真实新Release；本地全量测试及ZIP导入验证不等于平台实际上传验收。如果新包仍413，应检查该请求响应体及代理的实际请求大小限制，不降低Agent校验、绕过平台限制或重复盲试。
 
@@ -720,7 +720,7 @@ ready、有效契约、匹配 kind、注册组件与当前业务白名单必须�
 
 上传 ZIP 根目录包含 `manifest.yaml`、`bootstrap.py`、`agent_definition.py`、`README.md`、`form_generation/` 及 `specs/`；递归包含动作和组件子包源码、业务规范。发布包不包含 `tests/`、测试数据、`__pycache__/` 或隐藏文件；测试在源码目录运行。升级保持原 `agent_key`、`plugin_key`，提升包版本，通过“更新代码包”上传并重新校验发布。
 
-请使用仓库根目录的 `python3 -B package_agent.py` 生成上传包，避免直接压缩整个源码文件夹。脚本不检查、读取或写入测试缓存，不自动运行回归；功能与平台测试由用户手动执行，打包成功不代表测试通过。手动本地回归使用 `python3 -B -m unittest discover -s specialized-agent-package/tests -q`；`--output /tmp/form-agent.zip` 可指定产物。脚本每次都检查 ZIP 实际字节的 CRC、文本编码、Python 语法和相对导入依赖，不重复解析同一条目；任一失败或运行期间输入变化都不会替换正式产物，并显示压缩校验及总耗时。手动回归中的打包测试直接从 ZIP 原始字节加载两个独立 Revision 的入口，并通过 SDK 接口替身验证注册调用；真实 SDK 的兼容性仍需在平台校验。
+请使用仓库根目录的 `python3 -B package_agent.py` 生成上传包。脚本只按 `manifest.yaml` 的版本进行普通 DEFLATE 压缩，并核对 ZIP 内是未加密的 UTF-8 原文、内容与读入文件一致；不会修改源文件。原文读取、压缩或核对失败时保留旧 ZIP。脚本不运行测试，不检查测试缓存、Python 语法、相对导入、全仓库指纹或 ZIP 体积，不调用 7-Zip；`--output /tmp/form-agent.zip` 可指定产物。测试及上传验收由用户手动执行，打包成功不代表测试通过、平台接受该体积或已经部署。
 
 遇到 `bootstrap_load_failed` 时，应检查 ZIP **内部原始字节**。本机能打开或解压后能执行，不能证明平台拿到的是可执行源码：文件透明加密可能让压缩条目包含 `%TSD-Header-###%`、空字节等二进制内容，导致平台报 `source code string cannot contain null bytes`。这类条目应通过上述脚本从可读取的源码重新打包，不应通过修改相对导入规避。
 
@@ -767,13 +767,13 @@ python3 -B -m unittest discover -s specialized-agent-package/tests -q
 
 宿主待办、context、字段/属性 JSON 示例和最终草稿提交见[三端接入说明](../doc/ai-chat-property-edit-integration.md)。平台仍使用同一个 Pipeline 的 form_agent_proposal.v1 结构化输出通道，内部保留既有 contractVersion；此次只调整业务提案结构，不新增平台接口、事件或 SDK 能力，实际透传仍需联调。
 
-打包默认使用 Python 标准库；超过上传预算时，使用 PATH 中的 `7zz` 进行更强的标准 DEFLATE 压缩，保持文件内容不变：
+打包仅使用 Python 标准库普通 DEFLATE 压缩，不调用外部压缩工具：
 
 ```sh
 python3 package_agent.py
 ```
 
-在仓库根目录执行。脚本不检查测试缓存、不自动运行回归，每次检查最终 ZIP 的 Python 语法、相对导入和内容完整性，按 manifest 当前版本生成上传包；功能测试由用户手动执行。生成或上传不代表三端已部署。上传包根目录为插件入口，不包含测试、缓存或本地资料。
+在仓库根目录执行。脚本按 manifest 当前版本生成 ZIP，仅核对包内文件为未加密原文；测试和上传验收由用户手动执行。生成或上传不代表三端已部署。上传包根目录为插件入口，不包含测试、缓存或本地资料。
 
 
 ### 规则、联动和撤销上下文约定

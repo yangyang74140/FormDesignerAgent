@@ -5,7 +5,6 @@ import importlib.util
 import io
 import os
 from pathlib import Path
-import platform
 import subprocess
 import tempfile
 import unittest
@@ -25,9 +24,6 @@ class PackagingCommandTests(unittest.TestCase):
         redirect = redirect_stdout(self.stdout)
         redirect.__enter__()
         self.addCleanup(redirect.__exit__, None, None, None)
-        # platform.platform() can itself invoke subprocess.run on macOS; do that
-        # before checking that packaging never starts the test runner.
-        platform.platform()
         temporary = tempfile.TemporaryDirectory(prefix="form-agent-cli-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -62,68 +58,23 @@ class PackagingCommandTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
-    def fingerprint(self):
-        return PACKAGING.validation_fingerprint(self.root, self.source)
-
     @contextmanager
     def without_tests(self):
-        with patch.object(PACKAGING.subprocess, "run", side_effect=AssertionError("Unexpected test runner")) as run:
+        with patch.object(subprocess, "run", side_effect=AssertionError("Unexpected test runner")) as run:
             yield run
 
-    def test_fingerprint_tracks_contents_paths_and_all_regression_inputs(self):
-        baseline = self.fingerprint()
-        self.assertRegex(baseline, r"^[a-f0-9]{64}$")
-        self.assertEqual(baseline, self.fingerprint())
+    def test_does_not_read_unrelated_files_or_python_environment(self):
         for name in (
-            "specialized-agent-package/agent_definition.py",
             "specialized-agent-package/tests/test_example.py",
             "specialized-agent-package/tests/fixtures/example.json",
-            "specialized-agent-package/specs/actions.md",
-            "specialized-agent-package/release_config.json",
             "doc/property-context.example.json",
-            "package_agent.py",
-            "package_agent.sh",
-            "sync_component_contracts.py",
             "README.md",
-        ):
-            with self.subTest(name=name):
-                path = self.root / name
-                original = path.read_bytes()
-                metadata = path.stat()
-                path.write_bytes(original + b" ")
-                os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
-                self.assertNotEqual(baseline, self.fingerprint())
-                path.write_bytes(original)
-                self.assertEqual(baseline, self.fingerprint())
-        added = self.write("specialized-agent-package/tests/fixtures/extra.json", "{}")
-        self.assertNotEqual(baseline, self.fingerprint())
-        added.rename(added.with_name("renamed.json"))
-        renamed = self.fingerprint()
-        self.assertNotEqual(baseline, renamed)
-        added.with_name("renamed.json").unlink()
-        self.assertEqual(baseline, self.fingerprint())
-
-    def test_fingerprint_ignores_generated_and_hidden_files(self):
-        baseline = self.fingerprint()
-        for name in (
-            "specialized-agent-package/__pycache__/module.pyc",
-            "specialized-agent-package/.hidden/data.json",
-            "doc/.hidden-example.json",
             ".cache/form-agent-package/tests.json",
-            "specialized-agent-package-1.2.3.zip",
         ):
-            self.write(name, "generated content")
-        self.assertEqual(baseline, self.fingerprint())
-
-    def test_fingerprint_tracks_interpreter_and_python_environment(self):
-        baseline = self.fingerprint()
-        alternate = self.write("alternate-python", "another interpreter")
-        with patch.object(PACKAGING.sys, "executable", str(alternate)):
-            self.assertNotEqual(baseline, self.fingerprint())
-        with patch.object(PACKAGING.sys, "prefix", "/different/venv"):
-            self.assertNotEqual(baseline, self.fingerprint())
-        with patch.dict(os.environ, {"PYTHONPATH": "/different/imports"}):
-            self.assertNotEqual(baseline, self.fingerprint())
+            self.write(name, "\x00")
+        with self.without_tests(), patch.dict(os.environ, {"PYTHONPATH": "/different/imports"}):
+            PACKAGING.main([])
+        self.assertTrue(self.output.is_file())
 
     def test_builds_never_run_tests_or_create_a_test_cache(self):
         with self.without_tests() as run:
@@ -132,7 +83,6 @@ class PackagingCommandTests(unittest.TestCase):
             PACKAGING.main([])
             run.assert_not_called()
         self.assertFalse(self.cache.exists())
-        self.assertIn("Tests: not run", self.stdout.getvalue())
         with zipfile.ZipFile(self.output) as archive:
             self.assertIn("form_generation/__init__.py", archive.namelist())
             self.assertNotIn("tests/test_example.py", archive.namelist())
@@ -172,34 +122,24 @@ class PackagingCommandTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), b"previous archive")
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
-    def test_changes_during_compression_do_not_publish(self):
-        original_write = PACKAGING.write_archive
-
-        def write_and_change(path, contents):
-            original_write(path, contents)
-            self.write("specialized-agent-package/agent_definition.py", "# changed during compression\n")
-
-        with self.without_tests(), patch.object(PACKAGING, "write_archive", side_effect=write_and_change):
-            with self.assertRaisesRegex(RuntimeError, "Sources changed during packaging"):
-                PACKAGING.main([])
-        self.assertFalse(self.output.exists())
-        self.assertFalse(self.cache.exists())
-        self.assertEqual(list(self.root.glob("*.tmp")), [])
-
-    def test_changes_during_archive_validation_keep_existing_zip_and_clean_temporary(self):
+    def test_encrypted_source_keeps_existing_zip_and_cleans_temporary(self):
         self.output.write_bytes(b"previous archive")
-        original_validate = PACKAGING.validate_archive
-
-        def validate_and_change(path):
-            original_validate(path)
-            self.write("specialized-agent-package/agent_definition.py", "# changed during ZIP validation\n")
-
-        with self.without_tests(), patch.object(PACKAGING, "validate_archive", side_effect=validate_and_change):
-            with self.assertRaises((RuntimeError, ValueError)):
+        self.write("specialized-agent-package/agent_definition.py", "%TSD-Header-###%encrypted-source")
+        with self.without_tests():
+            with self.assertRaisesRegex(ValueError, "agent_definition.py"):
                 PACKAGING.main([])
         self.assertEqual(self.output.read_bytes(), b"previous archive")
         self.assertFalse(self.cache.exists())
         self.assertEqual(list(self.root.glob("*.tmp")), [])
+
+    def test_preserves_source_line_endings(self):
+        path = self.source / "bootstrap.py"
+        content = b"# entrypoint\r\n# another line\r\n"
+        path.write_bytes(content)
+        with self.without_tests():
+            PACKAGING.main([])
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual(archive.read("bootstrap.py"), content)
 
     def test_every_build_validates_zip_before_replacing_archive(self):
         with self.without_tests() as run:

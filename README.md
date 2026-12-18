@@ -10,15 +10,9 @@
 
 如果 `package_agent.sh` 是单独下载的附件，先在终端进入仓库根目录，再用 `sh "/附件目录/package_agent.sh"` 运行。脚本会从仓库根目录找到 Python 入口和插件源码。
 
-脚本调用 `package_agent.py`，不检查、读取或写入测试缓存，也不自动运行回归测试。功能及平台测试由用户手动执行；如需本地回归，可单独运行：
+脚本只读取 `specialized-agent-package/manifest.yaml` 的 `version`，使用 Python 标准库普通 DEFLATE 压缩，在仓库根目录生成 `specialized-agent-package-<版本>.zip`；例如 `version: "1.3.33"` 对应 `specialized-agent-package-1.3.33.zip`。沿用插件上传目录结构：入口文件直接位于 ZIP 根目录，包含运行源码与规范，不包含测试、缓存或隐藏文件。
 
-```sh
-python3 -B -m unittest discover -s specialized-agent-package/tests -q
-```
-
-每次使用标准 DEFLATE 重新生成并校验实际 ZIP 的 CRC、UTF-8、Python 语法和相对导入。本地按 1 MiB（1,048,576 字节）上传请求预算预留 32 KiB 的 multipart 封装空间，归档必须小于 992 KiB（1,015,808 字节）。Python 标准库压缩后若超出预算，脚本使用 PATH 中的 7-Zip 命令 `7zz` 进行多轮 DEFLATE，并逐项校验内容不变；缺少 `7zz` 或仍超限时打包失败，保留已有产物。该预算防止 ZIP 本身通过、完整上传请求却超过网关大小限制；不是平台页面所示 50 MB 文件上限，也不代表已核验部署网关配置。按 `specialized-agent-package/manifest.yaml` 中的版本输出根目录下的 `specialized-agent-package-<版本>.zip`。成功后原子替换同版本压缩包；压缩、校验失败或运行期间输入变化时保留已有产物。脚本显示压缩校验及总耗时，打包成功不代表功能测试通过。也可直接运行 `python3 -B package_agent.py`。
-
-手动运行回归测试时若输出 `FAILED (failures=...)`，应检查日志中的 `FAIL`／`ERROR`。更新真实能力基线后应同步文档示例的 `profileRef` 与固定引用测试；行为规则变更也须同步测试数据和预期。
+文件先以 UTF-8 原文读入内存，再写入无密码 ZIP，并回读确认包内内容一致、没有 ZIP 加密标记或已知加密头／二进制源码；不会修改源文件。压缩或原文核对失败时保留旧 ZIP。除此之外不运行测试、不检查测试缓存、不做 Python 语法／导入校验或全仓库指纹扫描，也不限制 ZIP 大小、不调用 7-Zip 强压缩。测试及上传验收由用户手动完成，打包成功不代表测试通过或平台一定接受该体积。也可直接运行 `python3 -B package_agent.py`。
 
 指定输出文件：
 
