@@ -953,6 +953,9 @@ def register_agent(context: Any) -> None:
                 CONVERSATION_CONTEXT_RULE,
                 "读取 requestId、schemaVersion、target、currentSchema、selection、canvas、capabilities 和动作版本",
                 "按用户完整需求规划稳定组件骨架，再逐组件及属性依赖组静态串行生成、澄清并返回平台检查点；不设组件数量上限",
+                "骨架只识别需求与规则范围，不因索引尚未加载、目标属性不属于源组件或需要业务补齐就否定已实现能力。"
+                "未入库字段按本轮props.sourceFieldId判定；已授权转换使用单条form.convert_component，"
+                "源身份与目标类型分开，转换及目标配置同项处理，后续编译与原生澄清决定是否交付。",
                 "规划显式判断业务澄清状态；已识别的含义歧义须提出结构化问题并完成原生问答，"
                 "不能只在计划正文请求确认或被unsupported吞掉；回答不扩展宿主能力，最终应用确认独立。",
                 "可独立完成的需求不因另一项能力缺失被否决；例如移动未授权仍生成独立改名的待确认提案，逐项说明未纳入项及原因，不先询问是否接受仅改名。"

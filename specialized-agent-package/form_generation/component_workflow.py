@@ -57,6 +57,28 @@ _COMPONENT_IR_STATUS_RULE = (
     "规划阶段已单列在independently_unsupported中的独立未支持要求由Python保留并汇总，不要在这里重复输出proposal.unsupported；"
     "当前组仅生成剩余已冻结需求。不能静默遗漏配置、用局部unsupported否决其余独立需求，或在拒绝/无变更状态中夹带配置片段。"
 )
+_PLANNING_CAPABILITY_RULE = (
+    "骨架负责识别完整需求、真实目标和需要加载的规则，不代替逐组件编译器判断最终可执行性。"
+    "host_index.capabilityIndex是本轮真实动作及转换协商摘要，nodes.bindingState来自真实props.sourceFieldId；"
+    "unbound表示未入库，persisted表示已入库，unknown表示绑定值非法。不能用表单已保存、saved、disabledName或缺少saved=false否定未入库字段转换。"
+    "本地已实现新增、已有属性修改/复制/查询/撤销、组件原子转换、受控删除、容器配置和未应用草稿续改；"
+    "只读组件说明与当前值读取授权分开。propertyIndex是识别索引，不是本轮写入白名单；"
+    "索引未加载、源组件没有目标属性、可补齐业务值或需要原生转换确认，不等于功能不支持。"
+    "对本地已有受控路径且没有明确禁止证据的需求，规划原操作并交后续真实规则与完整快照校验；"
+    "只有确定的能力缺失才用unsupported并说明具体要求和依据，不根据历史失败或常识猜测未授权。"
+    "动作未授权、已入库或非法绑定的转换、显式锁、引用、端/布局、接口暂缓及材料完整性仍不能放宽。"
+)
+_CONVERSION_WORK_RULE = (
+    "已有字段改为另一组件使用operation=form_actions、capability=form.convert_component；"
+    "component_name保持源节点真实类型，target_component_name记录目标类型，node_id固定源节点。"
+    "同类组件之间也走此路径，例如Input转Input.TextArea、Radio.Group转SelectSingle；"
+    "目标类型与源类型完全相同则按普通属性修改规划，不删除重建。"
+    "转换和目标配置放同一工作项，properties/confirmed按目标组件语义解释，不能按源组件权限否决。"
+    "Input.TextArea的显示计数器及最大字数使用同一textLengthLimit，例如最多100字为textLengthLimit=100，"
+    "不拆成showLimitHint/textMaxLength。不复制旧props，Python按双方登记规则迁移同名语义属性，"
+    "明确目标配置优先，不能迁移name、身份或绑定。目标行数未定及选择类转换确认由现有原生澄清处理，"
+    "保留转换与配置要求，不在骨架直接拒绝或改成手工操作建议。"
+)
 WORK_PLAN_STEP = "form_work_plan"
 ASSEMBLE_STEP = "form_work_assemble"
 _VERSION = "component-work.v3"
@@ -76,6 +98,8 @@ _ITEM_SCHEMA = {"type": "object", "additionalProperties": False,
         "properties": {"type": "array", "maxItems": 64, "uniqueItems": True,
                        "items": {"type": "string", "minLength": 1}},
         "capability": {"type": "string", "minLength": 1},
+        "target_component_name": {**deepcopy(_NULL_TEXT),
+            "description": "仅组件转换使用；component_name仍是源节点真实类型，此处记录目标组件类型。"},
         "independent": {"type": "boolean", "description": "仅unsupported可用；能力缺失项与其他需求无依赖，可单独说明而不否决其余提案。"},
         "references": {"type": "array", "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "required": ["node_id", "property"],
@@ -128,7 +152,8 @@ class _RoundLimit(ValueError):
 
 class _FragmentMissing(ValueError):
     def __init__(self, item, group_index, missing, seen):
-        rules = get_component_rules(item["component_name"]) if item["component_name"] in PROPERTY_COMPONENTS else None
+        component = item.get("target_component_name") or item["component_name"]
+        rules = get_component_rules(component) if component in PROPERTY_COMPONENTS else None
         from .creation import BASIC_PROPERTIES, FIELD_LABELS
         registered = (set(rules.properties) if rules else set()) | (BASIC_PROPERTIES if item["operation"] == "create" else set())
         labels = [(rules.property_metadata(prop).get("label") if rules else None) or FIELD_LABELS.get(prop, prop)
@@ -137,7 +162,7 @@ class _FragmentMissing(ValueError):
             labels.append("未登记配置")
         super().__init__(f'当前组件工作组遗漏明确要求的配置（{"、".join(labels)}），不能当作部分完成。')
         self.diagnostic = {"code": "FORM_COMPONENT_FRAGMENT_MISSING", "validationRevision": "creation-gaps.v2",
-            "itemId": item["itemId"], "componentName": item["component_name"], "operation": item["operation"],
+            "itemId": item["itemId"], "componentName": component, "operation": item["operation"],
             "groupIndex": group_index, "missingProperties": sorted(missing & registered),
             "providedProperties": sorted(seen & registered), "unknownPropertyCount": len(missing - registered)}
 
@@ -309,8 +334,9 @@ def _item_property(item, prop):
         return canonical_property(prop)
     if item["operation"] == "create" and prop == "title":
         prop = "label"
-    if item.get("component_name") in PROPERTY_COMPONENTS:
-        return get_component_rules(item["component_name"]).canonical_property(prop)
+    component = item.get("target_component_name") or item.get("component_name")
+    if component in PROPERTY_COMPONENTS:
+        return get_component_rules(component).canonical_property(prop)
     return prop
 
 
@@ -486,12 +512,21 @@ def _canonical_item(value, host, index):
         raise ValueError("仅独立的未支持需求可标记independent，不能借此放宽可执行组件校验。")
     nodes = node_index(host.get("currentSchema", {}))
     node_id = item["node_id"]
+    target = item.get("target_component_name")
+    if target:
+        if item["operation"] != "form_actions" or item.get("capability") not in (None, "form.convert_component"):
+            raise ValueError("目标组件类型只能用于原子组件转换，不能借属性修改切换类型。")
+        item["capability"] = "form.convert_component"
     if node_id:
         if node_id not in nodes:
             raise ValueError("组件骨架引用不存在的节点，不能猜测身份。")
         actual = nodes[node_id]["componentName"]
         if item["operation"] != "create" and item["component_name"] not in (None, actual):
-            raise ValueError("组件骨架类型与真实节点不一致。")
+            if item["operation"] != "form_actions" or item.get("capability") != "form.convert_component":
+                raise ValueError("组件骨架类型与真实节点不一致。")
+            if target not in (None, item["component_name"]):
+                raise ValueError("组件骨架的转换目标不一致。")
+            item["target_component_name"] = item["component_name"]
         if item["operation"] != "create":
             item["component_name"] = actual
             _normalize_planned_option_default(item, nodes[node_id])
@@ -714,8 +749,9 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
         data["mode"] = pending_proposal(host, data["base_proposal_id"])["mode"]
         data["revisionScope"] = resolve_scope({
             "base_proposal_id": data["base_proposal_id"],
-            "components": list(dict.fromkeys(item["component_name"] for item in data["items"] if item["component_name"])),
-            "properties": [{"component_name": item["component_name"], "property": prop}
+            "components": list(dict.fromkeys(name for item in data["items"]
+                for name in (item["component_name"], item.get("target_component_name")) if name)),
+            "properties": [{"component_name": item.get("target_component_name") or item["component_name"], "property": prop}
                            for item in data["items"] if item["component_name"] and item["operation"] != "form_config"
                            for prop in item["properties"]] + [
                 {"component_name": node_index(host["currentSchema"])[ref["node_id"]]["componentName"],
@@ -866,7 +902,8 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
                     **({"document_evidence": deepcopy(document_evidence)} if document_evidence is not None else {})},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": plan_schema}], compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, REVISION_RULE,
+        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
+            _PLANNING_CAPABILITY_RULE, _CONVERSION_WORK_RULE, REVISION_RULE,
             EXCEL_MATERIAL_RULE,
             "只输出form.work.plan及其slots，包含summary/request_intent/mode/items/clarification_required；附件需求另填excel_source、json_source或document_source，明确表单名保留在可选title。普通需求items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。来源由Python提取时items可为空，不重复生成字段；仅有业务问题时也可为空，但必须填写真实question。既无来源又无业务问题时items至少包含一项，不能只返回执行计划。不能输出schema/actions或执行任何写入。",
             "clarification_required必须显式填写：识别到业务歧义或尚未回答的用户确认要求时为true，"
@@ -877,7 +914,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
             "用户明确要求对多个已有字段统一设置必填时，每个目标字段都规划为property_changes并列出required，包括尚未确认支持性的目标；Python解析真实节点后逐字段检查。不得因单个字段不支持、被锁定或缺少本轮授权而把整批标为unsupported，也不得为这些字段绕过授权生成动作。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
             "用户承接、修改或移除未应用提案建议时，base_proposal_id选择host_index.proposalDraft的真实proposalId；items只列本次相关要求和需要读取的规则，未修改动作由Python保留。若真实画布为空、存在有效pending的replace_empty_form草稿，且用户按field_change继续新增字段，必须按该完整草稿追加，不再询问是否准备空白表单；Python会在此严格条件下补绑基准，确保最终保留原动作并合入新增动作。明确新建另一张表单时request_intent=form_creation，不消费无关草稿。仅问这份提案有哪些字段、拟配置或选择理由时，同样选择该基准，items仅用no_change，request_intent=other，由后续只读步骤结合完整草稿回答，requirements保留用户问题而不是猜测答案；不是component_description或property_query。泛问组件规则仍用component_description且不选基准；问当前画布值仍用property_query，不把未应用值当作当前值。草稿新增节点仍不是画布已有节点，node_id填null，不把clientRef或actionId放入node_id；模式继承完整草稿。新需求、纯规则说明或修改已应用画布时省略base_proposal_id，不消费无关草稿。",
-            "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。已有属性的面板选项使用已登记的真实value，不能把中文label当编码；描述显示方式平铺=text、问号=icon，不猜未登记映射。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property仅使用propertyIndex中的正式属性语义键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements保留工作项完整要求；仅将模型明确标记为独立的unsupported需求从可执行项中分离，原文和独立拒绝项共同保留全部要求，不因能力不足静默删除。属性键按propertyIndex识别，创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config，不能扫写全部字段。",
+            "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。已有属性的面板选项使用已登记的真实value，不能把中文label当编码；描述显示方式平铺=text、问号=icon，不猜未登记映射。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property优先使用propertyIndex中的正式语义键，也可保留准确的面板名称或已登记别名，由Python按当前组件规则归一；新增或转换目标不在画布而未加载索引时，保留完整业务要求并在后续加载目标规则，不据此拒绝，不猜内部叶子键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements保留工作项完整要求；仅将模型明确标记为独立的unsupported需求从可执行项中分离，原文和独立拒绝项共同保留全部要求，不因能力不足静默删除。创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config，不能扫写全部字段。",
             "已有数字字段的最小值、最大值及对应开关、提示是一项numericRange，properties只列numericRange。confirmed可用minEnable/min/minMessage/maxEnable/max/maxMessage记录明确的子项值，这些不是独立修改权限；不要把只改一侧的部分范围冻结为整个范围。",
             "已有单选/多选字段设置默认值时，confirmed保留用户实际说出的选项名称或明确保存值；单选是字符串，多选是字符串数组。规划索引不含选项，不把名称猜成编码或序号。选项未同时修改时，Python基于绑定字段的真实选项解析后再冻结。",
             "无表单仍按用户原意给request_intent。仅字段操作=field_change，后续先原生确认才准备草稿；form_creation不需重复场景确认。用途或字段范围未定可填question并保留完整已知要求，由独立回答解释步骤补齐计划，不把平台task_plan当成用户要求。",
@@ -1178,7 +1215,7 @@ async def _replan(context, domain_rule):
                     current["completedGroups"] = 0
                     current["status"] = "pending"
                     updated["items"].insert(min(previous_index, len(updated["items"])), current)
-                for key in ("component_name", "name"):
+                for key in ("component_name", "name", "target_component_name"):
                     if previous.get(key) and current.get(key) not in (None, previous[key]):
                         if (key == "component_name"
                                 and previous["operation"] == current["operation"] == "create"
@@ -1317,12 +1354,15 @@ async def _identity(context, component_index):
 
 def _scope(item, group, host):
     nodes = node_index(host.get("currentSchema", {}))
-    properties = [{"component_name": item["component_name"], "property": prop} for prop in group]
+    target = item.get("target_component_name")
+    component = target or item["component_name"]
+    properties = [{"component_name": component, "property": prop} for prop in group]
     ids = [item["node_id"]] if item.get("node_id") else []
     for reference in item.get("references", []):
         ids.append(reference["node_id"])
         properties.append({"component_name": nodes[reference["node_id"]]["componentName"], "property": reference["property"]})
-    scope = resolve_scope({"components": [item["component_name"]] if item.get("component_name") else [],
+    scope = resolve_scope({"components": list(dict.fromkeys(
+        name for name in (item.get("component_name"), target) if name)),
         "properties": [] if item["operation"] == "form_config" else properties,
         "node_ids": list(dict.fromkeys(ids)), "form_properties": group if item["operation"] == "form_config" else [],
         "knowledge_only": item["operation"] == "component_description"}, host)
@@ -1336,6 +1376,9 @@ def _scope(item, group, host):
 
 def _visible_host(host, scope, item):
     visible = model_host_context(host, scope)
+    target = item.get("target_component_name")
+    if target in PROPERTY_COMPONENTS and target in visible["capabilities"]["components"]:
+        visible["capabilities"]["components"][target]["propertyIndex"] = get_component_rules(target).property_name_index()
     allowed_nodes = set(scope["node_ids"])
     visible["currentSchema"]["fields"] = [
         node for node in visible["currentSchema"]["fields"] if node.get("id") in allowed_nodes]
@@ -1632,6 +1675,27 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
             from .host import target_node_id
             if target_node_id(slots.get("payload", {}), host) != item.get("node_id"):
                 raise ValueError("生命周期动作越出本次固定目标。")
+            if item.get("target_component_name"):
+                if capability != "form.convert_component":
+                    raise ValueError("转换工作项不能改用其他生命周期动作。")
+                payload = slots["payload"]
+                target = payload.get("componentName", payload.get("targetComponentName"))
+                if target != item["target_component_name"]:
+                    raise ValueError("转换片段改写了骨架明确的目标组件类型。")
+                rules = get_component_rules(target)
+                props = payload.setdefault("props", {})
+                if not isinstance(props, dict):
+                    raise ValueError("转换目标配置必须为对象。")
+                normalized = {}
+                for key, value in props.items():
+                    prop = rules.canonical_property(key)
+                    if prop in normalized:
+                        raise ValueError("转换目标配置不能通过别名重复填写。")
+                    normalized[prop] = value
+                for prop, value in _known_values(item).items():
+                    normalized.setdefault(prop, deepcopy(value))
+                payload["props"] = normalized
+                seen.update(normalized)
     missing = set(group) - seen
     if item["operation"] == "create" and group_index == 0:
         if item["component_name"] in OPTION_COMPONENTS:
@@ -1653,7 +1717,11 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                 "summary": "当前组件仍缺少业务配置，尚未完成。",
                 "question": f'请补充“{item["label"]}”的{labels}。'}}]
             entries = states + entries
-    if not states and missing and item["operation"] in {"create", "property_changes", "property_query", "form_config"}:
+    if item.get("target_component_name"):
+        from .conversion import CONVERSION_QUESTIONS
+        missing.difference_update(CONVERSION_QUESTIONS.get(item["target_component_name"], {}))
+    if not states and missing and (item["operation"] in {"create", "property_changes", "property_query", "form_config"}
+                                  or item.get("target_component_name")):
         raise _FragmentMissing(item, group_index, missing, seen)
     if item["operation"] == "form_config":
         known = _known_values(item)
@@ -1681,6 +1749,8 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
             actual.update({rules.canonical_property(key): value for key, value in slots.get("props", {}).items()})
         elif entry["capability"] == "form.update_form_config":
             actual.update(slots["payload"]["changes"])
+        elif entry["capability"] == "form.convert_component":
+            actual.update(slots["payload"].get("props", {}))
         elif entry["capability"] == "form.property.change":
             if slots["property"] in known and slots.get("operation") != "set":
                 raise ValueError("片段不能用其他操作替换已冻结的明确值。")
@@ -1842,6 +1912,8 @@ async def _generate_group(context, component_index, group_index, domain_rule):
             input_data={"user_input": deepcopy(data["original_input"]), "component_work": {
                 "itemId": item["itemId"], "label": item["label"], "component_name": item["component_name"],
                 "node_id": item["node_id"], "operation": item["operation"], "requirements": item["requirements"],
+                **({"target_component_name": item["target_component_name"]}
+                   if item.get("target_component_name") else {}),
                 "properties": group, "confirmed": deepcopy(item["confirmed"]), "completed_fragments": item["fragments"],
                 "completed_field": item.get("field"),
                 "skipped_properties": deepcopy(item.get("skippedProperties", []))},
@@ -1851,6 +1923,7 @@ async def _generate_group(context, component_index, group_index, domain_rule):
             allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
             compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
                 *(property_request["prompt_rules"] if property_request else []),
+                _CONVERSION_WORK_RULE,
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。完整原文用于保留约束，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
                 "新增首组仅一个form.field.define部分字段；client_ref由Python稳定分配，不输出client_ref。基础label/name/required/placeholder/options只放slots同名槽位，不能放入properties或props；扩展properties只能使用菜单中真实声明的语义键和值约束，不在多个位置重复写同一配置。标题和具体类型已知时必须原样保留，未知留空交原生业务补齐；不能猜required=false、真实options或复杂默认值。name仅明确数据库字段名称时原样提供，否则Python按最终标题生成。后续组仅form.field.define.slots.properties片段，不新增第二个字段、不改已完成值。",
                 "已有节点每个当前属性一条form.property.change，固定node_id；copy只使用本轮明确加载的真实source_node_id/source_property。复合语义不能拆底层叶子或任意切组，属性依赖在当前组或前序配置；全部完成后才使用完整最新宿主整批校验。",

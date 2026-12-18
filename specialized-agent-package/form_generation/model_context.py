@@ -52,10 +52,14 @@ def _conversation_context(context: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
+    from .action_rules import ACTION_KINDS
+    from .persistence import binding_state
     from .proposal import normalize_host_context
     from .form_config import property_index
     context = normalize_host_context(context)
-    catalog = component_catalog(context.get("capabilities"))
+    caps = context.get("capabilities", {})
+    catalog = component_catalog(caps)
+    policies = context.get("nodePolicies", {})
     nodes = []
     canvas_components = set()
     for node_id, node in node_index(context.get("currentSchema", {})).items():
@@ -63,10 +67,22 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
         component = node.get("componentName")
         if isinstance(component, str):
             canvas_components.add(component)
+        policy = policies.get(node_id, {})
         nodes.append({"nodeId": node_id, "componentName": component,
+                      "bindingState": binding_state(node, context),
+                      "policy": {key: deepcopy(policy[key]) for key in (
+                          "canRead", "canModify", "canRemove", "canConvert",
+                          "lockedProperties", "readOnlyProperties") if key in policy},
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
             **_conversation_context(context),
+            "capabilityIndex": {
+                "actions": [name for name in caps.get("actions", [])
+                            if name in ACTION_KINDS or name == "form.apply_property_change"],
+                "componentConversion": {key: deepcopy(caps["componentConversion"][key])
+                    for key in ("contractVersion", "atomic")
+                    if key in caps.get("componentConversion", {})},
+            },
             "formPropertyIndex": property_index(),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
                 "hostDeclared": name in catalog and catalog[name].get("supported") is not False,

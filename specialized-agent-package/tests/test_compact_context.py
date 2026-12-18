@@ -271,6 +271,24 @@ class CompactContextTests(unittest.TestCase):
         self.assertNotIn("propertyIndex", components["DatePicker"])
         self.assertLess(size(visible), 12000)
 
+    def test_requirement_index_exposes_real_binding_and_conversion_negotiation(self):
+        for source, expected in ((None, "unbound"), (0, "unbound"),
+                                 ("saved-field", "persisted"), (False, "unknown")):
+            with self.subTest(source_field_id=source):
+                host = compact_host()
+                host["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = source
+                host["currentSchema"]["fields"][0].update(saved=True, disabledName=True)
+                host["nodePolicies"]["n1"]["canConvert"] = True
+                before = deepcopy(host)
+                visible = MODEL.requirement_context(host)
+                self.assertEqual(visible["nodes"][0]["bindingState"], expected)
+                self.assertTrue(visible["nodes"][0]["policy"]["canConvert"])
+                index = visible["capabilityIndex"]
+                self.assertIn("form.convert_component", index["actions"])
+                self.assertEqual(index["componentConversion"], {
+                    "contractVersion": "component_replacement.v1", "atomic": True})
+                self.assertEqual(host, before)
+
     def test_compound_schema_is_loaded_from_local_contract(self):
         host = compact_host()
         scope = {"components": ["Input"], "properties": [{"component_name": "Input", "property": "formatValidation"}], "node_ids": ["n1"]}

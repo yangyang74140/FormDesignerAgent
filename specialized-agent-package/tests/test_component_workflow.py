@@ -3326,6 +3326,120 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         result = await self.run_step(run, workflow.WORK_PLAN_STEP)
         self.assertEqual(result["status"], "failed", result)
 
+    async def test_conversion_plan_loads_target_rules_and_keeps_requested_configuration(self):
+        from test_conversion_guidance import conversion_context
+        for component, target, limit in (
+                ("Input", "Input.TextArea", "textLengthLimit"),
+                ("Input.TextArea", None, "显示计数器")):
+            with self.subTest(planned_component=component):
+                context = conversion_context()
+                context["currentSchema"]["fields"][0].update(saved=True, disabledName=True)
+                context["nodePolicies"]["existing"].update(saved=True, bindingState="persisted")
+                original = deepcopy(context)
+                work = item("form_actions", "申请说明", component, "existing",
+                    [limit, "rows"], capability="form.convert_component",
+                    confirmed=[{"property": limit, "value": 100}, {"property": "rows", "value": 6}],
+                    **({"target_component_name": target} if target else {}))
+                run = self.runner(plan(work), [fragment("form.convert_component", payload={
+                    "nodeId": "existing", "componentName": "Input.TextArea", "props": {}})], context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(len(proposal["actions"]), 1)
+                action = proposal["actions"][0]
+                self.assertEqual(action["action"], "form.convert_component")
+                self.assertEqual(action["payload"]["props"]["textLengthLimit"], 100)
+                self.assertEqual(action["payload"]["props"]["rows"], 6)
+                self.assertNotIn("name", action["payload"]["props"])
+                index = run.calls[0]["input_data"]["host_index"]
+                self.assertIn("form.convert_component", index["capabilityIndex"]["actions"])
+                self.assertEqual(index["nodes"][0]["bindingState"], "unbound")
+                self.assertTrue(index["nodes"][0]["policy"]["canConvert"])
+                generated = run.calls[1]["input_data"]
+                self.assertEqual(generated["component_work"]["component_name"], "Input")
+                self.assertEqual(generated["component_work"]["target_component_name"], "Input.TextArea")
+                target_rules = generated["host_context"]["capabilities"]["components"]["Input.TextArea"]["properties"]
+                self.assertIn("textLengthLimit", target_rules)
+                self.assertNotIn("defaultValue", target_rules)
+                self.assertEqual(run.step.clarification.request.await_count, 0)
+                self.assertEqual(context, original)
+
+    async def test_conversion_target_survives_business_replanning(self):
+        from test_conversion_guidance import conversion_context
+        initial = item("form_actions", "申请说明", "Input", "existing",
+            ["textLengthLimit", "rows"], capability="form.convert_component",
+            target_component_name="Input.TextArea", confirmed=[
+                {"property": "textLengthLimit", "value": 100}, {"property": "rows", "value": 4}])
+        answered = item("form_actions", "申请说明", "Input", "existing",
+            ["descriptionDisplay"], capability="form.convert_component",
+            confirmed=[{"property": "descriptionDisplay", "value": "icon"}])
+        run = self.runner(plan(initial, question="描述信息用什么方式显示？"),
+            [plan(answered), fragment("form.convert_component", payload={
+                "nodeId": "existing", "componentName": "Input.TextArea", "props": {}})],
+            context=conversion_context(), answers=[{"kind": "text", "text": "问号"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        props = proposal["actions"][0]["payload"]["props"]
+        self.assertEqual(props["textLengthLimit"], 100)
+        self.assertEqual(props["rows"], 4)
+        self.assertEqual(props["descriptionDisplay"], "icon")
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+
+    async def test_conversion_target_preserves_native_optional_rows_question(self):
+        from test_conversion_guidance import conversion_context
+        run = self.runner(plan(item("form_actions", "申请说明", "Input", "existing",
+            ["textLengthLimit"], capability="form.convert_component", target_component_name="Input.TextArea",
+            confirmed=[{"property": "textLengthLimit", "value": 100}])),
+            [fragment("form.convert_component", payload={
+                "nodeId": "existing", "componentName": "Input.TextArea", "props": {}})],
+            context=conversion_context(), answers=[{"kind": "text", "text": "4"}])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["rows"], 4)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["textLengthLimit"], 100)
+        self.assertEqual(run.step.clarification.request.await_count, 1)
+
+    async def test_conversion_target_and_requested_properties_cannot_be_silently_changed(self):
+        from test_conversion_guidance import conversion_context
+        for target, props in (("NumberPicker", {}), ("Input.TextArea", {"rows": 4})):
+            with self.subTest(target=target):
+                run = self.runner(plan(item("form_actions", "申请说明", "Input", "existing",
+                    ["textLengthLimit"], capability="form.convert_component", target_component_name="Input.TextArea")),
+                    [fragment("form.convert_component", payload={
+                        "nodeId": "existing", "componentName": target, "props": props})],
+                    context=conversion_context())
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+                if target == "Input.TextArea":
+                    diagnostic = result["diagnostics"][0]
+                    self.assertEqual(diagnostic["componentName"], "Input.TextArea")
+                    self.assertEqual(diagnostic["missingProperties"], ["textLengthLimit"])
+
+    async def test_conversion_plan_still_checks_binding_and_node_authorization(self):
+        from test_conversion_guidance import conversion_context
+        for state, allowed in (("stored-field", True), (False, True), (None, False)):
+            with self.subTest(source_field_id=state, can_convert=allowed):
+                context = conversion_context()
+                context["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = state
+                context["nodePolicies"]["existing"]["canConvert"] = allowed
+                run = self.runner(plan(item("form_actions", "申请说明", "Input", "existing",
+                    capability="form.convert_component", target_component_name="Input.TextArea")),
+                    [fragment("form.convert_component", payload={
+                        "nodeId": "existing", "componentName": "Input.TextArea", "props": {"rows": 4}})],
+                    context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", proposal)
+                self.assertNotIn("actions", proposal)
+                run.step.clarification.request.assert_not_awaited()
+
     async def test_conversion_rows_native_question_preserved_in_final_batch(self):
         from test_conversion_guidance import conversion_context
         context = conversion_context()
