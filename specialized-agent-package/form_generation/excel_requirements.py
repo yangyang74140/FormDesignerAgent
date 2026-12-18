@@ -1,5 +1,6 @@
 """Freeze native XLSX table material into additive field requirements."""
 
+from collections.abc import Mapping
 from copy import deepcopy
 import re
 
@@ -18,6 +19,30 @@ EXCEL_MATERIAL_RULE = (
     "必须保留选定范围内每一条非空数据行及其来源顺序；不能因为字段标题以“示例：”开头就自行删除、跳过或判为模板示例。"
     "只有原生解析结果明确标记该行非数据，或用户明确排除该行时才可不导入。字段长度是来源信息，不是必填配置，不得要求补长度才能生成。"
 )
+
+_EXCEL_REFERENCE = re.compile(
+    r"(?:根据|依据|按照|基于|参考|读取|解析|提取|处理|导入|使用|只用|仅用).{0,40}"
+    r"(?:\.xlsx(?![A-Za-z0-9_.])|(?:excel|xlsx)(?![A-Za-z0-9_])|工作表|主表)|"
+    r"(?:\.xlsx(?![A-Za-z0-9_.])|(?:excel|xlsx)(?![A-Za-z0-9_])).{0,24}"
+    r"(?:生成|创建|整理|转换|提取|导入)",
+    re.IGNORECASE,
+)
+
+
+def requests_excel_material(value):
+    """Recognize source requests, not an Upload field's allowed file formats."""
+    if isinstance(value, str):
+        return bool(re.search(r"表单|字段", value) and _EXCEL_REFERENCE.search(value))
+    if isinstance(value, Mapping):
+        return "excel_source" in value or any(
+            requests_excel_material(child) for key, child in value.items()
+            if key not in {"json_source", "document_evidence", "documentEvidence", "task_plan",
+                           "tool_requirement_summary", "resume_component_workflow", "previous_plan"}
+        )
+    if isinstance(value, list):
+        return any(requests_excel_material(child) for child in value)
+    return False
+
 
 SOURCE_SCHEMA = {
     "type": "object", "additionalProperties": False,

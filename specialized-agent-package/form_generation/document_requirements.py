@@ -12,7 +12,7 @@ _DOCUMENT_EXTENSIONS = re.compile(
     re.IGNORECASE,
 )
 _DOCUMENT_REFERENCE = re.compile(
-    r"(?:根据|依据|按照|基于|参考|读取|解析|识别|提取|上传).{0,16}"
+    r"(?:根据|依据|按照|基于|参考|读取|解析|识别|提取).{0,16}"
     r"(?:文档|文件|附件|图片|照片|截图|扫描件|扫描文件)|"
     r"(?:文档|文件|附件|图片|照片|截图|扫描件).{0,16}"
     r"(?:内容|表单|生成|创建|整理|转换|提取|识别|需求)|"
@@ -39,7 +39,8 @@ def requests_document_evidence(value) -> bool:
             strings.append(item)
         elif isinstance(item, Mapping):
             for child_key, child in item.items():
-                if child_key not in {"document_evidence", "documentEvidence", "resume_component_workflow"}:
+                if child_key not in {"document_evidence", "documentEvidence", "resume_component_workflow",
+                                     "previous_plan"}:
                     collect(child)
         elif isinstance(item, list):
             for child in item:
@@ -62,7 +63,7 @@ def explicitly_references_document_or_image(value) -> bool:
         elif isinstance(item, Mapping):
             for child_key, child in item.items():
                 if child_key not in {"excel_source", "json_source", "document_evidence",
-                                     "documentEvidence", "resume_component_workflow"}:
+                                     "documentEvidence", "resume_component_workflow", "previous_plan"}:
                     collect(child)
         elif isinstance(item, list):
             for child in item:
