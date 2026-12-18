@@ -365,6 +365,193 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不完整", proposal["summary"])
         self.assertEqual(run.step.document_evidence.read.await_count, 1)
 
+    async def test_document_refusal_names_each_blocking_requirement_in_final_answer(self):
+        blockers = ["申请人签字：当前材料无法确定是手写签名还是普通文本。",
+                    "工作交接：未确定是否拆分交接人和联系电话。"]
+        for status in ("ready", "unsupported"):
+            with self.subTest(status=status):
+                reason = "仍需明确下列配置，不能按当前解释生成。"
+                source = {"status": status, "coverage_assessment": "complete", "fields": [{
+                    "field": {"label": "姓名", "component_name": "Input"}, "source_text": "姓名",
+                }], "unsupported_requirements": blockers, "reason": reason}
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                    document_evidence={"status": "complete", "coverage": {"complete": True},
+                                       "messages": [{"role": "assistant", "content": "姓名、申请人签字、工作交接"}]})
+                run.step.inputs = "解析请假申请单.docx并追加字段数据"
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", result)
+                self.assertNotIn("actions", proposal)
+                for detail in [reason, *blockers]:
+                    self.assertIn(detail, proposal["summary"])
+                    self.assertTrue(any(detail in diagnostic["message"] for diagnostic in proposal["diagnostics"]))
+
+    async def test_document_scope_answer_excludes_confirmed_requirements_not_selected_fields(self):
+        labels = ["姓名", "工号", "部门", "职务", "联系电话", "入职日期", "请假类型",
+                  "请假事由", "开始时间", "结束时间", "备注", "申请日期"]
+        extra_labels = ["请假天数", "工作交接", "申请人签字"]
+        blocker = "申请人签字：无法确定手写签名还是普通文本。"
+        fields = [{"field": {"label": label, "component_name": "Input", "required": False},
+                   "source_text": label + "（非必填）"}
+                  for label in labels + extra_labels]
+        source = {"status": "needs_clarification", "coverage_assessment": "complete", "fields": fields,
+                  "unsupported_requirements": [blocker], "question": "是否只导入无歧义基础字段，其余暂不导入？"}
+        answer = "只导入无歧义基础字段：" + "、".join(labels) + "；其余暂不导入"
+        selected = deepcopy(source)
+        selected.update(status="ready", fields=fields[:len(labels)],
+                        excluded_requirements=[{"requirement": requirement, "clarification_answer": answer}
+                                               for requirement in [*extra_labels, blocker]])
+        selected.pop("question")
+        for blank, initially_ready in ((False, False), (True, False), (False, True)):
+            with self.subTest(blank=blank, initially_ready=initially_ready):
+                context = host()
+                if blank:
+                    context["canvas"]["isBlank"] = True
+                    context["currentSchema"]["fields"] = []
+                    context["nodePolicies"] = {}
+                    context["selection"] = {}
+                initial = deepcopy(source)
+                selected_source = deepcopy(selected)
+                if initially_ready:
+                    initial["status"] = "ready"
+                    initial["unsupported_requirements"] = []
+                    selected_source["unsupported_requirements"] = []
+                    selected_source["excluded_requirements"].pop()
+                mode = "replace_empty_form" if blank else "append"
+                run = self.runner(plan(intent="form_creation", mode=mode,
+                    document_source=initial, question=source["question"]),
+                    [plan(intent="form_creation", mode=mode, document_source=selected_source)],
+                    context=context, answers=[{"kind": "text", "text": answer}],
+                    document_evidence={"status": "complete", "coverage": {"complete": True}, "messages": [
+                        {"role": "assistant", "content": "请假申请单\n" + "\n".join(labels + extra_labels)}]})
+                run.step.inputs = "解析请假申请单.docx并追加字段数据"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], labels)
+                self.assertIn("暂不导入", proposal["summary"])
+                for label in extra_labels:
+                    self.assertIn(label, proposal["summary"])
+                self.assertEqual(run.step.document_evidence.read.await_count, 1)
+                self.assertEqual(len(run.calls), 2)
+                self.assertEqual(len(run.delivered), 1)
+                previous = run.calls[1]["input_data"]["user_input"]["previous_plan"]["document_source"]
+                self.assertEqual(previous["unsupported_requirements"], initial["unsupported_requirements"])
+
+    async def test_failed_generation_followup_is_readonly_without_reopening_document(self):
+        for summary in ("申请人签字：当前不支持手写签名，未生成这批字段。",
+                        "上一条结果仅记录有1项未支持，没有保留具体项，当前无法确定是哪一项。"):
+            with self.subTest(summary=summary):
+                run = self.runner(plan(item("no_change", None, None, requirements=summary), intent="other"),
+                    [], document_evidence={"status": "complete", "messages": []})
+                run.step.inputs = "是哪一项无法完整表达"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "no_change", proposal)
+                self.assertEqual(proposal["summary"], summary)
+                self.assertNotIn("actions", proposal)
+                self.assertNotIn("baseProposalId", proposal)
+                run.step.document_evidence.read.assert_not_awaited()
+                run.step.clarification.request.assert_not_awaited()
+                self.assertEqual(len(run.calls), 1)
+                self.assertTrue(run.calls[0]["include_conversation_context"])
+                prompts = " ".join(run.calls[0]["prompt_rules"])
+                self.assertIn("上一轮表单结果解释", prompts)
+                self.assertIn("当前无法确定", prompts)
+
+    async def test_document_scope_exclusion_requires_real_answer_and_cannot_hide_missing_fields(self):
+        for invalid in ("no_answer", "unknown_requirement", "omitted_field", "intermediate_omission",
+                        "reintroduced", "incomplete"):
+            with self.subTest(invalid=invalid):
+                source = {"status": "needs_clarification", "coverage_assessment": "complete",
+                    "fields": [{"field": {"label": label, "component_name": "Input"}, "source_text": label}
+                               for label in ("姓名", "工号")],
+                    "unsupported_requirements": ["申请人签字：不支持手写签名。"],
+                    "question": "是否保留基础字段？"}
+                updated = deepcopy(source)
+                updated.update(status="ready", excluded_requirements=[{
+                    "requirement": source["unsupported_requirements"][0], "clarification_answer": "基础字段保留"}])
+                updated.pop("question")
+                if invalid == "no_answer":
+                    updated["excluded_requirements"][0]["clarification_answer"] = "伪造的回答"
+                elif invalid == "unknown_requirement":
+                    updated["excluded_requirements"][0]["requirement"] = "不存在的要求"
+                elif invalid in {"omitted_field", "intermediate_omission"}:
+                    updated["fields"].pop()
+                    if invalid == "intermediate_omission":
+                        updated.update(status="needs_clarification", question="姓名是否必填？")
+                elif invalid == "reintroduced":
+                    updated["excluded_requirements"][0]["requirement"] = "姓名"
+                else:
+                    updated["coverage_assessment"] = "incomplete"
+                run = self.runner(plan(intent="form_creation", document_source=source),
+                    [plan(intent="form_creation", document_source=updated)],
+                    answers=[{"kind": "text", "text": "基础字段保留"}], document_evidence={
+                        "status": "complete", "coverage": {"complete": True},
+                        "messages": [{"role": "assistant", "content": "姓名、工号、申请人签字"}]})
+                run.step.inputs = "解析请假申请单.docx并追加字段数据"
+                result = await self.finish(run)
+                if result["status"] == "completed":
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "unsupported", proposal)
+                    self.assertNotIn("actions", proposal)
+                else:
+                    self.assertFalse(run.delivered)
+
+    async def test_document_scope_exclusions_survive_pause_and_later_configuration_answer(self):
+        blocker = "申请人签字：无法确定手写签名还是普通文本。"
+        answer = "只保留姓名，申请人签字暂不导入"
+        source = {"status": "needs_clarification", "coverage_assessment": "complete",
+            "fields": [{"field": {"label": label, "component_name": "Input"}, "source_text": label}
+                       for label in ("姓名", "申请人签字")],
+            "unsupported_requirements": [blocker], "question": "是否暂不导入签字？"}
+        narrowed = deepcopy(source)
+        narrowed.update(fields=source["fields"][:1], unsupported_requirements=[],
+            question="姓名是否必填？", excluded_requirements=[
+                {"requirement": requirement, "clarification_answer": answer}
+                for requirement in ("申请人签字", blocker)])
+        run = self.runner(plan(intent="form_creation", document_source=source),
+            [plan(intent="form_creation", document_source=narrowed)],
+            answers=[{"kind": "text", "text": answer}, {"kind": "exhausted"}], document_evidence={
+                "status": "complete", "coverage": {"complete": True},
+                "messages": [{"role": "assistant", "content": "姓名、申请人签字"}]})
+        run.step.inputs = "解析请假申请单.docx，追加字段"
+
+        paused = await self.finish(run)
+
+        proposal = paused["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "needs_clarification", paused)
+        checkpoint = proposal["componentWork"]
+        self.assertEqual(checkpoint["documentSource"]["excluded_requirements"], narrowed["excluded_requirements"])
+        self.assertEqual(len(checkpoint["clarificationHistory"]), 1)
+        final_source = deepcopy(narrowed)
+        final_source.update(status="ready")
+        final_source["fields"][0]["field"]["required"] = True
+        final_source.pop("excluded_requirements")
+        final_source.pop("question")
+        resumed = self.runner(plan(intent="form_creation", document_source=final_source), [],
+            answers=[{"kind": "text", "text": "姓名必填"}])
+        resumed.step.inputs = {"resume_component_workflow": checkpoint}
+
+        result = await self.finish(resumed)
+
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        action, = result["output"]["form_proposal"]["actions"]
+        self.assertEqual(action["payload"]["props"]["label"], "姓名")
+        self.assertTrue(action["payload"]["props"]["required"])
+        self.assertIn("申请人签字", result["output"]["form_proposal"]["summary"])
+        self.assertEqual(len(resumed.calls), 1)
+        self.assertEqual(len(resumed.calls[0]["input_data"]["user_input"]["clarification_history"]), 2)
+        self.assertEqual(run.step.document_evidence.read.await_count, 1)
+
     async def test_parsed_xlsx_main_table_builds_all_fields_without_document_routing(self):
         from test_excel_requirements import import_template_source
         workbook = import_template_source()

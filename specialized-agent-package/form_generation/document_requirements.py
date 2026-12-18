@@ -94,6 +94,14 @@ def document_source_schema(host):
                 },
             }},
             "unsupported_requirements": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "excluded_requirements": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["requirement", "clarification_answer"],
+                "properties": {
+                    "requirement": {"type": "string", "minLength": 1},
+                    "clarification_answer": {"type": "string", "minLength": 1},
+                },
+            }},
             "question": {"type": "string", "minLength": 1, "maxLength": 4000},
             "reason": {"type": "string", "minLength": 1, "maxLength": 4000},
             "form_title": {"type": "string", "minLength": 1, "maxLength": 4000},
@@ -101,10 +109,38 @@ def document_source_schema(host):
     }
 
 
-def validate_document_source(value, host):
+def validate_document_source(value, host, *, previous_source=None, clarification_history=()):
     schema = document_source_schema(host)
     validate_schema(value, schema)
     source = deepcopy(value)
+    previous = previous_source or {}
+    exclusions = deepcopy(previous.get("excluded_requirements", []))
+    known = set(previous.get("unsupported_requirements", [])) | {
+        item["field"]["label"] for item in previous.get("fields", []) if item["field"].get("label")
+    }
+    answers = {entry["text"] for entry in clarification_history}
+    for entry in source.get("excluded_requirements", []):
+        if entry in exclusions:
+            continue
+        if entry["clarification_answer"] not in answers:
+            raise ValueError("文档范围排除缺少本轮真实业务澄清回答，不能自行删减要求。")
+        if entry["requirement"] not in known:
+            raise ValueError("文档范围排除必须引用此前已提取的字段标题或完整未支持要求。")
+        exclusions.append(entry)
+    excluded = {entry["requirement"] for entry in exclusions}
+    if exclusions:
+        source["excluded_requirements"] = exclusions
+    source["unsupported_requirements"] = [
+        requirement for requirement in source["unsupported_requirements"] if requirement not in excluded
+    ]
+    labels = {item["field"].get("label") for item in source["fields"]}
+    if labels & excluded:
+        raise ValueError("文档规划重新包含已确认暂不导入的字段，不能忽略用户范围回答。")
+    if source["status"] in {"ready", "needs_clarification"}:
+        for item in previous.get("fields", []):
+            label = item["field"].get("label")
+            if label and label not in labels and label not in excluded:
+                raise ValueError(f"文档澄清后遗漏字段“{label}”，须保留或依据真实回答明确排除。")
     if source["status"] == "ready":
         if source["coverage_assessment"] != "complete":
             raise ValueError("文档材料未被确认完整，不能生成可交付字段。")
@@ -121,6 +157,17 @@ def validate_document_source(value, host):
     for index, item in enumerate(source["fields"]):
         validate_field_shape(item["field"], index=index, complete=False)
     return source
+
+
+def document_blocked_summary(source):
+    blockers = source["unsupported_requirements"]
+    reason = source.get("reason") or ("本批文档需求尚不能完整生成。" if blockers else
+                                     "本轮文档材料不可用，无法完整提取表单需求。")
+    if blockers:
+        reason += "\n以下要求暂不能完整表达，未交付本批字段：\n" + "\n".join(
+            f"{index}. {requirement}" for index, requirement in enumerate(blockers, 1)
+        )
+    return reason
 
 
 def evidence_has_explicit_gap(evidence):

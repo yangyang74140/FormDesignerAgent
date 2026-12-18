@@ -919,7 +919,7 @@ def register_agent(context: Any) -> None:
     design_intent = builder.intent(
         key="design_form",
         name="设计与修改表单",
-        description=FORM_DOMAIN_RULE + "根据本轮完整待确认提案回答方案内容问题或续改；应用后依据最新真实画布查询或修改。回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取、提案讨论与知识说明，按真实目录生成已登记组件的属性提案或单层 Flow 字段及增量动作。",
+        description=FORM_DOMAIN_RULE + "承接上一轮表单生成失败原因追问，依据可见诊断逐项解释，不另问文档或接口。根据本轮完整待确认提案回答方案内容问题或续改；应用后依据最新真实画布查询或修改。回答已登记的设计器组件、可配置属性及规则说明；区分当前值读取、提案讨论与知识说明，按真实目录生成已登记组件的属性提案或单层 Flow 字段及增量动作。",
         examples=[
             "生成一个学生表",
             "创建一个学生表",
@@ -937,6 +937,9 @@ def register_agent(context: Any) -> None:
             "刚才未应用的学生信息表有哪些字段，为什么性别用单选框",
             "将刚才未应用方案的姓名改成名字",
             "提案已经应用，现在画布上的姓名是否必填",
+            "是哪一项无法完整表达",
+            "解析后已经回答问题，为什么仍然没有生成组件",
+            "刚才表单生成失败的具体原因是什么",
             "现在将单行文本组件所有可以配置的属性告诉我",
             "表单设计器有哪些组件，单行文本的只读显示是什么意思",
         ],
@@ -947,6 +950,7 @@ def register_agent(context: Any) -> None:
             plan_template_key="standard_generation",
             success_criteria=[
                 FORM_DOMAIN_RULE,
+                CONVERSATION_CONTEXT_RULE,
                 "读取 requestId、schemaVersion、target、currentSchema、selection、canvas、capabilities 和动作版本",
                 "按用户完整需求规划稳定组件骨架，再逐组件及属性依赖组静态串行生成、澄清并返回平台检查点；不设组件数量上限",
                 "规划显式判断业务澄清状态；已识别的含义歧义须提出结构化问题并完成原生问答，"
@@ -974,7 +978,7 @@ def register_agent(context: Any) -> None:
         description="所有对话默认归入表单业务域；生成、创建、新增学生表或字段均按表单设计理解，不按通用表格生成理解。回答已登记组件与属性规则问题，识别单层 Flow 表单创建和增量编辑。",
         fallback_intent="design_form",
         boundary=FORM_DOMAIN_RULE + "设计器负责应用、撤销、预览和保存，业务后端负责最终数据约束。",
-        trigger_keywords=["表单", "字段", "组件", "学生表", "信息表", "登记表", "生成", "创建", "新增", "插入", "删除", "修改", "转换", "背景色", "边框", "内边距", "外边距", "列数", "标题前缀"],
+        trigger_keywords=["表单", "字段", "组件", "学生表", "信息表", "登记表", "生成", "创建", "新增", "插入", "删除", "修改", "转换", "无法表达", "哪一项", "失败原因", "背景色", "边框", "内边距", "外边距", "列数", "标题前缀"],
         out_of_scope=["容器嵌套或 Grid 画布操作", "直接操作 DOM 或 React 状态", "直接保存表单", "修改业务记录", "任意 SQL 或 JavaScript 执行"],
         intents=[design_intent],
     )

@@ -31,6 +31,8 @@ class FormDomainTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.agent.FORM_DOMAIN_RULE, family["boundary"])
         self.assertIn(self.agent.FORM_DOMAIN_RULE, intent["description"])
         self.assertIn(self.agent.FORM_DOMAIN_RULE, builder.planner_hint.call_args.kwargs["success_criteria"])
+        self.assertIn(self.agent.CONVERSATION_CONTEXT_RULE, builder.planner_hint.call_args.kwargs["success_criteria"])
+        self.assertIn("是哪一项无法完整表达", intent["examples"])
         for verb in ("生成", "创建", "新增"):
             self.assertIn(verb + "一个学生表", intent["examples"])
             self.assertIn(verb + "一个字段", intent["examples"])
