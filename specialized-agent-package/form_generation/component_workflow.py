@@ -46,21 +46,43 @@ _CLARIFICATION_RULE = (
     "仅有确定的能力缺失且没有业务歧义时记录unsupported；可独立完成的其他需求继续生成待确认提案，不询问授权、内部标识或无效的执行确认。"
 )
 _MOVEMENT_RULE = (
-    "已有字段移动使用form.move_component，源和锚点必须来自本轮真实画布，且源canMove=true、动作获准；不删除重建，不修改身份、绑定或其他配置。"
+    "已有字段移动使用form.move_component，源和锚点必须来自本轮真实画布，且源canMove=true、动作获准；不删除重建，移动本身不修改身份、绑定或其他配置。"
     "表单最后指整个画布所有组件之后（包括按钮、说明），target={kind:root}不带index；前后为relative、anchorNodeId、before/after。"
-    "新增并定位只生成add到目标位置，规划在slots.target保留明确root或relative位置，不生成移动尚不存在节点的动作；新增名称或类型不全先业务补齐，最终仍须点击应用，未创建。"
+    "明确移动要求不能自行判为无变更，是否无需移动由完整快照编译器判断。"
+    "新增并定位只新增到目标位置，不移动尚不存在的节点；新增名称或类型不全先业务补齐，最终仍须点击应用，未创建。"
     "仅要求移动但画布找不到字段时，先问是否新增及补齐，不改选其他字段、不声称已创建；未应用草稿新增字段改位置仍续改原add.target并待应用。"
     "已有字段纯移动由实时消费端在真实宿主复验后直接执行；混合新增或其他修改仍整批确认。"
     "Agent只说明已准备或无需移动，不能提前说已经移动/创建/保存，成功由真实宿主回执总结。"
-    "同一字段移动并修改属性规划为一个form_actions项，properties列真实语义属性；片段中移动用原动作、属性用form.property.change，整批form_changes。"
 )
+_MOVE_PLAN_RULE = (
+    "规划只用本轮host_index的真实节点，示例不提供身份或授权。已有字段移动用operation=form_actions、capability=form.move_component，"
+    "node_id取源nodeId，label与component_name保留当前标题与类型。每项requirements写清移动位置和全部其他要求。"
+    "新增定位或移动的统一位置仅放在顶层slots.target，不能给items成员添加target；位置不是语义属性。"
+    "纯移动properties和confirmed均为空数组。同一字段同时改标题时只规划一个可执行项，properties列label，confirmed用property=label、value为新标题。"
+)
+_MOVE_FRAGMENT_RULE = (
+    "移动工作项的currentSchema.fields保留完整根节点顺序，非当前项只展示轻量身份摘要，不授予其修改权限。"
+    "明确移动必须生成form.move_component，slots.payload包含真实nodeId和target，不能自行用proposal.no_change省略动作。"
+    "同一字段还要求修改属性时，在同一组另列form.property.change，不把属性写入移动动作。"
+)
+_MOVE_PLAN_EXAMPLE = {
+    "input": "示例画布中姓名是可移动且可改标题的Input，nodeId为example_field。将姓名移动到最后并改名为学生姓名。",
+    "output": {"capability": "form.work.plan", "slots": {
+        "summary": "将姓名移至表单最后并改为学生姓名。", "request_intent": "field_change", "mode": "append",
+        "clarification_required": False, "target": {"kind": "root"}, "items": [{
+            "operation": "form_actions", "capability": "form.move_component", "node_id": "example_field",
+            "label": "姓名", "component_name": "Input", "requirements": "将姓名移至所有组件之后并改名为学生姓名。",
+            "properties": ["label"], "confirmed": [{"property": "label", "value": "学生姓名"}],
+        }],
+    }},
+}
 _INDEPENDENT_REQUIREMENTS_RULE = (
     "将可独立完成的需求与未支持需求分别规划并保留，不因同一字段的一个能力缺失否决其他独立修改。"
     "例如“总体满意度移到最后，且标题叫满意度”：若移动未授权，仍为标题生成待确认提案，"
     "另用operation=unsupported、independent=true记录移动及真实原因，不再要求用户先接受只改名。"
     "independent用于可独立排除的能力缺失项及component_issues中的独立组件规划问题；用户明确要求两项必须同时成立、创建字段的必要约束、"
     "复合配置、引用依赖、附件完整性或安全校验失败不能拆开，不得用删除重建绕过移动或身份限制。"
-    "未纳入项必须在最终summary及diagnostics明确说明；可交付动作仍整批校验。含未纳入诊断、新增或其他修改时等待最终应用确认；完整纯移动仅由实时宿主复验后执行，Agent不应用或保存。"
+    "未纳入项与原因由Python汇总说明；可交付动作仍整批校验。含未纳入诊断、新增或其他修改时等待最终应用确认；完整纯移动仅由实时宿主复验后执行，Agent不应用或保存。"
 )
 _COMPONENT_PLANNING_RULE = (
     "组件规划中的局部不确定性不阻塞其他独立字段。无法确定具体组件、无法映射已登记类型或"
@@ -234,8 +256,11 @@ class _UnknownPlanProperties(ValueError):
 
 class _UndeclaredSlots(ValueError):
     def __init__(self, path, unknown, allowed):
-        super().__init__(f"生成结果中有{len(unknown)}项配置不符合当前组件的结构要求；"
-                         "具体位置已记录诊断，未省略配置或生成部分表单。")
+        summary = (f"生成结果中有{len(unknown)}项配置不符合当前组件的结构要求；"
+                   "具体位置已记录诊断，未省略配置或生成部分表单。")
+        if isinstance(path, str) and path.startswith("form.work.plan."):
+            summary = f"{summary} 位置：{path}。"
+        super().__init__(summary)
         self.diagnostic = {"code": "FORM_COMPONENT_IR_SLOTS_INVALID", "validationRevision": "ir-slots.v1",
             "path": path, "unknownSlotCount": len(unknown), "allowedSlots": sorted(allowed)}
 
@@ -698,7 +723,7 @@ def _inherit_pending_blank_form(slots, host, source_key, document_evidence):
 
 def _freeze_plan(slots, host, user_input, document_evidence=None, *,
                  previous_document_source=None, clarification_history=(), attachment_evidence=None):
-    _shape(slots, _PLAN_SCHEMA)
+    _shape(slots, _PLAN_SCHEMA, path="form.work.plan.slots")
     slots = deepcopy(slots)
     previous_plan = user_input.get("previous_plan", {}) if isinstance(user_input, Mapping) else {}
     if isinstance(previous_plan, Mapping) and previous_plan.get("require_all_components") is True:
@@ -1072,21 +1097,26 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
         planner_input.pop("document_evidence", None)
         planner_input.pop("attachment_evidence", None)
         planner_input.pop("evidence_scope_pending", None)
+    host_index = requirement_context(host)
+    show_move_example = (document_evidence is None and not has_other_attachment_source
+                         and "form.move_component" in host_index["supportedActions"]
+                         and any(node.get("policy", {}).get("canMove") is True for node in host_index["nodes"]))
     result = _envelope(await traced_generate(context, purpose="work_plan", output_type="internal",
         include_conversation_context=True,
-        task=domain_rule + "规划当前需求的组件骨架、顺序及完整要求，不生成最终动作或提案。"
+        task=domain_rule + "规划当前需求的组件骨架、顺序及完整要求，不生成执行动作或提案。"
              "引用XLSX时必须把平台原生解析的完整选定表头、行列和来源转录到excel_source，"
              "允许items为空，由Python提取字段；不能用普通骨架规则跳过材料转录。"
              "document_evidence存在时，先按实际材料转换成唯一受控来源："
              "表格用excel_source，完整字段定义JSON用json_source，文档或图片用document_source.fields；"
              "文档中的业务JSON不是字段定义JSON，不直接导入或作为最终提案。",
-        input_data={"user_input": planner_input, "host_index": requirement_context(host),
+        examples=[deepcopy(_MOVE_PLAN_EXAMPLE)] if show_move_example else [],
+        input_data={"user_input": planner_input, "host_index": host_index,
                     **({"document_evidence": deepcopy(document_evidence)} if document_evidence is not None else {})},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": plan_schema}], compiler=compiler,
         prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
-            _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE, _CONVERSION_WORK_RULE, REVISION_RULE,
-            EXCEL_MATERIAL_RULE,
+            _MOVEMENT_RULE, _MOVE_PLAN_RULE, _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE,
+            _CONVERSION_WORK_RULE, REVISION_RULE, EXCEL_MATERIAL_RULE,
             "只输出form.work.plan及其slots，包含summary/request_intent/mode/items/clarification_required；附件需求仅填写本次slots_schema提供的excel_source、json_source或document_source，有证据时必须且只能选择一种；未提供document_source时不得从历史或文件卡片猜测文档字段。明确表单名保留在可选title。普通需求items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。来源由Python提取时items可为空，不重复生成字段；仅有业务问题时也可为空，但必须填写真实question。既无来源又无业务问题时items至少包含一项，不能只返回执行计划。不能输出schema/actions或执行任何写入。",
             "document_evidence的status/reason_code/coverage必须共同解释，不把摘要、仅样本或未知覆盖当完整原文。"
             "table_sample_only仅可用于普通数据表的完整表头加类型样本，不可用于字段说明表完整定义行。"
@@ -1096,7 +1126,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
             "仅独立组件规划不确定时写component_issues，不设置全局澄清问题。"
             "例如“会话”是否原意为“绘画”不能擅自纠正，应原生询问，即使同批选项增删暂不支持。"
             "已知答案不重复询问，不把正常最终确认应用当作业务缺口；仅场景推荐使用scenario_options。",
-            "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；items不承载最终字段值。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，同一组件的可执行要求仍放一项；可独立排除的未支持需求另列unsupported且independent=true，可引用同一node_id，但不能重复可执行节点。",
+            "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；已明确的语义属性值记入该项confirmed，不拼装最终字段。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，同一组件的可执行要求仍放一项；可独立排除的未支持需求另列unsupported且independent=true，可引用同一node_id，但不能重复可执行节点。",
             "用户明确要求对多个已有字段统一设置必填时，每个目标字段都规划为property_changes并列出required，包括尚未确认支持性的目标；Python解析真实节点后逐字段检查。不得因单个字段不支持、被锁定或缺少本轮授权而把整批标为unsupported，也不得为这些字段绕过授权生成动作。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
             "用户承接、修改或移除未应用提案建议时，base_proposal_id选择host_index.proposalDraft的真实proposalId；items只列本次相关要求和需要读取的规则，未修改动作由Python保留。若真实画布为空、存在有效pending的replace_empty_form草稿，且用户按field_change继续新增字段，必须按该完整草稿追加，不再询问是否准备空白表单；Python会在此严格条件下补绑基准，确保最终保留原动作并合入新增动作。明确新建另一张表单时request_intent=form_creation，不消费无关草稿。仅问这份提案有哪些字段、拟配置或选择理由时，同样选择该基准，items仅用no_change，request_intent=other，由后续只读步骤结合完整草稿回答，requirements保留用户问题而不是猜测答案；不是component_description或property_query。泛问组件规则仍用component_description且不选基准；问当前画布值仍用property_query，不把未应用值当作当前值。草稿新增节点仍不是画布已有节点，node_id填null，不把clientRef或actionId放入node_id；模式继承完整草稿。新需求、纯规则说明或修改已应用画布时省略base_proposal_id，不消费无关草稿。",
@@ -1591,14 +1621,20 @@ def _scope(item, group, host):
     return scope
 
 
+def _may_move(item):
+    return item["operation"] == "form_actions" and item.get("capability") in (None, "form.move_component")
+
+
 def _visible_host(host, scope, item):
     visible = model_host_context(host, scope)
     target = item.get("target_component_name")
     if target in PROPERTY_COMPONENTS and target in visible["capabilities"]["components"]:
         visible["capabilities"]["components"][target]["propertyIndex"] = get_component_rules(target).property_name_index()
     allowed_nodes = set(scope["node_ids"])
-    visible["currentSchema"]["fields"] = [
-        node for node in visible["currentSchema"]["fields"] if node.get("id") in allowed_nodes]
+    # Movement needs the physical root order; out-of-scope nodes are already summaries.
+    if not _may_move(item):
+        visible["currentSchema"]["fields"] = [
+            node for node in visible["currentSchema"]["fields"] if node.get("id") in allowed_nodes]
     visible.pop("fieldClarificationComponents", None)
     visible["selection"] = {"nodeId": item["node_id"]} if item.get("node_id") else {}
     return visible
@@ -1699,6 +1735,13 @@ def _clarification_entries(entries, schemas):
     return entries
 
 
+# Never echo arbitrary model keys (which can contain user data) in failure messages.
+_PLAN_DIAGNOSTIC_KEYS = frozenset(_PLAN_SCHEMA["properties"]) | frozenset(_ITEM_SCHEMA["properties"]) | {
+    "form", "work", "plan", "property", "value", "action", "actions", "actionId", "payload", "plan_items", "result_kind", "slots",
+    "nodeId", "componentName", "position", "index", "anchorNodeId", "kind", "draft_revision", "updates",
+}
+
+
 def _shape(value, schema, *, path="$"):
     """IR value slots are opaque until the whole-batch semantic compiler runs."""
     if not schema or not (set(schema) - {"description", "title"}):
@@ -1729,7 +1772,14 @@ def _shape(value, schema, *, path="$"):
         if set(schema.get("required", [])) - set(value):
             raise ValueError("片段缺少当前能力必填槽位。")
         if schema.get("additionalProperties") is False and set(value) - set(properties):
-            raise _UndeclaredSlots(path, set(value) - set(properties), properties)
+            unknown = set(value) - set(properties)
+            key = next(key for key in value if key in unknown)
+            safe_path = all(segment in _PLAN_DIAGNOSTIC_KEYS or segment.isdigit()
+                            for segment in path.replace("[", ".").replace("]", "").split("."))
+            location = f"{path}.{key}" if safe_path and key in _PLAN_DIAGNOSTIC_KEYS else path
+            if not safe_path:
+                location = path.rsplit(".", 1)[0]
+            raise _UndeclaredSlots(location, unknown, properties)
         for key, child in value.items():
             if key in properties:
                 _shape(child, properties[key], path=f"{path}.{key}")
@@ -2261,6 +2311,7 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                 "clarification_history": deepcopy(data.get("clarificationHistory", []))},
             allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
             compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
+                *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
                 *(property_request["prompt_rules"] if property_request else []),
                 _CONVERSION_WORK_RULE,
                 "新增使用当前组件create及form.field.define授权，不使用已有字段properties授权，也不要求画布先有该组件。不能把没有原始form.add_component菜单说成组件不可用；真实不支持的属性或值须给出具体约束原因，不冒充组件缺失。",
@@ -2896,6 +2947,7 @@ async def _accept_group(context, component_index, group_index, domain_rule):
                             "host_context": _visible_host(host, scope, item)},
                 allowed_capabilities=menu, allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
                 compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
+                    *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
                     "回答后的输出必须且只能是{plan_items:[{capability,slots},...]}；只使用本轮菜单中的能力，不输出解释文字、最终提案、actions或其他组件。"
                     "只补充当前题目缺失信息；保留当前组件已明确的值和所有前序片段。只输出当前组IR，不生成proposal.begin或最终提案。回答仍不足时返回needs_clarification，不能标记完成或猜值。",
                     _COMPONENT_IR_STATUS_RULE,

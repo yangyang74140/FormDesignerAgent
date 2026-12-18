@@ -72,7 +72,7 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
         nodes.append({"nodeId": node_id, "componentName": component,
                       "bindingState": binding_state(node, context),
                       "policy": {key: deepcopy(policy[key]) for key in (
-                          "canRead", "canModify", "canRemove", "canConvert",
+                          "canRead", "canModify", "canRemove", "canMove", "canConvert",
                           "lockedProperties", "readOnlyProperties") if key in policy},
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),

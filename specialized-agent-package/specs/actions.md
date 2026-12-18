@@ -201,7 +201,11 @@ root若显式带index，使用**先移除源后的列表**下标，范围0至原
 
 新增并定位只生成一条位于目标位置的add，不先add再move不存在节点。字段IR的明确末尾用 `proposal.begin.slots.target={kind:"root"}`，最终add的index为整个根列表长度；未指定位置仍是旧“最后field之后、尾部辅助之前”默认。未应用新增草稿可明确续改原add.target，其他配置及未修改动作保留；身份和类型不可变，仍须点击应用。
 
-同一已有字段可将一条move与互不冲突的语义属性修改放在一个form_actions工作项，最终为form_changes；重复move、同属性重复写、删除锚点、其他生命周期重叠或无法证明位置安全的混合结构均整批拒绝。move和属性混合不得抽出move提前执行。
+逐组件移动模型视图须保留本轮完整根节点顺序，包括末尾辅助节点；源与已声明引用使用受控详情，其他节点仅保留轻量身份摘要，不因此授予额外节点操作权限。普通属性工作项不扩大读取范围。明确移动需求输出原 `form.move_component`，是否无需移动由独立完整快照编译器判断，不以模型 `proposal.no_change` 代替动作校验。
+
+内部骨架 `form.work.plan` 对同一已有字段只列一个可执行工作项：`operation=form_actions`、`capability=form.move_component`，`node_id`、`label` 和 `component_name` 取当前真实字段，`requirements` 保留具体位置和全部修改。统一位置写在顶层 `slots.target`，不在 `items[]` 中增加 `target`，也不把位置当成属性。纯移动的 `properties`、`confirmed` 均为空数组；同时改名为“学生姓名”时分别填 `["label"]` 和 `[{"property":"label","value":"学生姓名"}]`。骨架不接收执行载荷、`result_kind` 或草稿补丁。
+
+组件片段才在 `form.move_component` 的 `slots.payload` 中提供 `nodeId` 和 `target`，另用 `form.property.change` 表达互不冲突的语义属性修改。Python 推导混合类型 `form_changes` 并整批编译；重复move、同属性重复写、删除锚点、其他生命周期重叠或无法证明位置安全的混合结构均整批拒绝。move和属性混合不得抽出move提前执行。
 
 **消费端执行例外**：当前实时invocation完整成功后，若提案是完整纯move、diagnostics空、默认全选且未取消选择、非baseProposalId续改，所有身份真实唯一，并且宿主本地 `formDraftCapabilities.autoApplyMoves=true`，ai-chat沿现有Apply回调提交唯一整份proposal一次，无需再次点击。该标记缺省false，不是Agent网络静态授权。历史／刷新／旧Run／重复事件／失败／不明完成状态／同轮多份提案均不自动执行；新增、混合或实质未纳入诊断仍确认应用。自动与手动均使用原revision／权限／引用／依赖／候选复验、幂等、原子提交及一步撤销，保存独立。
 

@@ -140,16 +140,97 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("actions", proposal)
         run.step.clarification.request.assert_not_awaited()
 
+    async def test_move_to_end_sees_nodes_after_source_in_model_view(self):
+        context = host()
+        context["currentSchema"]["fields"].append(
+            {"id": "button", "componentName": "CustomButton", "componentCategory": "helper",
+             "props": {"label": "提交", "description": "无需发送的无关配置"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+        original = deepcopy(context)
+
+        def move_from_visible_order(request):
+            fields = request["input_data"]["host_context"]["currentSchema"]["fields"]
+            if fields[-1]["id"] == "existing":
+                return fragment("proposal.no_change", summary="该字段已经位于表单最后，无需移动。")
+            self.assertEqual([node["id"] for node in fields], ["existing", "button"])
+            self.assertEqual(fields[-1]["componentCategory"], "helper")
+            self.assertNotIn("description", fields[-1]["props"])
+            self.assertEqual(set(request["input_data"]["host_context"]["nodePolicies"]), {"existing"})
+            return fragment("form.move_component", payload={"nodeId": "existing", "target": {"kind": "root"}})
+
+        run = self.runner(plan(item("form_actions", "原姓名", "Input", "existing",
+            capability="form.move_component", requirements="将原姓名移动到整个表单最后"), target={"kind": "root"}),
+            [move_from_visible_order], context=context)
+        run.step.inputs = "将原姓名移动到表单最后"
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"], {"nodeId": "existing", "target": {"kind": "root"}})
+        self.assertEqual(context, original)
+
+    async def test_reported_rating_move_keeps_complete_root_order_and_saved_identity(self):
+        for capability in ("form.move_component", None):
+            with self.subTest(capability=capability):
+                context = host()
+                context["currentSchema"]["fields"][0].update(componentName="Rating", props={
+                    "label": "产品质量满意度", "name": "quality", "sourceFieldId": "stored-rating"})
+                context["currentSchema"]["fields"].extend([
+                    {"id": "note", "componentName": "Input", "props": {"label": "备注", "name": "note"}},
+                    {"id": "button", "componentName": "CustomButton", "componentCategory": "helper",
+                     "props": {"label": "提交"}}])
+                context["nodePolicies"]["existing"]["canMove"] = True
+                original = deepcopy(context)
+
+                def move_from_visible_order(request):
+                    fields = request["input_data"]["host_context"]["currentSchema"]["fields"]
+                    if fields[-1]["id"] == "existing":
+                        return fragment("proposal.no_change", summary="已经在最后")
+                    self.assertEqual([node["id"] for node in fields], ["existing", "note", "button"])
+                    return fragment("form.move_component", payload={"nodeId": "existing", "target": {"kind": "root"}})
+
+                run = self.runner(plan(item("form_actions", "产品质量满意度", "Rating", "existing",
+                    **({"capability": capability} if capability else {}),
+                    requirements="将产品质量满意度移动到整个画布所有组件之后，不修改字段身份、绑定或配置"),
+                    target={"kind": "root"}), [move_from_visible_order], context=context)
+                run.step.inputs = "将【产品质量满意度】移动到最后"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual([action["action"] for action in proposal["actions"]], ["form.move_component"])
+                self.assertEqual(proposal["actions"][0]["payload"], {"nodeId": "existing", "target": {"kind": "root"}})
+                self.assertEqual(context, original)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_model_no_change_cannot_skip_explicit_movement_even_when_already_last(self):
+        for already_last in (False, True):
+            with self.subTest(already_last=already_last):
+                context = host()
+                context["nodePolicies"]["existing"]["canMove"] = True
+                if not already_last:
+                    context["currentSchema"]["fields"].append({"id": "button", "componentName": "CustomButton",
+                        "componentCategory": "helper", "props": {"label": "提交"}})
+                run = self.runner(plan(item("form_actions", "原姓名", "Input", "existing",
+                    capability="form.move_component"), target={"kind": "root"}),
+                    [fragment("proposal.no_change", summary="已经在最后")], context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["error_code"], "component_fragment_scope_mismatch")
+                self.assertTrue(result["abort_run"])
+                self.assertFalse(run.delivered)
+
     async def test_existing_field_pure_move_retains_anchor_and_does_not_apply_in_agent(self):
         context = host()
         context["currentSchema"]["fields"].extend([
-            {"id": "phone", "componentName": "Input", "props": {"label": "电话", "name": "phone"}},
+            {"id": "phone", "componentName": "Input", "props": {"label": "电话", "name": "phone", "placeholder": "无需发送的无关配置"}},
             {"id": "note", "componentName": "Input", "props": {"label": "备注", "name": "note"}}])
         context["nodePolicies"]["existing"]["canMove"] = True
         original = deepcopy(context)
         def move_fragment(request):
             self.assertIn(workflow._MOVEMENT_RULE, request["prompt_rules"])
-            self.assertEqual([node["id"] for node in request["input_data"]["host_context"]["currentSchema"]["fields"]], ["existing", "note"])
+            self.assertEqual([node["id"] for node in request["input_data"]["host_context"]["currentSchema"]["fields"]], ["existing", "phone", "note"])
+            self.assertNotIn("placeholder", request["input_data"]["host_context"]["currentSchema"]["fields"][1]["props"])
             return fragment("form.move_component", payload={"nodeId": "existing", "target": {
                 "kind": "relative", "anchorNodeId": "note", "position": "before"}})
         run = self.runner(plan(item("form_actions", "原姓名", "Input", "existing", capability="form.move_component",
@@ -205,6 +286,72 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.step.clarification.request.await_count, 1)
         self.assertIn("目标字段", run.step.clarification.request.call_args.kwargs["question"])
         self.assertIn(workflow._MOVEMENT_RULE, run.calls[-1]["prompt_rules"])
+
+    async def test_move_and_rename_planner_example_compiles_as_one_complete_batch(self):
+        context = host()
+        context["currentSchema"]["fields"][0]["props"]["label"] = "姓名"
+        context["currentSchema"]["fields"].append(
+            {"id": "phone", "componentName": "Input", "props": {"label": "电话", "name": "phone"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+
+        def from_example(request):
+            rules = "".join(request["prompt_rules"])
+            example = deepcopy(request["examples"][0]["output"])
+            for token in ("proposal.begin", "draft_revision", "plan_items", "form_changes", "form.property.change"):
+                self.assertNotIn(token, json.dumps(example, ensure_ascii=False))
+            self.assertIn("slots.target", rules)
+            self.assertEqual(example["slots"]["target"], {"kind": "root"})
+            source, = example["slots"]["items"]
+            self.assertEqual(source["label"], "姓名")
+            self.assertEqual(source["capability"], "form.move_component")
+            self.assertEqual(source["properties"], ["label"])
+            self.assertEqual(source["confirmed"], [{"property": "label", "value": "学生姓名"}])
+            source["node_id"] = request["input_data"]["host_index"]["nodes"][0]["nodeId"]
+            return example
+
+        def generate(request):
+            self.assertIn("slots.payload", "".join(request["prompt_rules"]))
+            work = request["input_data"]["component_work"]
+            result = fragment("form.move_component", payload={"nodeId": work["node_id"], "target": {"kind": "root"}})
+            result["plan_items"] += fragment("form.property.change", node_id=work["node_id"],
+                operation="set", property="label", value=work["confirmed"][0]["value"])["plan_items"]
+            return result
+
+        run = self.runner(from_example, [generate], context=context)
+        run.step.inputs = "将【姓名】移动到最后并改名为学生姓名"
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        move, rename = proposal["actions"]
+        self.assertEqual(move["action"], "form.move_component")
+        self.assertEqual(move["payload"], {"nodeId": "existing", "target": {"kind": "root"}})
+        self.assertEqual(rename["action"], "form.apply_property_change")
+        self.assertEqual(rename["payload"]["value"], "学生姓名")
+        self.assertEqual(len(run.calls), 2)
+
+    async def test_move_planning_rejects_misplaced_slots_with_safe_paths(self):
+        for path, key, expected in [
+            ((), "result_kind", "slots.result_kind"),
+            (("items", 0), "target", "slots.items[0].target"),
+            (("items", 0, "confirmed", 0), "operation", "slots.items[0].confirmed[0].operation"),
+            (("target",), "nodeId", "slots.target.nodeId"),
+            (("items", 0), "用户资料\n不应回显", "slots.items[0]"),
+        ]:
+            with self.subTest(key=key):
+                ir = plan(item("form_actions", "姓名", "Input", "existing", ["label"], capability="form.move_component",
+                    confirmed=[{"property": "label", "value": "学生姓名"}]), target={"kind": "root"})
+                parent = ir["slots"]
+                for part in path:
+                    parent = parent[part]
+                parent[key] = "不应回显的内容"
+                run = self.runner(ir, [])
+                result = await self.finish(run)
+                self.assertEqual(result["error_code"], "component_work_plan_invalid")
+                self.assertTrue(result["abort_run"])
+                self.assertIn("form.work.plan." + expected, result["summary"])
+                self.assertNotIn("不应回显", result["summary"])
+                self.assertFalse(run.delivered)
 
     async def test_move_with_title_cannot_drop_either_requirement_and_become_a_partial_proposal(self):
         context = host()
@@ -671,6 +818,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "coverage": {"complete": True},
             "messages": [{"role": "assistant", "content": "姓名（必填）"}],
         })
+        run.step.context["nodePolicies"]["existing"]["canMove"] = True
         run.step.inputs = "根据上传的请假申请单.docx生成字段"
         result = await self.finish(run)
 
@@ -683,6 +831,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         plan_call = next(call for call in run.calls
                          if call["allowed_capabilities"][0]["capability"] == "form.work.plan")
         self.assertEqual(plan_call["input_data"]["document_evidence"]["coverage"], {"complete": True})
+        self.assertFalse(plan_call.get("examples"))
         plan_schema = plan_call["allowed_capabilities"][0]["slots_schema"]
         self.assertIn("document_source", plan_schema["properties"])
         self.assertIn("document_source", plan_schema["required"])
