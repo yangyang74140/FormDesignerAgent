@@ -16,7 +16,7 @@
 
 当真实画布为空且携带有效pending的 `replace_empty_form` 草稿时，若本轮规划明确为 `field_change` 且所有工作项都是新增字段，Python自动冻结该草稿为 `base_proposal_id`，跳过“是否先准备空白表单”问题，续改后保留原动作并追加新字段。明确另建表单的 `form_creation`、删除／修改等非纯新增操作不会触发自动关联；普通非空画布需求也不消费无关草稿。最终仍校验快照指纹、目标、宿主能力和完整批次。
 
-内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`。续改 `form.add_component` 时，payload 是局部补丁，只提交本次改变的顶层项或 `props` 项；Python将其合并到原载荷，未提及的字段标题、数据库字段名称及其他配置保持原值。明确传入的 `nodeId`、`fieldId`、`clientRef`、`target` 或 `componentName` 必须与原动作相同，不能借局部补丁改身份、类型或位置。其他动作仍提交完整payload；属性建议也不换目标语义。未修改动作由Python保留。新增建议作为本批普通受控动作编译，优先使用显式位置的form.add_component。字段缺核心信息拒绝，不返回部分ready。
+内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`。续改 `form.add_component` 时，payload 是局部补丁，只提交本次改变的顶层项或 `props` 项；Python将其合并到原载荷，未提及的字段标题、数据库字段名称及其他配置保持原值。明确传入的 `nodeId`、`fieldId`、`clientRef` 或 `componentName` 必须与原动作相同，不能借局部补丁改身份或类型。用户明确调整尚未应用新增字段的位置时，可局部修改原 `target`，仅允许合法 root 下标／物理末尾或当前真实画布 relative 锚点；整批复验后仍须点击应用，不生成移动草稿clientRef的动作。其他动作仍提交完整payload；属性建议也不换目标语义。未修改动作由Python保留。新增建议作为本批普通受控动作编译，优先使用显式位置的form.add_component。字段缺核心信息拒绝，不返回部分ready。
 
 例如只把姓名改为名字，内部更新为 `{action_id:原动作ID,payload:{props:{label:"名字"}}}`。合并只到 `props` 项这一层，数组和复合配置值整体替换并复验，不递归补全子配置、不把 `null` 当作省略或删除；显式非法值、空补丁、未知属性和本来就不完整的原草稿仍拒绝。该调整仅影响Agent内部IR，最终提案仍输出完整actions，ai-chat与宿主Apply协议不变。
 
@@ -135,7 +135,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 | `form.add_component` | `clientRef`、`componentName`、`props`、`target` | 37类受控创建范围；各组件静态键、宿主create目录、完整性及位置分别校验 |
 | `form.update_component` | 目标身份；非空 `changes` | 目标存在；禁止修改 name/identifiers；宿主可写属性；Input.TextArea 原始更新仅 label/required/placeholder，高级配置走语义属性；[组件目录](./components/README.md)中所有仅属性登记组件须用语义属性路径，禁止原始 props 绕行 |
 | `form.update_component_options` | 目标身份；`options` | 仅 Radio.Group/CheckboxGroup/SelectSingle/SelectMulti；宿主 options 可写声明及真实选项身份；该原始动作不等同于语义属性补丁处理器 |
-| `form.move_component` | 目标身份；`target` | 节点存在、位置合法；完整顺序和引用由宿主复验 |
+| `form.move_component` | 固定真实 `nodeId`；`target` | 仅 PC Flow 顶层普通字段，动态 `canMove:true`；严格位置、整批顺序及宿主最终复验，见下节 |
 | `form.remove_component` | 目标身份 | 删除已有画布节点；引用检查和事务由宿主执行 |
 | `form.convert_component` | 固定目标身份；`componentName`；受控语义 `props`，编译后只输出规范名称 | 仅单层 PC Flow 未入库节点；目标取 FIELD_COMPONENTS 与真实 create 的交集，仍须独立协商原子替换和节点授权；见下节 |
 
@@ -150,6 +150,26 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 “人员类型／人员选择”对应 PersonSelect；辅助组件按真实类别处理，不强加必填或业务名称。CascaderSelect 不得采用模板示例树或平面 options 代替真实静态树。详见[受控创建矩阵](./components/README.md#2026-12-02-受控创建矩阵)。
 
 组件目录约束本轮新增、转换或属性写入，不是完整 `currentSchema` 中全部既有节点的白名单。单层 Flow 中未被修改的既有 `DepartmentSelect` 等节点即使不在目录内或被标为 `supported:false`，也原样保留，不阻止追加已授权的 `Input` 姓名字段；既有节点仍需有非空组件名和唯一非空 ID，字段重名、引用、位置、数量和非空画布禁止覆盖等检查不变。保留既有节点不授予其新增或修改能力；请求操作这些组件时仍按对应动作能力拒绝。用户明确列出字段时只生成所列字段，不按表名补充其他字段。
+
+### 字段位置移动
+
+复用 `form.move_component`，不新增协议、动作或第二份执行列表。源字段和锚点均固定为本轮完整 `currentSchema` 中真实顶层节点ID；仅源为普通field、PC Flow且动态 `nodePolicies[nodeId].canMove===true` 才允许，显式 `canModify:false` 时Agent保守拒绝。宿主以同源移动资格函数投影canMove并最终复验；属性保存锁不等同移动权限。只调整根列表顺序，不改props、ID、数据库字段名称、绑定及引用，不因保存／入库限制移动。容器、系统、辅助源、嵌套树、移动端和Grid均不开放。
+
+| 用户位置 | 唯一动作payload | 顺序含义 |
+| --- | --- | --- |
+| 表单最后 | `{nodeId:"name-id",target:{kind:"root"}}` | 移除源后追加到整个根列表末尾，包含按钮／说明之后 |
+| 某字段之前 | `{nodeId:"name-id",target:{kind:"relative",anchorNodeId:"anchor-id",position:"before"}}` | 移除源后紧邻真实锚点之前 |
+| 某字段之后 | 同上，`position:"after"` | 移除源后紧邻真实锚点之后 |
+
+root若显式带index，使用**先移除源后的列表**下标，范围0至原长度减1；省略才是物理末尾，不接受null、负值、越界或其他位置键。业务IR可用anchorLabel／anchorName／useSelection定位唯一真实锚点，编译后仅留anchorNodeId。源重名须原生选择，不靠猜类型缩小为一个；源缺失先原生询问是否准备新增，拒绝则no_change；同意后按新增授权及结构补齐，保留原位置。锚点缺失或歧义为target业务澄清，不能默默追加。
+
+新增并定位只生成一条位于目标位置的add，不先add再move不存在节点。字段IR的明确末尾用 `proposal.begin.slots.target={kind:"root"}`，最终add的index为整个根列表长度；未指定位置仍是旧“最后field之后、尾部辅助之前”默认。未应用新增草稿可明确续改原add.target，其他配置及未修改动作保留；身份和类型不可变，仍须点击应用。
+
+同一已有字段可将一条move与互不冲突的语义属性修改放在一个form_actions工作项，最终为form_changes；重复move、同属性重复写、删除锚点、其他生命周期重叠或无法证明位置安全的混合结构均整批拒绝。move和属性混合不得抽出move提前执行。
+
+**消费端执行例外**：当前实时invocation完整成功后，若提案是完整纯move、diagnostics空、默认全选且未取消选择、非baseProposalId续改，所有身份真实唯一，并且宿主本地 `formDraftCapabilities.autoApplyMoves=true`，ai-chat沿现有Apply回调提交唯一整份proposal一次，无需再次点击。该标记缺省false，不是Agent网络静态授权。历史／刷新／旧Run／重复事件／失败／不明完成状态／同轮多份提案均不自动执行；新增、混合或实质未纳入诊断仍确认应用。自动与手动均使用原revision／权限／引用／依赖／候选复验、幂等、原子提交及一步撤销，保存独立。
+
+Agent生成阶段摘要仅说明已准备、尚未移动或创建，不伪造成功。纯移动最终顺序已满足时返回无actions的no_change；宿主竞态复验发现无变化返回rejected、code=NO_CHANGE且不写事务，聊天中性展示无需移动。真实成功才透传receipt.message/appliedActionIds，按最终顺序总结“已将姓名移动到……之后／表单最后”，并说明未保存；失败保持真实原因，不能用模型summary覆盖失败回执。具体三端接入与证据见[接入说明](../../doc/ai-chat-property-edit-integration.md#字段位置移动接入与验收)。
 
 ### 新增组件语义属性（2026-12-03）
 
@@ -274,7 +294,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 依字段原顺序，每次仅问一题，先 label，再 component_name，再该组件属性。组件候选只来自本地受控创建规则与宿主有效新增授权的交集；不预选，不把普通/随便一个框解释为 Input。已明确值不重复问；同槽位的无效或模糊回答在下一稳定 key 继续。名称／占位提示输入文本，类型接受本题选项或明确组件名称，required 接受明确布尔语义。选项组件必须提供真实 label/value，题面要求逐行“显示名=业务值”，不要求JSON、不猜序号；无业务值继续追问。每个题面只询问当前属性，不把类型、必填、提示一起抛出。
 
-无表单循环仍只按真实缺口询问基础属性，不把全部可选面板项逐一追问；已明确的扩展 properties 保留到最终组件规则及独立创建授权复验。描述、行数、数字范围等按“新增组件语义属性”约定可表达；不能据已有属性编辑能力推断新字段写入权限。无法表达的要求整批 unsupported，不静默采用其他组件或丢要求。删除、移动、转换不存在节点不能被解释为创建新字段；禁用、动态来源和接口暂缓仍按各自边界处理。
+无表单循环仍只按真实缺口询问基础属性，不把全部可选面板项逐一追问；已明确的扩展 properties 保留到最终组件规则及独立创建授权复验。描述、行数、数字范围等按“新增组件语义属性”约定可表达；不能据已有属性编辑能力推断新字段写入权限。无法表达的要求整批 unsupported，不静默采用其他组件或丢要求。删除、转换不存在节点不能被解释为创建新字段；移动找不到源字段仅在用户原生确认准备新增后才进入字段创建草稿，未确认不得新增。禁用、动态来源和接口暂缓仍按各自边界处理。
 
 固定出口：信息充足则整体编译生成提案；取消则 no_change 并清理 pending；暂停/预算耗尽则非执行 needs_clarification 并保留 pending。用户选“剩下稍后编辑”或明确说“先这样，剩下我后面在设计器改”，只跳过当前及其后可选属性，summary 标注待编辑；缺 label、类型或选项组件真实 options 时只能停止追问并保留草稿，不能违背既有可编译契约猜必需值。新路径编译不补 required=false，保持未指定属性缺省；不改变旧生成路径的默认行为。缺 name/client_ref 时确定性分配 field_N 并经过原有命名规则复验，这不是默认业务元信息。
 

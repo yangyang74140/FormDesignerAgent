@@ -42,13 +42,22 @@ _CLARIFICATION_RULE = (
     "确认含义不授予选项增删、排序或其他未支持能力，不自动应用或保存。"
     "仅有确定的能力缺失且没有业务歧义时记录unsupported；可独立完成的其他需求继续生成待确认提案，不询问授权、内部标识或无效的执行确认。"
 )
+_MOVEMENT_RULE = (
+    "已有字段移动使用form.move_component，源和锚点必须来自本轮真实画布，且源canMove=true、动作获准；不删除重建，不修改身份、绑定或其他配置。"
+    "表单最后指整个画布所有组件之后（包括按钮、说明），target={kind:root}不带index；前后为relative、anchorNodeId、before/after。"
+    "新增并定位只生成add到目标位置，规划在slots.target保留明确root或relative位置，不生成移动尚不存在节点的动作；新增名称或类型不全先业务补齐，最终仍须点击应用，未创建。"
+    "仅要求移动但画布找不到字段时，先问是否新增及补齐，不改选其他字段、不声称已创建；未应用草稿新增字段改位置仍续改原add.target并待应用。"
+    "已有字段纯移动由实时消费端在真实宿主复验后直接执行；混合新增或其他修改仍整批确认。"
+    "Agent只说明已准备或无需移动，不能提前说已经移动/创建/保存，成功由真实宿主回执总结。"
+    "同一字段移动并修改属性规划为一个form_actions项，properties列真实语义属性；片段中移动用原动作、属性用form.property.change，整批form_changes。"
+)
 _INDEPENDENT_REQUIREMENTS_RULE = (
     "将可独立完成的需求与未支持需求分别规划并保留，不因同一字段的一个能力缺失否决其他独立修改。"
     "例如“总体满意度移到最后，且标题叫满意度”：若移动未授权，仍为标题生成待确认提案，"
     "另用operation=unsupported、independent=true记录移动及真实原因，不再要求用户先接受只改名。"
     "independent仅用于可独立排除的能力缺失项；用户明确要求两项必须同时成立、创建字段的必要约束、"
     "复合配置、引用依赖、附件完整性或安全校验失败不能拆开，不得用删除重建绕过移动或身份限制。"
-    "未纳入项必须在最终summary及diagnostics明确说明；所有可交付动作仍整批校验并等待最终应用确认，未应用或保存。"
+    "未纳入项必须在最终summary及diagnostics明确说明；可交付动作仍整批校验。含未纳入诊断、新增或其他修改时等待最终应用确认；完整纯移动仅由实时宿主复验后执行，Agent不应用或保存。"
 )
 WORK_PLAN_STEP = "form_work_plan"
 ASSEMBLE_STEP = "form_work_assemble"
@@ -838,7 +847,7 @@ async def _plan(context, domain_rule):
                     **({"document_evidence": deepcopy(document_evidence)} if document_evidence is not None else {})},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": plan_schema}], compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, REVISION_RULE,
+        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE, REVISION_RULE,
             "只输出{capability:form.work.plan,slots:{summary,request_intent,mode,items,clarification_required}}，明确表单名保留在可选title。items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。不能输出schema/actions或执行任何写入。",
             "clarification_required必须显式填写：识别到业务歧义或尚未回答的用户确认要求时为true，"
             "同时填写question及可选choices；没有歧义为false且不带question/choices。"
@@ -995,9 +1004,26 @@ async def _preflight(context):
         for item in data["items"]:
             if item["operation"] not in {"property_changes", "property_query", "form_actions"} or item.get("node_id"):
                 continue
+            is_move = item["operation"] == "form_actions" and item.get("capability") == "form.move_component"
             candidates = [node for node in nodes.values() if
-                (not item["component_name"] or node.get("componentName") == item["component_name"]) and
+                ((is_move and bool(item["label"])) or not item["component_name"] or node.get("componentName") == item["component_name"]) and
                 (not item["label"] or node.get("props", {}).get("label") == item["label"])]
+            if not candidates and is_move and item["label"]:
+                answer = await facade.request(key=f"{item['itemId']}:missing_move", question=
+                    f'画布中没有“{item["label"]}”字段。是否准备新增该字段并放到指定位置？点击应用后才会创建并定位。',
+                    options=[{"id": "create", "label": "准备新增字段"}, {"id": "cancel", "label": "取消本次需求"}],
+                    allow_free_text=False, max_rounds=128)
+                selected = _answer_value(answer, "selected_option_id")
+                if selected == "cancel":
+                    raise _Stop("cancelled")
+                if selected != "create":
+                    raise ValueError("需要明确确认新增字段，不能猜测同意。")
+                item["operation"] = "create"
+                item.pop("capability", None)
+                item["requirements"] += "；用户已确认准备新增并保留原定位置，仍须点击应用后才会创建并定位。"
+                data["summary"] = "已准备新增字段及位置建议，点击应用后才会创建并定位；尚未创建、移动或保存。"
+                _group_item_properties(item)
+                continue
             if not candidates:
                 raise ValueError("没有与本次要求匹配的真实已有组件，不能将其改成新增。")
             if len(candidates) == 1:
@@ -1293,6 +1319,8 @@ def _menu(item, group, host, group_index):
     if names is None:
         from .action_rules import ACTION_KINDS
         names = {item["capability"]} if item.get("capability") else set(ACTION_KINDS) - {"form.add_component", "form.update_form_config"}
+        if group:
+            names.add("form.property.change")
     names |= {"proposal.needs_clarification", "proposal.unsupported", "proposal.no_change"}
     menu = [entry for entry in entries if entry["capability"] in names]
     for entry in menu:
@@ -1590,8 +1618,11 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                 "summary": "当前组件仍缺少业务配置，尚未完成。",
                 "question": f'请补充“{item["label"]}”的{labels}。'}}]
             entries = states + entries
-    if not states and missing and item["operation"] in {"create", "property_changes", "property_query", "form_config"}:
+    if not states and missing and item["operation"] in {"create", "property_changes", "property_query", "form_config", "form_actions"}:
         raise _FragmentMissing(item, group_index, missing, seen)
+    if (not states and item["operation"] == "form_actions" and item.get("capability")
+            and not any(entry["capability"] == item["capability"] for entry in entries)):
+        raise ValueError("当前组件片段遗漏已明确的生命周期动作，不能仅交付其他配置。")
     if item["operation"] == "form_config":
         known = _known_values(item)
         for entry in entries:
@@ -1786,7 +1817,7 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                 "independently_unsupported": _independently_unsupported(data),
                 "clarification_history": deepcopy(data.get("clarificationHistory", []))},
             allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
-            compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
+            compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
                 *(property_request["prompt_rules"] if property_request else []),
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。完整原文用于保留约束，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
                 "新增首组仅一个form.field.define部分字段；client_ref由Python稳定分配，不输出client_ref。基础label/name/required/placeholder/options只放slots同名槽位，不能放入properties或props；扩展properties只能使用菜单中真实声明的语义键和值约束，不在多个位置重复写同一配置。标题和具体类型已知时必须原样保留，未知留空交原生业务补齐；不能猜required=false、真实options或复杂默认值。name仅明确数据库字段名称时原样提供，否则Python按最终标题生成。后续组仅form.field.define.slots.properties片段，不新增第二个字段、不改已完成值。",
@@ -1906,6 +1937,8 @@ def _component_ir(data, item, entries):
         work = [*deepcopy(item["fragments"]), *deepcopy(entries)]
     kind = {"create": "form_fields", "property_changes": "property_changes", "property_query": "property_query",
             "property_undo": "property_undo", "component_description": "component_description"}.get(item["operation"], "form_actions")
+    if kind == "form_actions" and any(entry["capability"] == "form.property.change" for entry in work):
+        kind = "form_changes"
     begin = {"summary": data["summary"], "request_intent": data["request_intent"],
              "mode": data["mode"], "result_kind": kind}
     if kind == "component_description":
@@ -2402,7 +2435,7 @@ async def _accept_group(context, component_index, group_index, domain_rule):
                                if pending.get("formConfigIssue") else {}),
                             "host_context": _visible_host(host, scope, item)},
                 allowed_capabilities=menu, allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
-                compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
+                compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
                     "回答后的输出必须且只能是{plan_items:[{capability,slots},...]}；只使用本轮菜单中的能力，不输出解释文字、最终提案、actions或其他组件。"
                     "只补充当前题目缺失信息；保留当前组件已明确的值和所有前序片段。只输出当前组IR，不生成proposal.begin或最终提案。回答仍不足时返回needs_clarification，不能标记完成或猜值。能力不足明确unsupported。",
                     *(["当前表单配置候选未通过本轮真实valueSchema。请依据用户原始要求、澄清回答与宿主当前有效配置，生成完整合法的配置值；复合配置只调整用户明确要求的子项，保留其余有效当前值。仍缺少必要信息时继续原生澄清，不猜值。"]
@@ -2410,7 +2443,9 @@ async def _accept_group(context, component_index, group_index, domain_rule):
                     ("当前工作组是表单容器全局配置。将用户回答映射到当前组的真实表单容器语义键，使用form.update_form_config，payload.changes必须且只能含一个键；"
                      "不得改成字段属性、原始动作或整份配置。仍不明确时继续用needs_clarification。"
                      if item["operation"] == "form_config" else
-                     "当前工作组是已有组件属性。固定真实node_id，每个属性使用form.property.change；复合选项按本轮已加载规则生成受控patch，不生成新增或删除选项。")]))
+                     "当前工作组是已有组件属性。固定真实node_id，每个属性使用form.property.change；复合选项按本轮已加载规则生成受控patch，不生成新增或删除选项。"
+                     if item["operation"] == "property_changes" else
+                     "当前工作组按已冻结operation及本轮菜单解释回答；动作保留真实源和锚点，新字段保留原定位置，不改成无关属性操作。")]))
             _check_current(context, data)
             if result.get("status") != "completed":
                 return {**result, "abort_run": True}
@@ -2549,7 +2584,7 @@ async def _advance_revision(context, data, host, domain_rule):
                     "independently_unsupported": _independently_unsupported(data),
                     "clarification_history": deepcopy(data.get("clarificationHistory", []))},
         allow_plan_items=True, max_plan_items=64, allowed_capabilities=menu, compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, REVISION_RULE,
+        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE, REVISION_RULE,
             *(["本轮仅讨论提案，request_intent填写other，使用proposal.no_change.slots.summary回答字段、拟配置和相关理由，"
                "只依据本轮完整proposalDraft及已加载规则；建议选项不能冒充真实字典。"
                "用户未要求修改时不生成新提案，不宣称已应用或已保存；不携带draft_revision、baseProposalId、actions或清除指令。"
@@ -2625,7 +2660,8 @@ def _result_kind(items):
     if kinds == {"property_undo"}:
         return "property_undo"
     if kinds <= {"form_actions", "form_config"}:
-        return "form_actions"
+        return ("form_changes" if any(entry["capability"] == "form.property.change"
+                for item in items for entry in item.get("fragments", [])) else "form_actions")
     if kinds & {"property_query", "component_description", "property_undo"}:
         raise ValueError("只读查询、说明和撤销不能与写入草稿混合，未省略任何请求。")
     return "form_changes"

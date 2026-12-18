@@ -206,6 +206,7 @@ class ExistingCanvasTests(unittest.TestCase):
     def test_edit_actions_preserve_order_identity_and_untouched_configuration(self):
         context = saved_context()
         context["currentSchema"]["fields"][2]["isSaved"] = False
+        context["nodePolicies"] = {SCHEMA["fields"][6]["id"]: {"canMove": True}}
         original = deepcopy(context)
         items = [
             {"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "summary": "调整学生字段"}},

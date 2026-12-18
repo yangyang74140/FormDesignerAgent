@@ -303,7 +303,7 @@ class CapabilityProfileTests(unittest.TestCase):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
         # 固定真实导出的引用，避免测试随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:0af7c69f9ecae586ff4277d2567e72bf304f954d50101d936f219a9af563d9fd"
+        context["capabilities"]["profileRef"] = "sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}
@@ -834,7 +834,9 @@ class CapabilityProfileTests(unittest.TestCase):
                                      "forbidden_key" if location == "schema-key" else "non_finite_number")
 
     def test_component_null_deletes_only_that_component_and_other_components_still_work(self):
-        context = restrict(host(), {"components": {"Input": None}})
+        source = host()
+        source["nodePolicies"]["existing"]["canMove"] = True
+        context = restrict(deepcopy(source), {"components": {"Input": None}})
         normalized = PROPOSAL.normalize_host_context(context)
         self.assertNotIn("Input", normalized["capabilities"]["components"])
         self.assertIn("Input.TextArea", normalized["capabilities"]["components"])
@@ -848,12 +850,12 @@ class CapabilityProfileTests(unittest.TestCase):
         for action, payload in (("form.remove_component", {"nodeId": "existing"}),
                                 ("form.move_component", {"nodeId": "existing", "target": {"kind": "root", "index": 0}})):
             with self.subTest(action=action):
-                ACTIONS.validate_action(action, deepcopy(payload), PROPOSAL.normalize_host_context(host()), set())
+                ACTIONS.validate_action(action, deepcopy(payload), PROPOSAL.normalize_host_context(source), set())
                 with self.assertRaises(MODES.CapabilityUnavailable) as caught:
                     ACTIONS.validate_action(action, deepcopy(payload), normalized, set())
                 self.assertEqual(caught.exception.code, "UNSUPPORTED_COMPONENT")
         self.refused(compile_proposal(host(), raw_ir("form.move_component", {
-            "nodeId": "existing", "target": {"kind": "root", "index": 0}})), "ACTION_UNSUPPORTED")
+            "nodeId": "existing", "target": {"kind": "root", "index": 0}})), "FIELD_MOVE_FORBIDDEN")
 
     def test_create_null_denies_creation_without_revoking_raw_or_semantic_rights(self):
         context = restrict(host(), {"components": {"Input": {"create": None}}})

@@ -34,7 +34,7 @@ from .form_generation.reference import DESCRIPTION_KIND, component_reference_ind
 from .form_generation.components.definitions._shared.choice import CHOICE_GENERATION_RULE
 from .form_generation.excel_requirements import EXCEL_MATERIAL_RULE
 from .form_generation.proposal_revision import REVISION_RULE
-from .form_generation.component_workflow import register_component_workflow
+from .form_generation.component_workflow import _MOVEMENT_RULE, register_component_workflow
 
 FORM_DOMAIN_RULE = (
     "当前是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成能力。"
@@ -507,6 +507,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             FORM_DOMAIN_RULE,
             CONVERSATION_CONTEXT_RULE,
             REVISION_RULE,
+            _MOVEMENT_RULE,
             "本次已先分析完整需求范围；host_context仅包含按需读取的本地规则与真实宿主授权交集，不是完整目录。requirement_scope限定已读取的组件、属性和节点；缺少所需规则时明确拒绝或澄清，不猜测、不静默省略、不通过原始动作绕行。profileRef及底层执行集合指纹只在编译器快照验证，模型无需生成或改写授权。属性模型视图中的 savedLock 是本地规则与宿主执行定义合并后的有效保存锁；editableAfterSave=true 且 savedLock=false 的属性（当前选项组件的自定义选项、颜色、关联父字段）不能因节点 saved、disabledName 或 sourceFieldId 而预先拒绝，仍须保留节点显式 lockedProperties/readOnlyProperties、当前操作授权、专用处理器和最终候选校验。只有 savedLock=true 的属性才按保存状态拒绝。字段是否入库只依据本轮真实currentSchema字段props.sourceFieldId，有效值表示已入库，缺失或空值表示未入库；不从其他位置的sourceFieldId或saved/isSaved/persisted/disabledName/bindingState推断，不要求补saved=false。",
             "平台提供的会话历史（若有）始终用于理解用户是否承接、修改或引用历史提案，不以关键词触发历史上下文；新请求忽略无关历史。proposalId只是页面最近应用提案的标记，不是授权或模型可写字段。历史提案只能帮助解释用户意图，不能替代本轮完整currentSchema、target、revision、profileRef或能力校验，也不能把历史字段ID用于当前画布。若用户明确引用历史提案但本轮画布快照缺失或目标状态不匹配，先澄清或阻断，不凭历史内容构造可执行动作。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
@@ -579,7 +580,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "查询必须读取 resolvedProperties 和真实 Schema，区分本地、继承和默认值；查询输出只读，不产生修改动作。撤销必须引用真实 history 事务，不能生成反向覆盖补丁。",
             "本轮上下文包括 resolvedProperties、history 和 nodePolicies；按属性视图中的有效 savedLock 遵守保存状态限制，editableAfterSave=true 的属性不因已保存而预先拒绝；节点显式锁、设备和布局限制仍不能绕过。最终动作只在宿主声明支持的协议版本下生成。" ,
             "当前组件绑定发送时 selection.nodeId；无选择且目标依赖当前组件时必须澄清。",
-            "首期不生成容器、槽位或 Grid 目标；最终只返回 actions 草稿，presentation 只声明注册 kind 和标题，用户确认后才由宿主应用，不直接替换画布或保存。",
+            "首期不生成容器、槽位或 Grid 目标；最终只返回 actions 草稿，presentation 只声明注册 kind 和标题。新增或混合修改确认后才由宿主应用；已有字段完整纯移动按本地实时消费门禁交宿主复验执行，Agent不直接替换画布或保存、不提前报成功。",
             "字段类型转换使用单条 form.convert_component，payload={nodeId,componentName,props}；props 使用目标组件语义属性名，不能写 name、ID、sourceFieldId 或复制旧 props。入库状态仅以宿主真实字段props.sourceFieldId为准，有效值时禁止转换，也禁止用删除加新增绕过；缺失或空值表示未入库，非法绑定值拒绝。仅 componentConversion 明确声明 component_replacement.v1、atomic=true 且节点 canConvert=true 时生成替换。除数据库字段名称name和受保护身份外，同名语义属性由Python读取真实快照并按目标规则迁移，包括兼容的静态默认值；不猜值、不把完整旧props传入模型IR。选项为真实label/value，单选和多选类转换必须经原生问题澄清确认，模型不得自行声明已确认或跳过引导。转多行文本未定行数时由Python询问3、4、6及稍后手动更新；其他迁移歧义继续业务补齐，仅可选配置可明确延期，核心标题、类型及真实选项不能跳过。全部目标属性通过整批校验后交付不可拆分的替换提案，仍须用户另行确认应用；类型不变走普通属性修改。",
             "规则和公式只能引用真实字段或本批 clientRef，不得生成 SQL、eval、JavaScript 或未注册函数。",
             "executionResult 为 applied 前只能说已生成提案；applied 也不能声称已保存。conflict 时必须刷新上下文。",

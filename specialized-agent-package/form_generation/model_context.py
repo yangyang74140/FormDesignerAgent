@@ -57,9 +57,12 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
         component = node.get("componentName")
         if isinstance(component, str):
             canvas_components.add(component)
+        policy = context.get("nodePolicies", {}).get(node_id, {})
         nodes.append({"nodeId": node_id, "componentName": component,
+                      **({"canMove": policy["canMove"]} if isinstance(policy, Mapping) and type(policy.get("canMove")) is bool else {}),
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
+            "supportedActions": deepcopy(context.get("capabilities", {}).get("actions", [])),
             **_conversation_context(context),
             "formPropertyIndex": property_index(),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
