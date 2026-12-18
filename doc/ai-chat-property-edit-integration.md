@@ -1,5 +1,27 @@
 # 单一动作草稿：Agent、ai-chat 与设计器宿主接入
 
+## 字段位置移动接入与验收
+
+本轮按用户确认落地：**已有字段完整纯移动直接执行；涉及新增或其他修改仍点击应用；“表单最后”是整个画布所有组件之后**。沿用唯一actions及原Apply，没有第二套执行清单、平台事件或自动保存。
+
+- Agent复用 `form.move_component`，payload固定真实 `nodeId` 与 `target`：末尾为 `{kind:"root"}`，前后为 `{kind:"relative",anchorNodeId,position:"before"|"after"}`。动态canMove显式授权，PC Flow顶层普通字段，不因保存／入库限制只改顺序；不删除重建。源或锚点歧义原生澄清，源缺失须确认准备新增后补齐。新增直接一条add到目标位置，未应用草稿明确改位置时续改原add.target，身份、类型和其余配置保持。
+- 设计器用同一个移动资格函数投影 `nodePolicies.canMove` 并在Apply最终复验。仅PC Flow提供本地 `formDraftCapabilities.autoApplyMoves=true`；该开关不是Agent静态授权，不写入网络profile。本轮正式四模式profile已导出同步，动态canMove每轮从真实节点提供。
+- ai-chat只在**当前实时invocation完整返回成功**后自动提交整份纯move，不能在message.completed的瞬时成功状态触发。要求唯一完整提案、真实唯一源／锚点、diagnostics为空、全动作默认选中且未取消选择、无baseProposalId，并满足本地开关；失败、未终结、旧Run、历史／刷新、重复事件、同轮多份提案、pending续改、混合或新增均不自动。共享提案模型防止多renderer挂载重复Apply；宿主仍有独立幂等兜底。
+- 宿主复验固定target/revision、动作／节点权限、引用、依赖、合法位置及整批候选，副本执行后一次提交，保持全部节点身份／props／绑定。纯移动最终无变化返回rejected、code=NO_CHANGE，不写事务；ai-chat中性提示位置已满足，不伪装applied。成功才透传 `message`、`appliedActionIds`、revision等真实回执，并按最终顺序总结已移动及未保存。新增卡片在点击前说明尚未创建，点击成功后才总结真实创建及位置；保存与一步撤销独立。
+
+本轮本地验证（不是线上平台验收）：
+
+| 层次 | 证据 |
+| --- | --- |
+| Agent | 最终全量1206项通过（含上传包11项），完整组件工作流159项通过；真实profile编译及注册工作流覆盖末尾／前后、入库字段、权限／模式拒绝、重名／缺失源与锚点、纯移动无变化、混合改名及不可遗漏要求、新增目标及pending新增重定位；编译不改快照 |
+| 设计器 | 6个核心文件120项通过，含controller移动、原子／幂等、一步撤销、能力及正式导出一致性 |
+| ai-chat | 公开FormChatSession/live、bridge、draft聚焦36项与位置／新增3项通过；额外live安全15项通过。typecheck:form、typecheck、build:all通过 |
+| 三端接线 | 真实当前getContext→Agent生产Python编译器→本地SDK公开ChatSession（模拟SSE）→controller/Store，移动成功后直接落地并真实总结，新增点击前不变、点击后位于物理末尾，各一步undo还原，savedSchema不变；2项通过 |
+| 宿主类型／构建 | 使用已构建本地SDK dist及临时类型paths映射，designer tsc --noEmit与tsc build通过；未改依赖声明 |
+| 基线／未验收 | ai-chat完整test:form为203/213，其10项失败已在git archive HEAD逐项复现；format:check仅未修改的component-list-test.json失败。真实模型、在线Run、浏览器操作、发包和部署未验收 |
+
+本地联调使用 `AI_CHAT_LOCAL=true AI_CHAT_LOCAL_PATH=/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ai-chat`，消费该工程稳定dist；未修改发布依赖、未发包。设计器持久化集成测试复用仓库既有 `helpers/property-agent.ts`，通过 `FORM_DESIGNER_AGENT_PATH` 指向本轮Agent源码，直接调用生产编译器生成提案，不依赖会话脚本。可复现命令为 `FORM_DESIGNER_AGENT_PATH=/Users/mac1/company/ai底座/specialized-agent-package AI_CHAT_LOCAL=true AI_CHAT_LOCAL_PATH=/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ai-chat pnpm --filter @ai-form/designer test tests/ai/form-proposal.integration.test.tsx -t 'executes live'`，结果2项通过／33项未选择。正式发布时必须分别构建并安装匹配的Agent、ai-chat和设计器，不能用本地link结果宣称已部署。
+
 ## 2026-12-15 业务澄清触发修复
 
 Agent内部规划强制声明是否需要业务澄清，并校验问题与判断一致；含unsupported工作项仍先完成已结构化的业务问题。组件及续改片段的拒绝／无变更状态若带question，则转为原生澄清并按原题询问，不被属性补值问题替换；回答后原Run继续，保留原始要求、草稿基准及真实能力校验。纯能力缺失且没有业务歧义仍直接拒绝。无表单引导、转换确认和最终应用确认保持原条件，未新增宿主或ai-chat接口。平台外层计划文字不等同等待事件；本地模拟回归不能证明真实模型识别、interrupt.waiting装配、客户端渲染或部署已验收。既有1.3.17 ZIP未包含本次后续源码修改。
@@ -8,7 +30,7 @@ Agent内部规划强制声明是否需要业务澄清，并校验问题与判断
 
 Agent 1.3.11新增显式pending基准，不改变平台接口。每轮仍用相同主体和conversation_id发起invoke，并传真实完整最新context；`proposalDraft`可选，值为用户当前编辑后、选定的完整ready提案，含唯一actions及原snapshotFingerprint。Agent不从聊天摘要恢复缺失动作。应用成功才更新`proposalId`/`proposal_id`及executionResult；生成、编辑和勾选不更新应用标记。两个非空标记不一致时Agent拒绝。
 
-2026-12-15 Agent内部续改修复：新增字段建议仅修改标题等局部配置时，由Python将模型给出的局部payload合并到原动作，保留数据库字段名称及未改配置，再整批复验；身份、类型和位置不可借此改写。最终仍交付完整actions，消费端仍回传完整proposalDraft，不改ai-chat回调、宿主上下文和Apply协议；该修复的本地回归不能证明真实平台已更新。
+2026-12-15 Agent内部续改修复：新增字段建议仅修改标题等局部配置时，由Python将模型给出的局部payload合并到原动作，保留数据库字段名称及未改配置，再整批复验；身份和类型不可借此改写；本轮字段移动接入允许用户明确续改未应用新增字段的target，仍受整批位置校验并等待点击应用。最终仍交付完整actions，消费端仍回传完整proposalDraft，不改ai-chat回调、宿主上下文和Apply协议；该修复的本地回归不能证明真实平台已更新。
 
 2026-12-18 Agent追加命名修复：未应用方案中继续新增字段时，原始新增IR未提交`props.name`由Python按既有规则生成，避开真实画布、保留草稿及本批显式名称，不重新命名旧字段或修补无效旧草稿。注册流水线Mock覆盖混合类型问卷10题→追加单行备注11题→再追加评分12题，始终不应用且每轮完整保留前序动作。宿主仍在每轮回传选定最新完整草稿并消费`baseProposalId`，不新增前端接口；真实模型、Release及在线三轮链路尚未验收。
 

@@ -7,6 +7,7 @@
 | 问题 | 规范 | 运行时位置 |
 | --- | --- | --- |
 | 动作名称、payload、定位、顺序与失败 | [表单动作](./actions.md) | `form_generation/action_rules/` |
+| 字段移动、已有纯移动实时执行、新增待应用及真实回执 | [字段位置移动](./actions.md#字段位置移动) | `action_rules/component.py`、`proposal.py`、`component_workflow.py`、消费端及宿主 |
 | 未应用提案续改、基准、快照与保留动作 | [续改契约](./actions.md#未应用提案续改1311) | `proposal_revision.py`、`component_workflow.py` 规划及共享工作步骤、提案编译入口 |
 | 组件列表、组件属性与单项规则知识说明 | [说明查询契约](./properties.md#组件与属性知识说明2026-11-30) | `form_generation/reference.py`、组件注册规则 |
 | 公共属性、面板标准中文名、语义值、授权、清空与依赖 | [属性规则](./properties.md) | `form_generation/components/common.py`、`registry.py`、`properties.py` |

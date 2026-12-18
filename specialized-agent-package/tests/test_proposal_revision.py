@@ -87,7 +87,20 @@ class ProposalRevisionTests(unittest.TestCase):
                 self.assertEqual(result["mode"], original["mode"])
                 self.assertEqual(host, before)
 
-    def test_new_field_partial_update_cannot_change_component_identity_or_position(self):
+    def test_pending_new_field_can_reposition_without_creating_or_moving_live_nodes(self):
+        host, original = self.prepare(existing=True)
+        before = deepcopy(host)
+        target = {"kind": "relative", "anchorNodeId": host["currentSchema"]["fields"][1]["id"], "position": "before"}
+        result = self.compile(host, revision_ir(original, [
+            {"action_id": original["actions"][0]["actionId"], "payload": {"target": target}}]))
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["baseProposalId"], original["proposalId"])
+        self.assertEqual([action["action"] for action in result["actions"]], ["form.add_component"] * 2)
+        self.assertEqual(result["actions"][0]["payload"], {**original["actions"][0]["payload"], "target": target})
+        self.assertEqual(result["actions"][1]["payload"], original["actions"][1]["payload"])
+        self.assertEqual(host, before)
+
+    def test_new_field_partial_update_cannot_change_identity_or_use_invalid_position(self):
         host, original = self.prepare()
         for payload in (
             {"target": {"kind": "root", "index": 99}}, {"clientRef": "other"},

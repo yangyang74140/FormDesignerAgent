@@ -75,6 +75,7 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
                           "lockedProperties", "readOnlyProperties") if key in policy},
                       **{key: deepcopy(props[key]) for key in ("label", "name", "enableCustomTitle", "customTitle") if key in props}})
     return {"canvas": canonical_canvas(context.get("canvas")), "selection": deepcopy(context.get("selection", {})),
+            "supportedActions": deepcopy(context.get("capabilities", {}).get("actions", [])),
             **_conversation_context(context),
             "capabilityIndex": {
                 "actions": [name for name in caps.get("actions", [])

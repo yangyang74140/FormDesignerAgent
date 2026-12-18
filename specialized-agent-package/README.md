@@ -27,6 +27,16 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 - `form_generation/host.py`：宿主组件目录和节点身份读取。
 - `specs/`：本 Agent 的动作、属性和组件业务规范。
 
+## 字段位置移动（本地三端接入）
+
+首期只支持 PC Flow 的真实顶层普通字段；“表单最后”指整个画布所有组件之后，包括末尾按钮和说明。已有字段前后移动引用本轮真实锚点，重名先原生选择，找不到源字段时先询问是否准备新增，不擅自创建或改选其他字段。字段仍须满足真实 `canMove:true`、动作及版本授权；显式 `canModify:false` 保守拒绝。只改顺序不因字段已保存／入库而拒绝，不删除重建、不修改节点身份、配置或绑定。
+
+- **已有字段的完整纯移动**：Agent整批编译唯一 `form.move_component` 动作草稿；ai-chat仅在当前实时调用完整成功、本地宿主 `formDraftCapabilities.autoApplyMoves=true` 且安全门禁通过后，调用现有Apply一次。无需再点击应用，但仍由宿主复验目标、revision、权限、引用、顺序及最终候选。历史、重复事件、失败Run、未应用提案续改、非默认全选、未纳入诊断或混合动作均不自动执行。
+- **新增并定位**：生成一条直接处于目标位置的 `form.add_component`，不是先创建再移动；点击应用前明确“尚未创建”。缺少信息继续业务补齐；用户取消则无动作。续改未应用新增字段的位置只修改原 `add.target`，保留其他配置，仍须点击应用。
+- **真实结果**：Agent只说“已准备，尚未移动”，不能提前报成功。聊天使用真实宿主回执 `message` 总结；成功后仍未保存，支持一步撤销。顺序已满足时Agent返回无动作 `no_change`；宿主竞态复验无变化返回真实 `NO_CHANGE`，不创建事务、不伪称成功。
+
+正式四模式profile已从指定设计器导出同步，`canMove`仍是动态节点策略而不是静态profile。合同、位置语义与验收边界见[动作规范](./specs/actions.md#字段位置移动)和[三端接入说明](../doc/ai-chat-property-edit-integration.md#字段位置移动接入与验收)。本地源码、模拟SSE及真实编译器联调不代表平台模型、在线服务或发布部署已验收。
+
 ## 2026-12-15 平台思考时限语义更正
 
 用户明确：平台的300秒思考时限指**连续300秒没有任何输出返回才超时**，不是整个Run或所有组件累计执行时长上限。逐组件执行的累计时间超过300秒，不会仅因此触发该超时；不得用这项时限推导必须限制组件总数或跨Run续跑。平台没有组件个数限制；历史版本的20组件上限与195步固定列表来自Agent本地实现，已由1.4.0按需静态串行实现移除。
@@ -577,7 +587,7 @@ ai-chat 从 actions 派生预览并维护唯一草稿。取消或删除新增建
 网络context只传一个已核验静态能力引用与动态事实：
 
 ```json
-{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:0af7c69f9ecae586ff4277d2567e72bf304f954d50101d936f219a9af563d9fd"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
+{"snapshotScope":"full","capabilities":{"contextVersion":"form_context.v2","profileRef":"sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742"},"canvas":{"deviceMode":"pc","layoutMode":"flow","isBlank":true},"currentSchema":{"fields":[]}}
 ```
 
 实际请求另含真实target/revision/requestId/selection及节点策略、resolvedProperties等。上例仅展示输入形状，不授权省略并发或节点保护信息。完整画布每轮重新获取，含全部未保存编辑；只有发给模型的内部视图按需投影，编译快照不裁剪。

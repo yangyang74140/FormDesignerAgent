@@ -25,7 +25,7 @@ REVISION_RULE = (
     "proposal.begin.slots.draft_revision填写proposal_id、updates和remove_action_ids；"
     "updates按原actionId提交修改。修改form.add_component时，payload只写本次明确改变的顶层项或props项，"
     "Python会合并到原动作载荷并保留未提及配置；props内每个配置值整体替换，复合配置须保留未改子项，"
-    "不改组件身份、类型或位置；其他动作仍提交完整payload。"
+    "不改组件身份或类型；明确调整尚未应用新增字段的位置时可只提交target补丁，仍是待确认新增，不生成移动真实画布节点动作。其他动作仍提交完整payload。"
     "未修改动作由Python保留，不重新生成或遗漏。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
     "新增建议使用已授权form.add_component及明确target附在同一plan_items，不能把草稿clientRef当作当前画布node_id。"
@@ -127,9 +127,9 @@ def _merge_add_component_payload(original, patch):
             merged["props"] = props
         else:
             merged[key] = deepcopy(value)
-    for key in ("nodeId", "fieldId", "clientRef", "target", "componentName"):
+    for key in ("nodeId", "fieldId", "clientRef", "componentName"):
         if merged.get(key) != original.get(key):
-            raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写新增字段的身份、类型或位置。")
+            raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写新增字段的身份或类型。")
     return merged
 
 
@@ -167,8 +167,20 @@ def revision_items(slots, items, context):
         if action["actionId"] in updates:
             payload = updates[action["actionId"]]
             if action["action"] == "form.add_component":
+                if "target" in payload:
+                    target = payload["target"]
+                    fields = context["currentSchema"]["fields"]
+                    allowed = {"kind", "index"} if isinstance(target, Mapping) and target.get("kind") == "root" else {"kind", "anchorNodeId", "position"}
+                    if (not isinstance(target, Mapping) or set(target) - allowed
+                            or target.get("kind") not in {"root", "relative"}
+                            or target.get("kind") == "root" and "index" in target and (
+                                type(target["index"]) is not int or not 0 <= target["index"] <= len(fields) + len(actions))
+                            or target.get("kind") == "relative" and (
+                                target.get("position") not in {"before", "after"}
+                                or target.get("anchorNodeId") not in {node.get("id") for node in fields})):
+                        raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "新增建议的位置必须引用当前画布真实锚点或合法根级下标。")
                 payload = _merge_add_component_payload(action["payload"], payload)
-            for key in ("nodeId", "fieldId", "clientRef", "target"):
+            for key in ("nodeId", "fieldId", "clientRef", *(() if action["action"] == "form.add_component" else ("target",))):
                 if payload.get(key) != action["payload"].get(key):
                     raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写动作的节点身份或位置；请另行明确新增或移动需求。")
             if action["action"] == "form.apply_property_change" and any(

@@ -4,7 +4,7 @@ from typing import Any, Mapping
 from copy import deepcopy
 import re
 
-from ..components import CREATION_COMPONENTS, LIFECYCLE_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS
+from ..components import CREATION_COMPONENTS, LIFECYCLE_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from ..creation import validate_creation
 from ..creation import RESTRICTED_COMPONENTS, creation_schemas, requires_name, validate_creation_properties
 from ..completion import normalize_field_options
@@ -138,6 +138,36 @@ def validate_options(payload: dict[str, Any], context: Mapping[str, Any], nodes:
 
 
 def validate_move(payload: dict[str, Any], context: Mapping[str, Any], nodes: Mapping[str, Any], batch_refs: set[str]) -> None:
+    from ..modes import require_flow
+    require_flow(context, properties=True)
+    fields = context.get("currentSchema", {}).get("fields", [])
+    node_id = target_node_id(payload, context)
+    node = nodes.get(node_id, {})
+    if (not isinstance(fields, list) or not any(field.get("id") == node_id for field in fields)
+            or any("children" in field or "fields" in field for field in fields)
+            or node.get("componentCategory", "field") != "field" or node.get("isSystem") is True
+            or node.get("props", {}).get("isSystem") is True
+            or node.get("componentName") in PROPERTY_COMPONENTS
+            and get_component_rules(node["componentName"]).creation_category != "field"):
+        raise CapabilityUnavailable("FIELD_MOVE_FORBIDDEN", "当前只支持移动 PC Flow 画布中的普通顶层字段，不移动容器、系统或辅助组件。")
+    policy = context.get("nodePolicies", {}).get(node_id, {})
+    if not isinstance(policy, Mapping) or policy.get("canMove") is not True or policy.get("canModify") is False:
+        raise CapabilityUnavailable("FIELD_MOVE_FORBIDDEN", "宿主未授权移动此字段，请刷新画布或检查节点权限。")
+    target = payload.get("target")
+    if not isinstance(target, Mapping) or target.get("kind") not in {"root", "relative"}:
+        raise CapabilityUnavailable("INVALID_MOVE_TARGET", "移动必须提供表单末尾或真实字段之前／之后的位置。")
+    allowed = {"kind", "index"} if target["kind"] == "root" else {
+        "kind", "anchorNodeId", "anchorName", "anchorLabel", "useSelection", "position"}
+    if set(target) - allowed:
+        raise CapabilityUnavailable("INVALID_MOVE_TARGET", "移动位置包含未支持的参数，不能改变容器或隐藏其他位置要求。")
+    if target["kind"] == "root" and "index" in target and (
+            type(target["index"]) is not int or not 0 <= target["index"] < len(fields)):
+        raise CapabilityUnavailable("INVALID_MOVE_TARGET", "移动下标按移除源字段后的列表计算，必须在合法范围内；表单最后可省略下标。")
+    if target["kind"] == "relative":
+        from ..proposal import _field_insertion_index
+        destination = _field_insertion_index(target, fields, context)
+        anchor = fields[destination - (target.get("position") == "after")]
+        payload["target"] = {"kind": "relative", "anchorNodeId": anchor["id"], "position": target["position"]}
     validate_position(payload.get("target"), nodes, context)
 
 

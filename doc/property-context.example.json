@@ -46,7 +46,7 @@
   },
   "capabilities": {
     "contextVersion": "form_context.v2",
-    "profileRef": "sha256:0af7c69f9ecae586ff4277d2567e72bf304f954d50101d936f219a9af563d9fd"
+    "profileRef": "sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742"
   },
   "resolvedProperties": {
     "field-example": {

@@ -345,11 +345,27 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
                                         preserve_unspecified_properties=preserve_unspecified_properties,
                                         conversion_decisions=_conversion_decisions)
         from .conversion_guidance import require_conversion_guidance
+        proposal = result.get("output", {}).get("form_proposal", {})
+        if proposal.get("status") == "ready" and proposal.get("actions") and all(
+                action["action"] == "form.move_component" for action in proposal["actions"]):
+            context = normalize_host_context(step_context)
+            candidate = _validate_action_sequence(proposal["actions"], context)
+            if candidate == context["currentSchema"].get("fields"):
+                proposal.update(status="no_change", summary="字段已在指定位置，无需移动；画布未改变。")
+                for key in ("actions", "presentation", "mode", "actionVersion"):
+                    proposal.pop(key, None)
+            else:
+                proposal["summary"] = "已准备字段位置调整，等待设计器校验执行；尚未移动或保存。"
+            result["summary"] = proposal["summary"]
         if result.get("output", {}).get("form_proposal", {}).get("status") == "ready":
             from .proposal_revision import snapshot_fingerprint
             result["output"]["form_proposal"]["snapshotFingerprint"] = snapshot_fingerprint(
                 normalize_host_context(step_context))
         return require_conversion_guidance(ir_payload, step_context, result, _conversion_decisions)
+    except _AnchorRequired as error:
+        return _compile_form_proposal({"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
+            "summary": str(error), "question": str(error), "clarification_kind": "target",
+            "code": "ANCHOR_FIELD_REQUIRED"}}]}, step_context)
     except FormInformationRequired as error:
         return freeze_completion(ir_payload, normalize_host_context(step_context), error,
                                  form_creation_confirmed=form_creation_confirmed,
@@ -929,9 +945,11 @@ def _reject_overlaps(actions):
     for group in by_node.values():
         if len(group) < 2:
             continue
-        if not all(action["action"] == "form.apply_property_change" for action in group):
+        moves = [action for action in group if action["action"] == "form.move_component"]
+        properties = [action for action in group if action["action"] != "form.move_component"]
+        if len(moves) > 1 or not all(action["action"] == "form.apply_property_change" for action in properties):
             raise CapabilityUnavailable("CHANGE_OVERLAP", "同一节点的生命周期或字段修改与其他动作重叠，无法安全合并。")
-        props = [action["payload"]["property"] for action in group]
+        props = [action["payload"]["property"] for action in properties]
         if len(props) != len(set(props)):
             raise CapabilityUnavailable("PROPERTY_CONFLICT", "同一节点同一语义属性不能重复写入。")
 
@@ -1027,7 +1045,7 @@ def _action_references(value: Any) -> set[str]:
     references: set[str] = set()
     if isinstance(value, Mapping):
         for key, child in value.items():
-            if key in {"fieldId", "nodeId", "fieldRef", "clientRef", "sourceFieldId", "targetFieldId"} and isinstance(child, str):
+            if key in {"fieldId", "nodeId", "fieldRef", "clientRef", "sourceFieldId", "targetFieldId", "anchorNodeId"} and isinstance(child, str):
                 references.add(child)
             else:
                 references.update(_action_references(child))
@@ -1037,7 +1055,7 @@ def _action_references(value: Any) -> set[str]:
     return references
 
 
-def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[str, Any]) -> None:
+def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[str, Any]) -> list | None:
     from .conversion import validate_replacement_batch
     validate_replacement_batch(actions, context)
     schema = context.get("currentSchema", {})
@@ -1076,6 +1094,7 @@ def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[st
             else:
                 destination = _field_insertion_index(target, fields, context)
             fields.insert(destination, field)
+    return fields
 
 
 def _validate_field_name(name: str, context: Mapping[str, Any], seen_names: set[str]) -> None:
