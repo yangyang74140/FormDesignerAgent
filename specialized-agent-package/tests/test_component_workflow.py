@@ -49,11 +49,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
         async def generate(**kwargs):
             calls.append(kwargs)
-            capability = kwargs["allowed_capabilities"][0]["capability"]
-            if capability == "form.work.plan":
-                ir = work_plan
-            else:
-                ir = next(pending)
+            # The first generation can be a plan or a resumed task. Replans use the next scripted response.
+            ir = work_plan if len(calls) == 1 else next(pending)
             if callable(ir):
                 ir = ir(kwargs)
             return kwargs["compiler"](deepcopy(ir), None)
