@@ -1809,11 +1809,13 @@ def normalize_list(value, fallback):
 | `prompt_rules` | string / list[string] | 否 | 平台基础规则 | 额外提示，比如“只输出严格 JSON” | 提高弱模型稳定性 |
 | `examples` | list | 否 | `[]` | 给模型看的正例 | 提高弱模型稳定性，不作为硬校验 |
 | `repair_enabled` | bool | 否 | `True` | 是否允许一次受控修复 | 只能修复成合法 IR，不能修成最终产物 |
-| `include_conversation_context` | bool | 否 | `False` | 是否把当前已装配的普通会话上下文加入这次模型请求 | `True` 只影响本次调用；每次调用可独立选择 |
+| `include_conversation_context` | bool | 否 | `False` | 是否把当前已装配的普通会话上下文及本轮已处理的附件证据加入这次模型请求 | `True` 只影响本次调用；每次调用可独立选择 |
 
 ### 每次模型调用独立选择会话上下文
 
-Output Pipeline 的模型门面默认不注入普通会话历史。只有当前 step 确实需要理解前序对话或历史子编排 JSON 时，才在该次调用设置 `include_conversation_context=True`；同一个 handler 后续调用可以继续使用默认值，不带历史。
+Output Pipeline 的模型门面默认不注入普通会话历史或附件证据。只有当前 step 确实需要理解前序对话或历史子编排 JSON 时，才在该次调用设置 `include_conversation_context=True`。这个开关只注入已装配的会话快照；它不会自动从大附件摘要中继续读取原文。
+
+需要附件原文时，Pipeline handler 使用独立的 `context.document_evidence.read(question=...)`：模型先生成一个具体、可检索的问题，平台按普通 Agent 的同一套证据服务，根据当前 Run 的授权附件、问题和活动解析产物选择附件及读取路径。具备 table-v1 的结构化表格按表格证据读取；其他文档由平台按问题语义选择文档树导航或正文证据路径。handler 不选择读取模式或读取器。查询问题最多 4000 字符。读取失败或证据不完整时必须把状态一并交给模型，不得把摘要当作原文或完整覆盖。同一连续执行段的所有 step 共用一次读取额度；澄清恢复后重新校验授权并开启新额度。跨章节和多附件由服务端在同一请求内处理。
 
 Native Capability 和自由模型调用都可逐次选择：
 
@@ -1832,7 +1834,49 @@ text = await context.model.generate(
 )
 ```
 
-`True` 会把平台已装配的会话历史和相关子编排产物上下文加入这次模型请求；`False` 只发送调用方传入的消息或 `input_data`，也是默认行为。它不等于请求顶层 `context` / `context.context`，也不控制最终正文模型是否读取历史产物；最终正文由平台单独组装上下文。
+附件按需读取示例：
+
+```python
+import json
+
+async def answer_from_attachment(step_context):
+    query_result = await step_context.model.generate(
+        messages=[
+            {"role": "system", "content": "从用户问题中提炼一个适合定位附件原文的具体问题，只返回问题。"},
+            {"role": "user", "content": str(step_context.inputs)},
+        ],
+        include_conversation_context=True,
+    )
+    query = str(query_result.get("content") or "").strip()
+    evidence = await step_context.document_evidence.read(
+        question=query,
+    )
+    answer = await step_context.model.generate(
+        messages=[
+            {"role": "system", "content": "只依据附件证据回答；证据不完整时明确说明缺口。"},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "evidence_status": evidence.status,
+                        "reason_code": evidence.reason_code,
+                        "coverage": evidence.coverage,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+            *evidence.messages,
+        ],
+        include_conversation_context=False,
+    )
+    return {
+        "status": evidence.status,
+        "reason_code": evidence.reason_code,
+        "answer": answer.get("content", ""),
+    }
+```
+
+`True` 会把平台已装配的普通会话历史和子编排产物上下文加入本次模型请求；`False` 只发送调用方传入的消息或 `input_data`，也是默认行为。两者都不等于读取附件原文。附件原文通过 `document_evidence.read()` 单独按当前 Run 授权读取，返回证据不包含附件 ID、对象路径或 locator。此能力不控制最终正文模型；最终正文由平台单独组装上下文。
 
 `allowed_capabilities` 每一项字段：
 
@@ -2155,7 +2199,7 @@ intent.output_policy
 
 `text_only` 不得携带 `pipeline_key`。artifact policy 必须指向已注册 `OutputPipeline`，且 `artifact_kind`、`output_type` 与 pipeline 一致。
 
-Pipeline Step handler 只能接收 `PipelineStepContext` 受控上下文；上下文可包含 run / agent 身份、intent_context、只读 memory、能力快照、输入、previous step、平台模型门面、产物型能力门面、`http` 受控 HTTP 门面、artifact_store、diagnostics 与 pipeline 事件出口，不得暴露 DB session、底层 service、ToolExecutor、MCP client 或 provider client。
+Pipeline Step handler 只能接收 `PipelineStepContext` 受控上下文；上下文可包含 run / agent 身份、intent_context、只读 memory、能力快照、输入、previous step、平台模型门面、产物型能力门面、`document_evidence` 受控附件证据门面、`http` 受控 HTTP 门面、artifact_store、diagnostics 与 pipeline 事件出口，不得暴露 DB session、底层 service、ToolExecutor、MCP client 或 provider client。`document_evidence.read()` 只能读取当前 Run 经平台授权的附件；同一连续执行段内所有 step 共用一次请求额度，澄清恢复会重新校验并开启新的额度。
 
 ## 外置脚手架运行编排
 
