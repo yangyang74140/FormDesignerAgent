@@ -53,6 +53,7 @@ def _conversation_context(context: Mapping[str, Any]) -> dict[str, Any]:
 
 def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
     from .action_rules import ACTION_KINDS
+    from .creation import creation_availability
     from .persistence import binding_state
     from .proposal import normalize_host_context
     from .form_config import property_index
@@ -87,6 +88,7 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
             "formPropertyIndex": property_index(),
             "nodes": nodes, "components": [{"componentName": name, "label": label,
                 "hostDeclared": name in catalog and catalog[name].get("supported") is not False,
+                "create": creation_availability(name, context),
                 **({"propertyIndex": get_component_rules(name).property_name_index()}
                    if name in canvas_components and name in PROPERTY_COMPONENTS else {})}
                 for name, label in COMPONENT_LABELS.items()]}
@@ -127,6 +129,8 @@ def _property_view(component: str, prop: str, metadata: Mapping[str, Any], conte
 
 
 def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    from .creation import (BASIC_PROPERTIES, RESTRICTED_COMPONENTS, creation_availability, creation_definitions,
+                           creation_enabled, locally_creatable, props_schema, validate_creation_definition)
     from .proposal import normalize_host_context
     from .form_config import model_view, property_index
     context = normalize_host_context(context)
@@ -176,7 +180,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
             unavailable.append({"componentName": name, "reason": str(error)})
             continue
         visible = {key: deepcopy(metadata[key]) for key in ("componentLabel", "devices", "layouts", "supported") if key in metadata}
-        if "writableProps" in metadata:
+        if "writableProps" in metadata and not scope.get("creation_only"):
             try:
                 allowed = writable_props(name, caps, context=context)
                 visible["writableProps"] = [prop for prop in metadata["writableProps"] if prop in allowed]
@@ -185,10 +189,12 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
         try:
             allowed = writable_props(name, caps, creation=True, context=context)
             visible["create"] = {"writableProps": [prop for prop in metadata["create"]["writableProps"] if prop in allowed]}
-        except CapabilityUnavailable:
-            visible["create"] = {"supported": False, "writableProps": []}
+        except CapabilityUnavailable as error:
+            visible["create"] = {"supported": False, "writableProps": [],
+                                 "code": error.code, "reason": str(error)}
+        if scope.get("creation_only"):
+            visible["create"].update(creation_availability(name, context))
         if name in PROPERTY_COMPONENTS and isinstance(metadata.get("create"), Mapping):
-            from .creation import creation_enabled, locally_creatable, validate_creation_definition
             definitions = metadata["create"].get("properties")
             if creation_enabled(context) and isinstance(definitions, Mapping):
                 creation_props = {}
@@ -203,7 +209,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
                     creation_props[prop] = {"valueSchema": deepcopy(schema), **display}
                 if creation_props and visible["create"].get("supported") is not False:
                     visible["create"]["properties"] = creation_props
-        if name in PROPERTY_COMPONENTS:
+        if name in PROPERTY_COMPONENTS and not scope.get("creation_only"):
             visible["properties"] = {}
             for prop in sorted(requested.get(name, [])):
                 try:
@@ -211,6 +217,26 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
                     visible["properties"][canonical] = _property_view(name, prop, metadata, context)
                 except (CapabilityUnavailable, Rejected) as error:
                     unavailable.append({"componentName": name, "property": prop, "reason": str(error)})
+        if scope.get("creation_only") and name in PROPERTY_COMPONENTS:
+            rules = get_component_rules(name)
+            basic = set(visible["create"].get("writableProps", []))
+            raw = set() if name in RESTRICTED_COMPONENTS else {
+                rules.canonical_property(prop) for prop in props_schema(name, basic)["properties"]}
+            for prop in sorted(requested.get(name, set())):
+                if prop in visible["create"].get("properties", {}) or prop in raw - BASIC_PROPERTIES:
+                    continue
+                try:
+                    if prop in BASIC_PROPERTIES:
+                        from .host import validate_writable_props
+                        validate_writable_props(name, {prop: ""}, caps, creation=True, context=context)
+                    else:
+                        definitions = creation_definitions(name, context)
+                        if not locally_creatable(name, prop):
+                            raise CapabilityUnavailable("UNSUPPORTED_CREATION_PROPERTY", "此配置未登记受控新增规则或仍在暂缓范围。")
+                        validate_creation_definition(name, prop, definitions.get(prop), context)
+                except (CapabilityUnavailable, Rejected) as error:
+                    unavailable.append({"componentName": name, "property": prop, "operation": "create",
+                                        "code": error.code, "reason": str(error)})
         filtered[name] = visible
     result["capabilities"]["components"] = filtered
     form_properties, form_unavailable = model_view(context, list(scope.get("form_properties", [])))

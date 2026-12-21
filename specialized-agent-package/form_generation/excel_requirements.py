@@ -32,7 +32,7 @@ _EXCEL_REFERENCE = re.compile(
 def requests_excel_material(value):
     """Recognize source requests, not an Upload field's allowed file formats."""
     if isinstance(value, str):
-        return bool(re.search(r"表单|字段", value) and _EXCEL_REFERENCE.search(value))
+        return bool(re.search(r"表单|字段|导入|提取|生成|创建", value) and _EXCEL_REFERENCE.search(value))
     if isinstance(value, Mapping):
         return "excel_source" in value or any(
             requests_excel_material(child) for key, child in value.items()
@@ -141,7 +141,7 @@ def _options(text, label):
     return options
 
 
-def _extract_tables(source, result):
+def _extract_tables(source, result, *, defer_component_resolution=False):
     if set(source) & (_TABLE_KEYS - {"complete"}):
         raise ValueError("Excel 多表材料不能同时声明单表范围，不能猜测使用哪份字段。")
     if len({(table["sheet_name"], table["header_row"], table.get("start_column", 1))
@@ -153,7 +153,11 @@ def _extract_tables(source, result):
             "status": "ready", "request_intent": source["request_intent"],
             "file_name": source["file_name"], "flatten_subforms": source.get("flatten_subforms", False),
             **table,
-        })
+        }, defer_component_resolution=defer_component_resolution)
+        for issue in extracted.get("component_issues", []):
+            result.setdefault("component_issues", []).append({
+                **issue, "component_index": len(result["fields"]) + issue["component_index"],
+            })
         result["fields"].extend(extracted["fields"])
         result["locations"].extend(extracted["locations"])
         result.setdefault("notes", []).extend(extracted.get("notes", []))
@@ -169,7 +173,7 @@ def _extract_tables(source, result):
     return result
 
 
-def extract_excel_requirements(source):
+def extract_excel_requirements(source, *, defer_component_resolution=False):
     """Only native-extracted cells and separately marked type hints enter this seam."""
     validate_schema(source, SOURCE_SCHEMA)
     result = {"source": deepcopy(source), "status": source["status"], "fields": [], "locations": []}
@@ -191,7 +195,7 @@ def extract_excel_requirements(source):
                                "请由接入端补齐该范围的原生解析内容后重试；已上传文件无需仅因预览不完整而重复上传。")
         return result
     if "tables" in source:
-        return _extract_tables(source, result)
+        return _extract_tables(source, result, defer_component_resolution=defer_component_resolution)
     if source["sheet_name"].startswith("子表单-") and not source.get("flatten_subforms"):
         result.update(status="needs_clarification", question="此工作表属于子表单。当前不支持子表单容器，请确认是否仅提取其中的字段，作为平级组件新增。")
         return result
@@ -253,9 +257,20 @@ def extract_excel_requirements(source):
                 continue
             if key == "component_name":
                 if value in _AMBIGUOUS_TYPES:
+                    if defer_component_resolution:
+                        result.setdefault("component_issues", []).append({
+                            "component_index": len(result["fields"]) + 1, "independent": True,
+                            "reason": f"来源类型“{value}”不能唯一确定具体组件。",
+                        })
                     continue
                 component = COMPONENT_ALIASES.get(value)
                 if component is None:
+                    if defer_component_resolution:
+                        result.setdefault("component_issues", []).append({
+                            "component_index": len(result["fields"]) + 1, "independent": True,
+                            "reason": f"来源类型“{value}”尚未登记，不能换成其他组件。",
+                        })
+                        continue
                     result.update(status="unsupported", question=f"字段“{label}”的类型“{value}”尚未登记，不能换成其他组件。")
                     return result
                 field[key] = component

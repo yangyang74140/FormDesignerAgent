@@ -28,7 +28,9 @@ REVISION_RULE = (
     "不改组件身份或类型；明确调整尚未应用新增字段的位置时可只提交target补丁，仍是待确认新增，不生成移动真实画布节点动作。其他动作仍提交完整payload。"
     "未修改动作由Python保留，不重新生成或遗漏。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
-    "新增建议使用已授权form.add_component及明确target附在同一plan_items，不能把草稿clientRef当作当前画布node_id。"
+    "新增建议使用已授权form.add_component及明确target附在同一plan_items，每个create工作项必须有实际新增动作，"
+    "不能只在summary声称已追加；只改原草稿字段配置应规划property_changes而非create。"
+    "仅追加时updates和remove_action_ids均为空，不能把草稿clientRef当作当前画布node_id。"
     "本轮新增字段未指定数据库字段名称时可省略props.name，由Python按字段标题及宿主规则生成，"
     "避免当前画布、保留草稿及本批显式名称冲突；不提交空name，不重新命名旧建议。"
     "当前真实画布为空且有有效pending的replace_empty_form草稿时，用户以field_change继续向该表单新增字段，应选用该草稿并追加；"
@@ -300,4 +302,14 @@ def compile_revision(base, slots, items, context):
     set_action_draft(result, actions, mode=mode, action_version=version, kind=kind,
                      title=slots.get("title") or original["presentation"]["title"])
     result["baseProposalId"] = original["proposalId"]
+    if (not slots["draft_revision"]["updates"] and not slots["draft_revision"]["remove_action_ids"]
+            and len(actions) > len(retained) and all(action["action"] == "form.add_component" for action in actions)):
+        from .components import COMPONENT_LABELS
+        added = "、".join(
+            f"“{action['payload']['props']['label']}”（{COMPONENT_LABELS.get(action['payload']['componentName'], action['payload']['componentName'])}）"
+            for action in actions[len(retained):])
+        unit = "字段" if all(compiler._is_field_node(action["payload"]) for action in actions) else "组件"
+        result["summary"] = (
+            f"已在“{result['presentation']['title']}”的待确认方案中追加：{added}。"
+            f"原有{len(retained)}个{unit}保持不变，当前方案共{len(actions)}个{unit}；尚未应用到画布，也未保存。")
     return compiler._completed(result)

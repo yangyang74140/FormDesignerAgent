@@ -407,7 +407,8 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     def registered_runner(self, host, original, responses, *, answers=(), base=True, work_item=None,
                           intent="field_change"):
         from test_component_workflow import ComponentWorkflowTests, item, plan
-        work_plan = plan(work_item or item(label="报销类型", properties=["label"]),
+        work_plan = plan(work_item or item("property_changes" if base else "create",
+                         label="报销类型", properties=["label"]),
                          intent=intent,
                          **({"base_proposal_id": original["proposalId"]} if base else {}))
         run = ComponentWorkflowTests().runner(work_plan, responses, context=host, answers=answers)
@@ -421,6 +422,126 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def finish_registered(self, run):
         from test_component_workflow import ComponentWorkflowTests
         return await ComponentWorkflowTests().finish(run)
+
+    def pending_leave_form(self):
+        host = profile_host()
+        host["currentSchema"]["fields"] = []
+        host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        fields = [
+            ("申请人", "PersonSelect"), ("所属部门", "DepartmentSelect"),
+            ("请假类型", "SelectSingle"), ("开始日期", "DatePicker"),
+            ("结束日期", "DatePicker"), ("请假时长（天）", "NumberPicker"),
+            ("请假事由", "Input.TextArea"), ("证明材料", "Upload"),
+        ]
+        ir = {"plan_items": [
+            {"capability": "proposal.begin", "slots": {
+                "summary": "请假申请单", "title": "请假申请单", "result_kind": "form_fields",
+                "mode": "replace_empty_form", "request_intent": "form_creation"}},
+            *[{"capability": "form.field.define", "slots": {
+                "client_ref": f"leave-{index}", "label": label, "name": f"leave_{index}",
+                "component_name": component, "required": False,
+                **({"options": [{"label": value, "value": str(offset)} for offset, value in enumerate(
+                    ("事假", "病假", "年假", "婚假"), 1)]} if component == "SelectSingle" else {}),
+            }} for index, (label, component) in enumerate(fields)],
+        ]}
+        proposal = self.agent.compile_form_proposal(ir, host)["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 8)
+        host["proposalDraft"] = deepcopy(proposal)
+        return host, proposal
+
+    async def test_pending_leave_form_repairs_missing_addition_and_delivers_nine_then_ten_fields(self):
+        from test_component_workflow import item
+        host, original = self.pending_leave_form()
+        host["proposalDraft"]["actions"][0]["display"]["selectedByDefault"] = False
+        for label, total in (("备注", 9), ("补充说明", 10)):
+            with self.subTest(total=total):
+                original = deepcopy(host["proposalDraft"])
+                host["requestId"] = f"leave-follow-up-{total}"
+                before = deepcopy(host)
+                missing = revision_ir(original)
+                missing["plan_items"][0]["slots"]["summary"] = f"已追加{label}，共{total}个字段。"
+                addition = {"capability": "form.add_component", "slots": {"payload": {
+                    "clientRef": f"leave-note-{total}", "componentName": "Input.TextArea",
+                    "props": {"label": label, "required": False},
+                    "target": {"kind": "root", "index": total - 1}}}}
+                corrected = revision_ir(original, additions=[addition])
+                corrected["plan_items"][0]["slots"]["summary"] = "沿用旧摘要，共8个字段。"
+                run = self.registered_runner(host, original, [missing, corrected], base=False,
+                    work_item=item(label=label, component="Input.TextArea"))
+                run.step.inputs = f"追加一个{label}字段，先不应用"
+
+                result = await self.finish_registered(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(len(run.calls), 3)
+                self.assertEqual(len(proposal["actions"]), total)
+                self.assertEqual(proposal["actions"][:-1], original["actions"])
+                self.assertEqual(proposal["actions"][-1]["payload"]["props"]["label"], label)
+                self.assertEqual(proposal["actions"][-1]["payload"]["target"]["index"], total - 1)
+                self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+                self.assertNotEqual(proposal["proposalId"], original["proposalId"])
+                self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
+                self.assertEqual(proposal["mode"], "replace_empty_form")
+                self.assertIn(f"共{total}个字段", proposal["summary"])
+                self.assertIn("尚未应用", proposal["summary"])
+                self.assertNotIn("共8个字段", proposal["summary"])
+                self.assertEqual(host, before)
+                run.step.clarification.request.assert_not_awaited()
+                run.step.event_publisher.assert_awaited_once()
+                self.assertEqual(run.step.event_publisher.call_args.args[1]["proposal"], proposal)
+                host["proposalDraft"] = deepcopy(proposal)
+
+    async def test_pending_append_cannot_deliver_old_draft_when_repair_still_omits_field(self):
+        from test_component_workflow import fragment, item
+        for state in ("proposal.begin", "proposal.no_change"):
+            with self.subTest(state=state):
+                host, original = self.pending_leave_form()
+                before = deepcopy(host)
+                ir = (revision_ir(original) if state == "proposal.begin" else
+                      fragment(state, summary="已追加备注，共9个字段。", request_intent="field_change"))
+                ir["plan_items"][0]["slots"]["summary"] = "已追加备注，共9个字段。"
+                run = self.registered_runner(host, original, [ir, ir], base=False,
+                    work_item=item(label="备注", component="Input.TextArea"))
+
+                result = await self.finish_registered(run)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertIn("备注", result["summary"])
+                self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_ADDITIONS_INCOMPLETE")
+                self.assertEqual(len(run.calls), 3)
+                self.assertEqual(host, before)
+                run.step.event_publisher.assert_not_awaited()
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_pending_append_checks_identity_not_just_total_and_cannot_edit_retained_fields(self):
+        from test_component_workflow import item
+        for fault in ("label", "type", "retained", "extra"):
+            with self.subTest(fault=fault):
+                host, original = self.pending_leave_form()
+                addition = {"capability": "form.add_component", "slots": {"payload": {
+                    "clientRef": "leave-note", "componentName": "Input.TextArea",
+                    "props": {"label": "备注"}, "target": {"kind": "root", "index": 8}}}}
+                if fault == "label":
+                    addition["slots"]["payload"]["props"]["label"] = "其他字段"
+                if fault == "type":
+                    addition["slots"]["payload"]["componentName"] = "Input"
+                updates = ([{"action_id": original["actions"][0]["actionId"],
+                             "payload": {"props": {"label": "改写申请人"}}}] if fault == "retained" else [])
+                ir = revision_ir(original, updates, additions=[addition])
+                if fault == "extra":
+                    ir["plan_items"].append(deepcopy(addition))
+                run = self.registered_runner(host, original, [ir, ir], base=False,
+                    work_item=item(label="备注", component="Input.TextArea"))
+
+                result = await self.finish_registered(run)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_ADDITIONS_MISMATCH")
+                run.step.event_publisher.assert_not_awaited()
 
     async def test_registered_shared_queue_preserves_blank_and_existing_pending_drafts(self):
         for blank in (False, True):
@@ -721,7 +842,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         run = self.registered_runner(host, original, [
             revision_ir(original, [{"action_id": original["actions"][0]["actionId"],
                                     "payload": {"props": {"label": "名字"}}}])],
-            work_item=item(label="姓名", properties=["label"]))
+            work_item=item("property_changes", label="姓名", properties=["label"]))
         run.step.inputs = "将姓名的名称改为名字，保留其他配置，先不应用"
         result = await self.finish_registered(run)
         self.assertEqual(result["status"], "completed", result)

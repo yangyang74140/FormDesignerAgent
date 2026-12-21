@@ -289,6 +289,57 @@ class CompactContextTests(unittest.TestCase):
                     "contractVersion": "component_replacement.v1", "atomic": True})
                 self.assertEqual(host, before)
 
+    def test_creation_view_does_not_use_existing_property_authorization(self):
+        host = compact_host()
+        restrict(host, {"components": {"Input": {"properties": {"label": None, "description": None}}}})
+        before = deepcopy(host)
+        scope = {"components": ["Input"], "properties": [
+            {"component_name": "Input", "property": prop} for prop in ("label", "description")],
+            "node_ids": [], "creation_only": True}
+        visible = MODEL.model_host_context(host, scope)
+        create = visible["capabilities"]["components"]["Input"]["create"]
+        self.assertTrue(create["supported"])
+        self.assertIn("label", create["writableProps"])
+        self.assertIn("description", create["properties"])
+        self.assertEqual(visible["unavailableRequirements"], [])
+        self.assertNotIn("properties", visible["capabilities"]["components"]["Input"])
+        existing = MODEL.model_host_context(host, {**scope, "creation_only": False})
+        self.assertEqual({entry["property"] for entry in existing["unavailableRequirements"]},
+                         {"label", "description"})
+        self.assertEqual(host, before)
+
+    def test_requirement_creation_index_matches_menu_and_preserves_failure_reason(self):
+        for create, expected in ((None, False), ({"writableProps": ["name"]}, False), ({}, True)):
+            with self.subTest(create=create):
+                host = compact_host()
+                host["currentSchema"]["fields"] = []
+                restrict(host, {"components": {"Input": {"create": create}}})
+                visible = MODEL.requirement_context(host)
+                entry = next(entry for entry in visible["components"] if entry["componentName"] == "Input")
+                self.assertEqual(entry["create"]["supported"], expected)
+                menu = PROPOSAL.proposal_capabilities(host, components=["Input"])
+                self.assertEqual(any(entry["capability"] == "form.field.define" for entry in menu), expected)
+                if not expected:
+                    self.assertTrue(entry["create"]["code"])
+                    self.assertTrue(entry["create"]["reason"])
+        host = compact_host()
+        host["capabilities"]["profileRef"] = "sha256:unknown"
+        entry = next(entry for entry in MODEL.requirement_context(host)["components"]
+                     if entry["componentName"] == "Input")
+        self.assertEqual(entry["create"]["code"], "CAPABILITY_PROFILE_MISMATCH")
+
+    def test_creation_view_reports_actual_new_property_restrictions(self):
+        host = compact_host()
+        restrict(host, {"components": {"Input": {"create": {
+            "properties": {"description": {"operations": []}}}}}})
+        scope = {"components": ["Input"], "properties": [
+            {"component_name": "Input", "property": "description"}], "node_ids": [], "creation_only": True}
+        visible = MODEL.model_host_context(host, scope)
+        self.assertTrue(visible["capabilities"]["components"]["Input"]["create"]["supported"])
+        self.assertEqual([(entry["property"], entry["code"], entry["operation"])
+                          for entry in visible["unavailableRequirements"]],
+                         [("description", "OPERATION_UNSUPPORTED", "create")])
+
     def test_compound_schema_is_loaded_from_local_contract(self):
         host = compact_host()
         scope = {"components": ["Input"], "properties": [{"component_name": "Input", "property": "formatValidation"}], "node_ids": ["n1"]}

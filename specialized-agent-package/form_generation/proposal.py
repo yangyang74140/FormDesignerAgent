@@ -57,18 +57,8 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
     if components is not None:
         available &= set(components)
     if context is not None:
-        allowed = set()
-        for component in available:
-            try:
-                require_flow(context)
-                writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
-                if not ({"label", "name"} if requires_name(component) else {"label"}) <= writable:
-                    continue
-                validate_writable_props(component, {key: "" for key in ({"label", "name"} if requires_name(component) else {"label"})}, context.get("capabilities"), creation=True, context=context)
-                allowed.add(component)
-            except CapabilityUnavailable:
-                pass
-        available = allowed
+        from .creation import creation_availability
+        available = {component for component in available if creation_availability(component, context)["supported"]}
     components = [component for component in CREATION_COMPONENTS if component in available]
     capabilities = [
         {

@@ -5,7 +5,7 @@ from typing import Mapping
 
 from .components import PROPERTY_COMPONENTS, get_component_rules
 from .components.validation import Rejected, validate_schema
-from .host import CapabilityUnavailable, require_component
+from .host import CapabilityUnavailable, require_component, validate_writable_props, writable_props
 from .modes import require_flow, validate_scope
 
 CREATION_CONTRACT = "component_creation_properties.v1"
@@ -37,6 +37,24 @@ _HANDLERS = {
         "defaultValue", "minTimeCondition", "maxTimeCondition", "disabledDays", "customOption")},
     **{f"serial-reference-{prop}.v1": {prop} for prop in ("dateOptionComponent", "dateRuleType", "repeatCycle")},
 }
+
+
+def creation_availability(component, context):
+    """Describe the same core creation grant used by the field capability menu."""
+    diagnostic = getattr(context.get("capabilities"), "diagnostic", None)
+    if diagnostic:
+        return {"supported": False, "code": diagnostic[0], "reason": diagnostic[1]}
+    try:
+        require_flow(context)
+        writable = writable_props(component, context.get("capabilities"), creation=True, context=context)
+        minimum = {"label", "name"} if requires_name(component) else {"label"}
+        if not minimum <= writable:
+            raise CapabilityUnavailable("MISSING_CREATION_CORE_PROPS", "本轮宿主未授权新增所需的字段标题或数据库字段名称。")
+        validate_writable_props(component, {key: "" for key in minimum}, context.get("capabilities"),
+                                creation=True, context=context)
+    except CapabilityUnavailable as error:
+        return {"supported": False, "code": error.code, "reason": str(error)}
+    return {"supported": True}
 
 
 def validate_creation_definition(component, prop, definition, context):

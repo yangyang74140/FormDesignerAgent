@@ -32,7 +32,7 @@ def creation(label="姓名", component="Input", **extra):
 
 class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
     def runner(self, work_plan, responses, *, context=None, answers=(),
-               document_evidence=None):
+               document_evidence=None, evidence_plan=None):
         builder = MagicMock()
         builder.pipeline_step.return_value = builder
         delivered = []
@@ -45,9 +45,16 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         keys = workflow.register_component_workflow(builder, domain_rule="仅处理表单业务。", deliver=deliver)
         registrations = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
         calls = []
+        evidence_calls = []
         pending = iter(responses)
 
         async def generate(**kwargs):
+            if kwargs["allowed_capabilities"][0]["capability"] == "form.requirements.evidence_plan":
+                evidence_calls.append(kwargs)
+                slots = evidence_plan or {"decision": "read_attachment",
+                    "question": "读取当前任务指定的全部字段、选项和明确配置，保留原始来源与完整范围。"}
+                return kwargs["compiler"]({"capability": "form.requirements.evidence_plan",
+                                           "slots": deepcopy(slots)}, None)
             calls.append(kwargs)
             capability = kwargs["allowed_capabilities"][0]["capability"]
             if capability == "form.work.plan" and (len(calls) == 1 or callable(work_plan)):
@@ -74,7 +81,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             document_evidence=(SimpleNamespace(read=AsyncMock(return_value=document_evidence))
                                if document_evidence is not None else None),
             event_publisher=AsyncMock())
-        return SimpleNamespace(keys=keys, registrations=registrations, calls=calls, step=step, delivered=delivered)
+        return SimpleNamespace(keys=keys, registrations=registrations, calls=calls,
+                               evidence_calls=evidence_calls, step=step, delivered=delivered)
 
     async def run_step(self, run, key):
         before = len(run.calls)
@@ -397,6 +405,219 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("附件材料须完整处理", result["summary"])
         self.assertFalse(run.delivered)
 
+    async def test_uncertain_planned_component_does_not_block_independent_fields(self):
+        issues = [{"component_index": 2, "reason": "无法确定使用手写签名还是普通文本。", "independent": True}]
+        run = self.runner(plan(item(label="姓名"), item(label="申请人签字", component=None),
+            item(label="联系电话"), component_issues=issues),
+            [creation("姓名"), creation("联系电话")])
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                         ["姓名", "联系电话"])
+        self.assertIn("申请人签字", proposal["summary"])
+        self.assertIn(issues[0]["reason"], proposal["summary"])
+        self.assertTrue(any(issues[0]["reason"] in diagnostic["message"]
+                            for diagnostic in proposal["diagnostics"]))
+        self.assertEqual(len(run.calls), 3)
+        run.step.clarification.request.assert_not_awaited()
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_document_component_uncertainties_are_reported_without_blocking_other_fields(self):
+        issues = [
+            {"component_index": 2, "reason": "无法确定手写签名还是普通文本。", "independent": True},
+            {"component_index": 3, "reason": "未确定拆分哪些交接子字段。", "independent": True},
+        ]
+        source = {"status": "ready", "coverage_assessment": "complete",
+            "fields": [{"field": {"label": label, **({"component_name": "Input"} if index == 0 else {})},
+                        "source_text": label} for index, label in enumerate(["姓名", "申请人签字", "工作交接"])],
+            "unsupported_requirements": []}
+        run = self.runner(plan(intent="form_creation", document_source=source, component_issues=issues), [],
+            document_evidence={"status": "ready", "coverage": {"complete": True},
+                               "messages": [{"role": "assistant", "content": "姓名、申请人签字、工作交接"}]})
+        run.step.inputs = "根据申请单.docx生成表单"
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名"])
+        for issue in issues:
+            self.assertIn(issue["reason"], proposal["summary"])
+        self.assertIn("申请人签字", proposal["summary"])
+        self.assertIn("工作交接", proposal["summary"])
+        run.step.clarification.request.assert_not_awaited()
+        self.assertEqual(len(run.calls), 1)
+
+    async def test_all_uncertain_components_report_every_reason_without_empty_ready(self):
+        issues = [
+            {"component_index": 1, "reason": "无法确定签字方式。", "independent": True},
+            {"component_index": 2, "reason": "当前未登记此组件类型。", "independent": True},
+        ]
+        run = self.runner(plan(item(label="签字", component=None),
+                               item(label="特殊标记", component="UnknownWidget"), component_issues=issues), [])
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", result)
+        self.assertNotIn("actions", proposal)
+        for issue in issues:
+            self.assertIn(issue["reason"], proposal["summary"])
+        self.assertEqual(len(run.calls), 1)
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_planning_issue_cannot_split_required_batch_or_bypass_existing_node(self):
+        for extra in ({"require_all_components": True}, {"independent": False}, {"node": "existing"},
+                      {"component_index": 3}, {"reason": "   "}):
+            with self.subTest(extra=extra):
+                issue = {"component_index": extra.get("component_index", 2),
+                         "reason": extra.get("reason", "无法确定组件类型。"),
+                         "independent": extra.get("independent", True)}
+                run = self.runner(plan(item(label="姓名"),
+                    item(label="签字", component=None, node=extra.get("node")),
+                    component_issues=[issue], **({"require_all_components": True}
+                                                if extra.get("require_all_components") else {})), [])
+
+                result = await self.finish(run)
+
+                if "node" in extra or "component_index" in extra or "reason" in extra:
+                    self.assertEqual(result["status"], "failed", result)
+                else:
+                    self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported", result)
+                    self.assertIn("不可拆分", result["output"]["form_proposal"]["summary"])
+                self.assertFalse(result.get("output", {}).get("form_proposal", {}).get("actions"))
+                self.assertEqual(len(run.calls), 1)
+
+    async def test_xlsx_unknown_component_keeps_other_tables_and_original_material(self):
+        from test_excel_requirements import import_template_source
+        material = import_template_source()
+        material["tables"][1]["rows"][1][3] = "未知专用组件"
+        before = deepcopy(material)
+        run = self.runner(plan(intent="form_creation", excel_source=material), [])
+        run.step.inputs = {"excel_source": material}
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                         ["示例：姓名", "性别", "公司名称", "示例：确认"])
+        self.assertIn("工作内容", proposal["summary"])
+        self.assertIn("未知专用组件", proposal["summary"])
+        self.assertEqual(material, before)
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_json_unknown_component_does_not_allow_unsupported_configuration_or_missing_material(self):
+        from test_json_requirements import source
+        for gap in (None, "configuration", "incomplete"):
+            with self.subTest(gap=gap):
+                fields = [
+                    {"componentName": "Input", "props": {"label": "姓名", "name": "person_name"}},
+                    {"componentName": "UnknownWidget", "props": {"label": "专用标记", "name": "special"}},
+                ]
+                if gap == "configuration":
+                    fields[1]["props"]["unknown_setting"] = True
+                material = source({"fields": fields}, complete=gap != "incomplete")
+                run = self.runner(plan(intent="form_creation", json_source=material), [])
+                run.step.inputs = {"json_source": material}
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                if gap is None:
+                    self.assertEqual(proposal["status"], "ready", result)
+                    self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名"])
+                    self.assertIn("专用标记", proposal["summary"])
+                    self.assertIn("UnknownWidget", proposal["summary"])
+                else:
+                    self.assertEqual(proposal["status"], "unsupported", result)
+                    self.assertNotIn("actions", proposal)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_component_issue_remains_frozen_across_an_unrelated_business_answer(self):
+        issues = [{"component_index": 2, "reason": "未确定签字方式。", "independent": True}]
+        items = [item(label="姓名"), item(label="签字", component=None)]
+        run = self.runner(plan(*items, component_issues=issues, question="是否用于内部登记？"),
+            [plan(*items, component_issues=issues), creation("姓名")],
+            answers=[{"kind": "text", "text": "用于内部登记"}])
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名"])
+        self.assertIn(issues[0]["reason"], proposal["summary"])
+        run.step.clarification.request.assert_awaited_once()
+
+    async def test_json_flattening_answer_keeps_component_diagnostics_and_scope_authority(self):
+        from test_json_requirements import source
+        material = source({"fields": [
+            {"componentName": "UnknownWidget", "props": {"label": "专用标记", "name": "special"}},
+            {"componentName": "SectionGroup", "componentCategory": "container", "children": [
+                {"componentName": "Input", "props": {"label": "姓名", "name": "person_name"}},
+            ]},
+        ]})
+        confirmed = {**deepcopy(material), "flatten_nested": True}
+        for allow in (False, True):
+            with self.subTest(allow=allow):
+                run = self.runner(plan(intent="form_creation", json_source=material),
+                    [plan(intent="form_creation", json_source=confirmed)],
+                    answers=[{"kind": "text", "text": "同意平级提取" if allow else "不同意，保留原结构"}])
+                run.step.inputs = {"json_source": material}
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                if allow:
+                    self.assertEqual(proposal["status"], "ready", result)
+                    self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名"])
+                    self.assertIn("专用标记", proposal["summary"])
+                    self.assertIn("UnknownWidget", proposal["summary"])
+                else:
+                    self.assertEqual(proposal["status"], "unsupported", result)
+                    self.assertNotIn("actions", proposal)
+                    self.assertEqual(proposal["diagnostics"][0]["code"], "JSON_FLATTEN_NOT_CONFIRMED")
+                    self.assertEqual(len(run.calls), 1)
+                run.step.clarification.request.assert_awaited_once()
+
+    async def test_all_components_requirement_survives_business_and_json_scope_answers(self):
+        from test_json_requirements import source
+        for attachment in (False, True):
+            with self.subTest(attachment=attachment):
+                issue = {"component_index": 2, "reason": "未确定签字方式。", "independent": True}
+                if attachment:
+                    material = source({"fields": [{
+                        "componentName": "SectionGroup", "componentCategory": "container", "children": [
+                            {"componentName": "Input", "props": {"label": "姓名", "name": "person_name"}},
+                            {"componentName": "UnknownWidget", "props": {"label": "签字", "name": "signature"}},
+                        ],
+                    }]})
+                    initial = plan(intent="form_creation", json_source=material, require_all_components=True)
+                    answer = "同意平级提取"
+                    updated = plan(intent="form_creation", json_source={
+                        **deepcopy(material), "flatten_nested": True,
+                    })
+                else:
+                    items = [item(label="姓名"), item(label="签字", component=None)]
+                    initial = plan(*items, require_all_components=True, question="是否用于内部登记？")
+                    answer = "用于内部登记"
+                    updated = plan(*items, component_issues=[issue])
+                run = self.runner(initial, [updated], answers=[{"kind": "text", "text": answer}])
+                if attachment:
+                    run.step.inputs = {"json_source": material}
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", result)
+                self.assertNotIn("actions", proposal)
+                self.assertIn("不可拆分", proposal["summary"])
+                self.assertEqual(len(run.calls), 2)
+                run.step.clarification.request.assert_awaited_once()
+
     async def test_independent_refusal_survives_business_clarification(self):
         move = item("unsupported", "原姓名", "Input", "existing", independent=True,
                     requirements="移动暂不支持")
@@ -457,9 +678,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["output"]["form_proposal"]["actions"]), 1)
         self.assertEqual(run.step.document_evidence.read.await_count, 1)
         self.assertEqual(run.step.document_evidence.read.await_args.kwargs["question"],
-                         "读取本轮用户明确引用的文档或图片的完整已解析内容，用于整理表单字段需求。"
-                         "保留原始顺序、字段标签、表格行列、可见选项、必填标记、提示文字、位置线索及平台覆盖状态；"
-                         "不得补造缺页、遮挡或解析缺失的内容。")
+                         "读取当前任务指定的全部字段、选项和明确配置，保留原始来源与完整范围。")
+        self.assertEqual(len(run.evidence_calls), 1)
         plan_call = next(call for call in run.calls
                          if call["allowed_capabilities"][0]["capability"] == "form.work.plan")
         self.assertEqual(plan_call["input_data"]["document_evidence"]["coverage"], {"complete": True})
@@ -469,6 +689,243 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(workflow._MOVEMENT_RULE, plan_call["prompt_rules"])
         self.assertEqual(
             result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["label"], "姓名")
+
+    async def test_parse_referenced_form_reads_evidence_without_repeating_the_filename(self):
+        fields = [
+            {"field": {"label": "姓名", "component_name": "Input", "required": True},
+             "source_text": "姓名（必填）"},
+            {"field": {"label": "请假原因", "component_name": "Input.TextArea"},
+             "source_text": "请假原因"},
+        ]
+        source = {"status": "ready", "coverage_assessment": "complete",
+                  "fields": fields, "unsupported_requirements": []}
+        evidence = {"status": "complete", "reason_code": None, "coverage": {"complete": True},
+                    "messages": [{"role": "assistant", "content": "姓名（必填）\n请假原因"}]}
+        request = "解析当前 表单中的字段数据，生成表单"
+        for user_input in (
+            request,
+            "解析当前\n表单中的字段数据，生成表单",
+            "提取这张表格中的字段，创建表单",
+            {"user_input": request, "task_plan": {"steps": ["解析附件并规划字段"]}},
+        ):
+            with self.subTest(user_input=user_input):
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                                  document_evidence=evidence)
+                run.step.inputs = deepcopy(user_input)
+                original = deepcopy(run.step.context)
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                                 ["姓名", "请假原因"])
+                self.assertEqual(len(run.delivered), 1)
+                self.assertEqual(len(run.calls), 1)
+                self.assertEqual(run.calls[0]["input_data"]["document_evidence"], evidence)
+                run.step.document_evidence.read.assert_awaited_once()
+                run.step.clarification.request.assert_not_awaited()
+                self.assertEqual(run.step.context, original)
+
+    async def test_parse_referenced_form_without_evidence_returns_material_diagnostic(self):
+        for evidence in (None, {"status": "unavailable", "messages": []}):
+            with self.subTest(evidence=evidence):
+                run = self.runner(plan(), [], document_evidence=evidence)
+                run.step.inputs = "解析当前 表单中的字段数据，生成表单"
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", proposal)
+                self.assertNotIn("actions", proposal)
+                self.assertEqual(proposal["diagnostics"][0]["code"], "DOCUMENT_EVIDENCE_UNAVAILABLE")
+                self.assertFalse(run.calls)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_ordinary_requests_do_not_read_or_offer_document_sources(self):
+        for request in ("新增姓名字段", "创建一个含姓名的学生表",
+                        "分析当前画布的字段，生成表单配置建议",
+                        "解析当前画布中的字段数据，生成表单"):
+            with self.subTest(request=request):
+                run = self.runner(plan(item()), [creation()],
+                                  document_evidence={"status": "unavailable", "messages": []})
+                run.step.inputs = {
+                    "user_input": request,
+                    "task_plan": {"steps": ["解析上传的请假申请单.docx并生成字段"]},
+                    "tool_requirement_summary": {"document": "请假申请单.docx"},
+                }
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+                schema = run.calls[0]["allowed_capabilities"][0]["slots_schema"]
+                self.assertNotIn("document_source", schema["properties"])
+                self.assertNotIn("document_source", schema["required"])
+                run.step.document_evidence.read.assert_not_awaited()
+
+    async def test_model_document_source_does_not_authorize_evidence_reading(self):
+        run = self.runner(plan(document_source={
+            "status": "ready", "coverage_assessment": "complete",
+            "fields": [{"field": {"label": "姓名", "component_name": "Input"},
+                        "source_text": "模型自行声称的材料"}],
+            "unsupported_requirements": [],
+        }), [], document_evidence={"status": "complete", "messages": ["姓名"]})
+        run.step.inputs = "新增姓名字段"
+
+        result = await self.run_step(run, workflow.WORK_PLAN_STEP)
+
+        self.assertEqual(result["status"], "failed", result)
+        self.assertIn("本轮平台授权读取", result["summary"])
+        run.step.document_evidence.read.assert_not_awaited()
+        self.assertFalse(run.delivered)
+
+    async def test_parsed_image_data_uses_plan_question_then_compiles_one_complete_proposal(self):
+        parsed = {
+            "表单名称": "设备报修单",
+            "报修单号": None,
+            "报修信息": [{"报修人": None, "联系电话": None}],
+            "故障现象描述": None,
+            "紧急程度": {"选项": ["一般", "紧急", "停机影响业务"], "已选": []},
+            "维修记录": {"维修结果": {"选项": ["已修复", "待采购配件", "无法维修", "其他"], "已选": []}},
+            "报修人签字": None,
+        }
+        question = "报修人签字作为普通文本填写，还是需要手写签名？"
+        fields = [
+            {"field": {"label": label, "component_name": component}, "source_text": label}
+            for label, component in (
+                ("报修单号", "Input"), ("报修人", "Input"), ("联系电话", "Input"),
+                ("故障现象描述", "Input.TextArea"), ("紧急程度", "Radio.Group"),
+                ("维修结果", "SelectSingle"), ("报修人签字", "Input"),
+            )
+        ]
+        for entry, labels in ((fields[4], parsed["紧急程度"]["选项"]),
+                              (fields[5], parsed["维修记录"]["维修结果"]["选项"])):
+            entry["field"]["options"] = [{"label": label, "value": str(index)}
+                                         for index, label in enumerate(labels, 1)]
+            entry["source_text"] += "：" + "、".join(labels)
+        initial = {"status": "needs_clarification", "coverage_assessment": "complete",
+                   "fields": fields, "unsupported_requirements": [], "form_title": "设备报修单"}
+        completed = {**deepcopy(initial), "status": "ready"}
+        evidence = {"status": "complete", "reason_code": None, "coverage": {"complete": True},
+                    "messages": [{"role": "assistant", "content": json.dumps(parsed, ensure_ascii=False)}]}
+        for blank in (False, True):
+            with self.subTest(blank=blank):
+                context = host()
+                if blank:
+                    context["canvas"]["isBlank"] = True
+                    context["currentSchema"]["fields"] = []
+                    context["nodePolicies"] = {}
+                    context["selection"] = {}
+                original = deepcopy(context)
+                mode = "replace_empty_form" if blank else "append"
+                run = self.runner(plan(intent="form_creation", mode=mode,
+                    document_source=initial, question=question, choices=["普通文本", "手写签名"]),
+                    [plan(intent="form_creation", mode=mode, document_source=completed)],
+                    context=context, answers=[{"kind": "selected", "selected_option_id": "choice-1"}],
+                    document_evidence=evidence)
+                run.step.inputs = "根据设备报修单.png的解析结果生成表单，只提取填写项，不还原纸张版式"
+
+                planned = await self.run_step(run, workflow.WORK_PLAN_STEP)
+                self.assertEqual(planned["status"], "completed", planned)
+                self.assertEqual(planned["output"]["documentSource"]["question"], question)
+                for key in run.keys[1:]:
+                    result = await self.run_step(run, key)
+                    self.assertEqual(result["status"], "completed", result)
+
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["mode"], mode)
+                self.assertEqual(proposal["presentation"]["title"], "设备报修单")
+                actions = proposal["actions"]
+                self.assertEqual([action["payload"]["props"]["label"] for action in actions],
+                                 [entry["field"]["label"] for entry in fields])
+                self.assertTrue(all(action["action"] == "form.add_component" for action in actions))
+                for action in actions:
+                    self.assertNotIn("required", action["payload"]["props"])
+                    self.assertNotIn("defaultValue", action["payload"]["props"])
+                for index in (4, 5):
+                    self.assertEqual(actions[index]["payload"]["props"]["options"],
+                                     fields[index]["field"]["options"])
+                run.step.document_evidence.read.assert_awaited_once()
+                run.step.clarification.request.assert_awaited_once()
+                asked = run.step.clarification.request.await_args.kwargs
+                self.assertEqual(asked["question"], question)
+                self.assertEqual([choice["label"] for choice in asked["options"]], ["普通文本", "手写签名"])
+                self.assertEqual(len(run.calls), 2)
+                self.assertEqual(run.calls[0]["input_data"]["document_evidence"], evidence)
+                replan = run.calls[1]["input_data"]
+                self.assertEqual(replan["document_evidence"], evidence)
+                self.assertEqual(replan["user_input"]["previous_plan"]["document_source"]["fields"], fields)
+                self.assertEqual(replan["user_input"]["clarification_answer"]["text"], "普通文本")
+                self.assertEqual(len(run.delivered), 1)
+                self.assertEqual(run.step.context, original)
+
+    async def test_complete_image_fields_skip_scope_questions_but_preserve_host_authorization(self):
+        source = {"status": "ready", "coverage_assessment": "complete", "fields": [
+            {"field": {"label": "报修人", "component_name": "Input"}, "source_text": "报修人："},
+            {"field": {"label": "故障现象描述", "component_name": "Input.TextArea"},
+             "source_text": "故障现象描述："},
+        ], "unsupported_requirements": [], "form_title": "设备报修单"}
+        for allowed in (True, False):
+            with self.subTest(allowed=allowed):
+                context = host()
+                if not allowed:
+                    restrict(context, {"actions": []})
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                    context=context, document_evidence={"status": "complete", "coverage": {"complete": True},
+                    "messages": [{"role": "assistant", "content": "报修人：\n故障现象描述："}]})
+                run.step.inputs = "根据设备报修单.png生成表单，只提取填写项"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready" if allowed else "unsupported", proposal)
+                if allowed:
+                    self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                                     ["报修人", "故障现象描述"])
+                else:
+                    self.assertNotIn("actions", proposal)
+                run.step.clarification.request.assert_not_awaited()
+                self.assertEqual(len(run.calls), 1)
+                self.assertEqual(len(run.delivered), 1)
+
+    async def test_document_clarification_requires_a_real_nonblank_question(self):
+        for question in (None, " \n\t"):
+            with self.subTest(question=question):
+                source = {"status": "needs_clarification", "coverage_assessment": "complete",
+                          "fields": [], "unsupported_requirements": []}
+                if question is not None:
+                    source["question"] = question
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                    document_evidence={"status": "complete", "coverage": {"complete": True},
+                                       "messages": [{"role": "assistant", "content": "报修人签字："}]})
+                run.step.inputs = "根据设备报修单.png生成表单"
+
+                result = await self.run_step(run, workflow.WORK_PLAN_STEP)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertIn("业务澄清问题", result["summary"])
+                run.step.clarification.request.assert_not_awaited()
+                self.assertFalse(run.delivered)
+
+    async def test_incomplete_image_material_cannot_be_replaced_by_scope_clarification(self):
+        question = "报修人签字作为普通文本填写吗？"
+        source = {"status": "needs_clarification", "coverage_assessment": "complete",
+                  "fields": [], "unsupported_requirements": []}
+        run = self.runner(plan(intent="form_creation", document_source=source, question=question,
+                               choices=["普通文本", "手写签名"]), [],
+            document_evidence={"status": "partial", "coverage": {"complete": False},
+                               "messages": [{"role": "assistant", "content": "报修人签字："}]})
+        run.step.inputs = "根据设备报修单.png生成表单"
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertIn("不完整", proposal["summary"])
+        self.assertNotIn("actions", proposal)
+        run.step.clarification.request.assert_not_awaited()
 
     async def test_incomplete_document_evidence_does_not_return_partial_actions(self):
         run = self.runner({
@@ -691,7 +1148,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(resumed.calls[0]["input_data"]["user_input"]["clarification_history"]), 2)
         self.assertEqual(run.step.document_evidence.read.await_count, 1)
 
-    async def test_parsed_xlsx_main_table_builds_all_fields_without_document_routing(self):
+    async def test_parsed_xlsx_main_table_reads_evidence_and_preserves_excel_adapter(self):
         from test_excel_requirements import import_template_source
         workbook = import_template_source()
         main = workbook["tables"][0]
@@ -707,9 +1164,11 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                         "根据上传的表单设计器导入模版.xlsx文件生成表单"):
             with self.subTest(request=request):
                 run = self.runner(plan(intent="form_creation", excel_source=selected), [],
-                                  document_evidence={"status": "unavailable", "messages": []})
-                run.step.inputs = {"user_request": request,
-                    "native_parsed_material": json.dumps(workbook, ensure_ascii=False)}
+                                  document_evidence={"status": "ready", "reason_code": None,
+                                      "coverage": {"table_read_complete": True},
+                                      "messages": [{"role": "assistant",
+                                                    "content": json.dumps(workbook, ensure_ascii=False)}]})
+                run.step.inputs = request
                 original = deepcopy(run.step.context)
                 result = await self.finish(run)
                 self.assertEqual(result["status"], "completed", result)
@@ -725,14 +1184,18 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(actions[-1]["payload"]["componentName"], "DatePicker")
                 self.assertEqual(len(run.calls), 1)
                 self.assertEqual(len(run.delivered), 1)
-                run.step.document_evidence.read.assert_not_awaited()
+                run.step.document_evidence.read.assert_awaited_once()
+                self.assertEqual(run.calls[0]["input_data"]["document_evidence"]["coverage"],
+                                 {"table_read_complete": True})
                 run.step.clarification.request.assert_not_awaited()
                 self.assertEqual(run.step.context, original)
 
     async def test_explicit_xlsx_request_cannot_omit_material_or_guess_fields(self):
         for work_plan in (plan(intent="form_creation"), plan(item(), intent="form_creation")):
             with self.subTest(items=work_plan["slots"]["items"]):
-                run = self.runner(work_plan, [])
+                run = self.runner(work_plan, [], document_evidence={
+                    "status": "ready", "coverage": {"table_read_complete": True},
+                    "messages": [{"role": "assistant", "content": "主表字段：姓名"}]})
                 run.step.inputs = "只处理主表中的字段数据，生成一个表单"
                 result = await self.run_step(run, workflow.WORK_PLAN_STEP)
                 self.assertEqual(result["status"], "failed", result)
@@ -749,7 +1212,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 material = (source(complete=False) if complete is False else
                             {"status": "unavailable", "request_intent": "form_creation",
                              "question": "平台未提供主表的完整原生解析内容，不能提取字段。"})
-                run = self.runner(plan(intent="form_creation", excel_source=material), [])
+                run = self.runner(plan(intent="form_creation", excel_source=material), [],
+                    evidence_plan={"decision": "use_inline"})
                 run.step.inputs = "根据上传的Excel文件，仅处理主表字段生成表单"
                 result = await self.finish(run)
                 self.assertEqual(result["status"], "completed", result)
@@ -760,6 +1224,236 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                               {"EXCEL_CONTENT_INCOMPLETE", "EXCEL_SOURCE_UNAVAILABLE"})
                 run.step.clarification.request.assert_not_awaited()
                 self.assertEqual(len(run.calls), 1)
+
+    async def test_evidence_query_is_model_generated_from_the_task_and_scope(self):
+        from test_excel_requirements import source
+        request = "根据报名表.xlsx，只导入主表，不处理子表；保留真实必填和选项。"
+        query = "报名表.xlsx主表的完整字段定义有哪些？读取全部定义行、选项与必填，排除子表。"
+        evidence = {"status": "ready", "reason_code": None,
+                    "coverage": {"table_read_complete": True},
+                    "messages": [{"role": "assistant", "content": "字段名称：姓名；类型：单行文本"}]}
+        run = self.runner(plan(intent="form_creation", excel_source=source()), [],
+            document_evidence=evidence, evidence_plan={"decision": "read_attachment", "question": query})
+        run.step.inputs = request
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(run.evidence_calls[0]["input_data"]["user_request"], request)
+        self.assertTrue(run.evidence_calls[0]["include_conversation_context"])
+        run.step.document_evidence.read.assert_awaited_once_with(question=query)
+        self.assertEqual(run.calls[0]["input_data"]["document_evidence"], evidence)
+        self.assertTrue(run.calls[0]["include_conversation_context"])
+        self.assertEqual(run.step.native_capability.generate.await_count, len(run.calls) + 1)
+
+    async def test_inline_material_decision_skips_attachment_read_but_keeps_compilation(self):
+        run = self.runner(plan(item()), [creation()],
+            document_evidence={"status": "unavailable", "messages": []},
+            evidence_plan={"decision": "use_inline"})
+        run.step.inputs = "根据文件里的字段生成表单，完整内容已粘贴：姓名，单行文本。"
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(len(run.evidence_calls), 1)
+        run.step.document_evidence.read.assert_not_awaited()
+
+    async def test_invalid_evidence_query_stops_before_reading_or_form_planning(self):
+        for query in ("   ", "问" * 4001):
+            with self.subTest(length=len(query)):
+                run = self.runner(plan(item()), [], document_evidence={"status": "ready", "messages": []},
+                    evidence_plan={"decision": "read_attachment", "question": query})
+                run.step.inputs = "根据报名表.xlsx生成表单"
+
+                result = await self.run_step(run, workflow.WORK_PLAN_STEP)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["error_code"], "form_evidence_plan_invalid")
+                run.step.document_evidence.read.assert_not_awaited()
+                self.assertFalse(run.calls)
+                self.assertFalse(run.delivered)
+
+    async def test_evidence_plan_failure_preserves_error_without_reading_or_generating(self):
+        run = self.runner(plan(item()), [], document_evidence={"status": "ready", "messages": []})
+        run.step.inputs = "根据报名表.xlsx生成表单"
+        run.step.native_capability.generate.side_effect = None
+        run.step.native_capability.generate.return_value = {
+            "status": "failed", "error_code": "NATIVE_GENERATION_FAILED", "summary": "证据规划失败。",
+        }
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["error_code"], "NATIVE_GENERATION_FAILED")
+        self.assertTrue(result["abort_run"])
+        run.step.document_evidence.read.assert_not_awaited()
+        self.assertFalse(run.calls)
+        self.assertFalse(run.delivered)
+
+    async def test_evidence_read_error_or_cancellation_is_not_a_generation_fallback(self):
+        from asyncio import CancelledError
+        for error in (RuntimeError("附件读取失败"), CancelledError()):
+            with self.subTest(error=type(error).__name__):
+                run = self.runner(plan(item()), [], document_evidence={})
+                run.step.inputs = "根据报名表.xlsx生成表单"
+                run.step.document_evidence.read.side_effect = error
+
+                with self.assertRaises(type(error)):
+                    await self.run_step(run, workflow.WORK_PLAN_STEP)
+
+                self.assertFalse(run.calls)
+                self.assertFalse(run.delivered)
+
+    async def test_real_table_coverage_cannot_be_overridden_by_model_complete_flag(self):
+        from test_excel_requirements import source
+        for coverage in (
+            {"table_read_complete": False},
+            {"table_read_complete": True, "source_parse_truncated": True},
+            {"table_read_complete": True, "table_structure_truncated": True},
+            {"table_read_complete": True, "table_sample_only": True},
+            {"future_coverage_state": "unknown"},
+        ):
+            with self.subTest(coverage=coverage):
+                run = self.runner(plan(intent="form_creation", excel_source=source()), [],
+                    document_evidence={"status": "ready", "reason_code": None,
+                        "coverage": coverage,
+                        "messages": [{"role": "assistant", "content": "姓名，单行文本"}]})
+                run.step.inputs = "根据字段说明.xlsx生成表单"
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", result)
+                self.assertNotIn("actions", proposal)
+                run.step.clarification.request.assert_not_awaited()
+                run.step.document_evidence.read.assert_awaited_once()
+                self.assertEqual(run.calls[0]["input_data"]["document_evidence"]["coverage"], coverage)
+
+    async def test_table_samples_only_supply_types_for_a_complete_data_table_header(self):
+        from test_excel_requirements import data_source
+        run = self.runner(plan(intent="form_creation", excel_source=data_source()), [],
+            document_evidence={"status": "ready", "reason_code": None,
+                "coverage": {"table_read_complete": True, "table_sample_only": True},
+                "messages": [{"role": "assistant", "content": "完整表头：姓名、年龄；记录仅供类型参考"}]})
+        run.step.inputs = "根据数据表.xlsx的完整表头生成字段"
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        for action in proposal["actions"]:
+            for key in ("required", "options", "defaultValue"):
+                self.assertNotIn(key, action["payload"]["props"])
+
+    async def test_json_attachment_uses_evidence_and_the_existing_json_compiler(self):
+        from test_json_requirements import source
+        material = source({"fields": [{"componentName": "Input",
+                                      "props": {"label": "姓名", "name": "person_name"}}]})
+        run = self.runner(plan(intent="form_creation", json_source=material), [],
+            document_evidence={"status": "ready", "reason_code": None,
+                "coverage": {"source_read_complete": True},
+                "messages": [{"role": "assistant", "content": [{
+                    "type": "text", "text": "字段.json\n```json\n" + material["content"] + "\n```",
+                }]}]})
+        run.step.inputs = "根据上传的字段.json生成表单"
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["name"], "person_name")
+        run.step.document_evidence.read.assert_awaited_once()
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_json_evidence_cannot_be_rewritten_or_reduced_to_a_nested_object(self):
+        from test_json_requirements import source
+        material = source({"fields": [{"componentName": "Input",
+                                      "props": {"label": "姓名", "name": "person_name"}}]})
+        for text in (
+            material["content"].replace("姓名", "电话"),
+            json.dumps({"data": json.loads(material["content"])}, ensure_ascii=False),
+            "[" + material["content"] + "]",
+        ):
+            with self.subTest(text=text):
+                run = self.runner(plan(intent="form_creation", json_source=material), [],
+                    document_evidence={"status": "ready", "reason_code": None,
+                        "coverage": {"source_read_complete": True},
+                        "messages": [{"role": "assistant", "content": text}]})
+                run.step.inputs = "根据上传的字段.json生成表单"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertIn("完整原文不一致", result["summary"])
+                self.assertFalse(run.delivered)
+
+    async def test_table_limit_reason_cannot_be_overridden_by_complete_coverage(self):
+        from test_excel_requirements import source
+        for reason in ("TABLE_READ_FIELD_SPEC_TOO_LARGE", "TABLE_READ_LIMIT_EXCEEDED",
+                       "DOCUMENT_EVIDENCE_NO_CANDIDATE"):
+            with self.subTest(reason=reason):
+                run = self.runner(plan(intent="form_creation", excel_source=source()), [],
+                    document_evidence={"status": "ready", "reason_code": reason,
+                        "coverage": {"table_read_complete": True},
+                        "messages": [{"role": "assistant", "content": "姓名，单行文本"}]})
+                run.step.inputs = "根据字段说明.xlsx生成表单"
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "unsupported", result)
+                self.assertNotIn("actions", proposal)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_sheet_ambiguity_asks_then_rereads_once_with_the_real_answer(self):
+        from test_excel_requirements import import_template_source
+        material = import_template_source()
+        material["tables"] = material["tables"][:1]
+        evidence = {"status": "ready", "reason_code": None,
+            "coverage": {"table_read_complete": True},
+            "messages": [{"role": "assistant", "content": json.dumps(material, ensure_ascii=False)}]}
+        run = self.runner(plan(intent="form_creation", excel_source=material), [],
+            document_evidence=evidence, answers=[{"kind": "text", "text": "仅导入主表"}])
+        run.step.inputs = "根据导入表.xlsx生成表单"
+        run.step.document_evidence.read.side_effect = [
+            {"status": "unavailable", "reason_code": "TABLE_READ_SHEET_SELECTION_REQUIRED",
+             "coverage": {"available_sheet_names": ["主表", "明细表"]}, "messages": []},
+            evidence,
+        ]
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        run.step.clarification.request.assert_awaited_once()
+        self.assertIn("主表", run.step.clarification.request.await_args.kwargs["question"])
+        self.assertIn("明细表", run.step.clarification.request.await_args.kwargs["question"])
+        self.assertEqual(run.step.document_evidence.read.await_count, 2)
+        self.assertEqual(len(run.evidence_calls), 2)
+        resumed = run.evidence_calls[1]
+        self.assertTrue(resumed["input_data"]["require_attachment"])
+        self.assertEqual(resumed["input_data"]["user_request"]["clarification_answer"]["text"], "仅导入主表")
+        self.assertEqual(resumed["allowed_capabilities"][0]["slots_schema"]["properties"]["decision"]["enum"],
+                         ["read_attachment"])
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_sheet_scope_reread_failure_never_uses_the_old_evidence(self):
+        run = self.runner(plan(item()), [], document_evidence={}, answers=[{"kind": "text", "text": "主表"}])
+        run.step.inputs = "根据导入表.xlsx生成表单"
+        run.step.document_evidence.read.side_effect = [
+            {"status": "unavailable", "reason_code": "TABLE_READ_SHEET_SELECTION_REQUIRED",
+             "coverage": {"available_sheet_names": ["主表", "明细表"]}, "messages": []},
+            {"status": "failed", "reason_code": "DOCUMENT_EVIDENCE_DENIED", "coverage": {}, "messages": []},
+        ]
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", result)
+        self.assertNotIn("actions", proposal)
+        self.assertFalse(run.calls)
+        self.assertEqual(run.step.document_evidence.read.await_count, 2)
 
     async def test_empty_business_plan_asks_original_question_before_generating_fields(self):
         question = "这份表单用于哪类登记？"
@@ -2206,6 +2900,239 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     run.step.clarification.request.assert_awaited_once()
                     self.assertEqual(len(run.calls), 2)
 
+    async def test_document_composites_split_before_native_type_question_and_deliver_one_batch(self):
+        question = "请假天数含天和小时，工作交接含交接人和联系电话，申请人签字如何处理？"
+        answer = "拆分复合项、签字用文本输入"
+        fields = [
+            {"field": {"label": label, **({"component_name": "Input"} if label == "姓名" else {})},
+             "source_text": text, "location": f"第{index}行"}
+            for index, (label, text) in enumerate((
+                ("姓名", "姓名：____"), ("请假时长", "请假天数：共计__天（__小时）"),
+                ("工作交接", "工作交接：交接人__ 联系电话__"), ("申请人签字", "申请人签字：____")), 1)
+        ]
+        source = {"status": "needs_clarification", "coverage_assessment": "complete",
+                  "fields": fields, "unsupported_requirements": [], "question": question}
+        updated = {**deepcopy(source), "status": "ready", "fields": [deepcopy(fields[0])]}
+        updated.pop("question")
+        for parent, children in ((fields[1], (("请假天数", None), ("请假小时数", "NumberPicker"))),
+                                 (fields[2], (("交接人", "Input"), ("交接联系电话", "Input")))):
+            for label, component in children:
+                updated["fields"].append({
+                    "field": {"label": label, **({"component_name": component} if component else {})},
+                    "source_text": parent["source_text"], "location": parent["location"],
+                    "split_from": {"label": parent["field"]["label"], "clarification_answer": answer},
+                })
+        updated["fields"].append({**deepcopy(fields[-1]),
+                                  "field": {"label": "申请人签字", "component_name": "Input"}})
+        evidence = {"status": "complete", "coverage": {"complete": True},
+                    "messages": [{"role": "assistant", "content": "\n".join(entry["source_text"] for entry in fields)}]}
+        for blank in (False, True):
+            with self.subTest(blank=blank):
+                context = host()
+                if blank:
+                    context["canvas"]["isBlank"] = True
+                    context["currentSchema"]["fields"] = []
+                    context["nodePolicies"] = {}
+                    context["selection"] = {}
+                mode = "replace_empty_form" if blank else "append"
+                run = self.runner(plan(intent="form_creation", mode=mode, document_source=source),
+                    [plan(intent="form_creation", mode=mode, document_source=updated)],
+                    context=context, document_evidence=evidence, answers=[
+                        {"kind": "text", "text": answer},
+                        {"kind": "group", "answers": {"component_02:identity:control": {
+                            "kind": "selected", "selected_option_id": "component:NumberPicker"}}},
+                    ])
+                run.step.clarification.request_group = run.step.clarification.request
+                run.step.inputs = "解析请假申请单.docx，生成表单"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                actions = proposal["actions"]
+                self.assertEqual([action["payload"]["props"]["label"] for action in actions],
+                                 ["姓名", "请假天数", "请假小时数", "交接人", "交接联系电话", "申请人签字"])
+                self.assertEqual([action["payload"]["componentName"] for action in actions],
+                                 ["Input", "NumberPicker", "NumberPicker", "Input", "Input", "Input"])
+                self.assertEqual(len({action["payload"]["props"]["name"] for action in actions}), 6)
+                self.assertTrue(all("split_from" not in action["payload"] for action in actions))
+                self.assertEqual(run.step.clarification.request.await_count, 2)
+                run.step.document_evidence.read.assert_awaited_once()
+                self.assertEqual(len(run.calls), 2)
+                self.assertEqual(len(run.delivered), 1)
+                self.assertEqual(run.step.context, context)
+
+    async def test_document_split_provenance_and_original_requirements_remain_mandatory(self):
+        document = load_compiler_module("document_requirements")
+        parent = {"field": {"label": "工作交接"}, "source_text": "工作交接：交接人__ 联系电话__",
+                  "location": "第3行"}
+        previous = {"status": "ready", "coverage_assessment": "complete", "fields": [parent],
+                    "unsupported_requirements": []}
+        answer = "交接人和联系电话拆成两项"
+        source = {**deepcopy(previous), "fields": [
+            {"field": {"label": label, "component_name": "Input"}, "source_text": parent["source_text"],
+             "location": parent["location"],
+             "split_from": {"label": "工作交接", "clarification_answer": answer}}
+            for label in ("交接人", "交接联系电话")
+        ]}
+        history = [{"question": "是否拆分？", "text": answer}]
+        validated = document.validate_document_source(source, host(), previous_source=previous,
+                                                      clarification_history=history)
+        later = deepcopy(validated)
+        for entry in later["fields"]:
+            entry.pop("split_from")
+        restored = document.validate_document_source(later, host(), previous_source=validated,
+                                                     clarification_history=history)
+        self.assertEqual(restored, validated)
+        self.assertFalse(document.document_split_groups(restored, validated))
+        for case in ("unanswered", "unknown_parent", "source_changed", "location_changed", "one_child",
+                     "duplicate_child", "missing_required", "missing_other_field", "name_lost"):
+            with self.subTest(case=case):
+                before, after, answers = deepcopy(previous), deepcopy(source), deepcopy(history)
+                if case == "unanswered":
+                    answers = []
+                elif case == "unknown_parent":
+                    for entry in after["fields"]:
+                        entry["split_from"]["label"] = "不存在的字段"
+                elif case == "source_changed":
+                    after["fields"][0]["source_text"] = "其他材料"
+                elif case == "location_changed":
+                    after["fields"][0]["location"] = "第4行"
+                elif case == "one_child":
+                    after["fields"].pop()
+                elif case == "duplicate_child":
+                    after["fields"][1]["field"]["label"] = "交接人"
+                elif case == "missing_required":
+                    before["fields"][0]["field"]["required"] = True
+                    after["fields"][0]["field"]["required"] = True
+                elif case == "name_lost":
+                    before["fields"][0]["field"]["name"] = "handover"
+                else:
+                    before["fields"].append({"field": {"label": "备注"}, "source_text": "备注__"})
+                with self.assertRaises(ValueError):
+                    document.validate_document_source(after, host(), previous_source=before,
+                                                      clarification_history=answers)
+
+    async def test_document_split_checkpoint_resumes_type_question_without_replanning(self):
+        class Waiting(Exception):
+            pass
+        answer = "拆分交接人和联系电话"
+        source = {"status": "needs_clarification", "coverage_assessment": "complete", "fields": [
+            {"field": {"label": "工作交接"}, "source_text": "工作交接：交接人__ 联系电话__"}],
+            "unsupported_requirements": [], "question": "工作交接是否拆分？"}
+        updated = {**deepcopy(source), "status": "ready", "fields": [
+            {"field": {"label": "交接人", "component_name": "Input"},
+             "source_text": source["fields"][0]["source_text"],
+             "split_from": {"label": "工作交接", "clarification_answer": answer}},
+            {"field": {"label": "交接联系电话"}, "source_text": source["fields"][0]["source_text"],
+             "split_from": {"label": "工作交接", "clarification_answer": answer}},
+        ]}
+        updated.pop("question")
+        run = self.runner(plan(intent="form_creation", document_source=source),
+            [plan(intent="form_creation", document_source=updated)],
+            answers=[{"kind": "text", "text": answer}], document_evidence={
+                "status": "complete", "coverage": {"complete": True},
+                "messages": [{"role": "assistant", "content": source["fields"][0]["source_text"]}]})
+        run.step.inputs = "从交接单.docx生成字段"
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        original = deepcopy(run.step.inputs)
+        questions = []
+        async def wait(**kwargs):
+            questions.append(deepcopy(kwargs))
+            raise Waiting()
+        run.step.clarification.request_group = AsyncMock(side_effect=wait)
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(len(run.calls), 2)
+        run.step.inputs = original
+        run.step.resume_metadata = {"clarification_key": questions[0]["key"], "clarification_answer": {
+            "kind": "group", "answers": {"component_02:identity:control": {
+                "kind": "selected", "selected_option_id": "component:Input"}}}}
+        async def resume(**kwargs):
+            self.assertEqual(kwargs, questions[0])
+            return run.step.resume_metadata["clarification_answer"]
+        run.step.clarification.request_group = AsyncMock(side_effect=resume)
+        for key in run.keys[1:]:
+            result = await self.run_step(run, key)
+            self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                         ["交接人", "交接联系电话"])
+        self.assertEqual(len(run.calls), 2)
+        self.assertEqual(len(run.delivered), 1)
+        run.step.document_evidence.read.assert_awaited_once()
+
+    async def test_same_field_fragments_after_two_business_answers_coalesce_without_extra_field(self):
+        work = item(label="请假天数", component="NumberPicker", properties=["precision"])
+        question = {"capability": "proposal.needs_clarification", "slots": {
+            "summary": "需要确认小数位数。", "question": "请假天数保留几位小数？",
+            "clarification_kind": "other"}}
+        responses = [
+            plan(deepcopy(work)),
+            {"plan_items": [question, *creation("请假天数", "NumberPicker")["plan_items"]]},
+            {"plan_items": [*creation("请假天数", "NumberPicker")["plan_items"],
+                            {"capability": "form.field.define", "slots": {"properties": {"precision": 1}}}]},
+        ]
+        original = deepcopy(responses)
+        run = self.runner(plan(work, question="请假天数使用数字还是文本？"), responses,
+                          answers=[{"kind": "text", "text": "数字"}, {"kind": "text", "text": "1位"}])
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        action, = proposal["actions"]
+        self.assertEqual(action["payload"]["props"]["label"], "请假天数")
+        self.assertEqual(action["payload"]["props"]["precision"], 1)
+        self.assertEqual(run.step.clarification.request.await_count, 2)
+        self.assertEqual(len(run.delivered), 1)
+        self.assertEqual(responses, original)
+
+    async def test_fragment_answer_coalesces_before_merging_previously_generated_configuration(self):
+        work = item(label="请假天数", component="NumberPicker", properties=["precision", "innerAfter"])
+        question = {"capability": "proposal.needs_clarification", "slots": {
+            "summary": "需要确认单位和小数位数。", "question": "请确认请假天数的单位和小数位数。",
+            "clarification_kind": "other"}}
+        run = self.runner(plan(work), [
+            {"plan_items": [question, *creation("请假天数", "NumberPicker",
+                                               properties={"precision": 0})["plan_items"]]},
+            {"plan_items": [
+                *creation("请假天数", "NumberPicker", properties={"innerAfter": "天"})["plan_items"],
+                {"capability": "form.field.define", "slots": {"properties": {"precision": 1}}},
+            ]},
+        ], answers=[{"kind": "text", "text": "单位天，保留1位小数"}])
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        action, = proposal["actions"]
+        self.assertEqual(action["payload"]["props"]["precision"], 1)
+        self.assertEqual(action["payload"]["props"]["innerAfter"], "天")
+
+    async def test_creation_fragment_coalescing_does_not_allow_other_fields_conflicts_or_unknown_slots(self):
+        for extra in (
+            {"label": "小时数", "component_name": "NumberPicker"},
+            {"label": "请假天数", "component_name": "Input"},
+            {"name": "invented"},
+            {"properties": {"precision": 2}},
+            {"properties": {"unregistered": True}},
+            {"properties": {"precision": 1.5}},
+        ):
+            with self.subTest(extra=extra):
+                run = self.runner(plan(item(label="请假天数", component="NumberPicker", properties=["precision"])),
+                    [{"plan_items": [
+                        *creation("请假天数", "NumberPicker", properties={"precision": 1})["plan_items"],
+                        {"capability": "form.field.define", "slots": extra},
+                    ]}])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+
     async def test_scope_creation_type_change_still_checks_grants_and_preserved_properties(self):
         for blocked in ("grant", "incompatible_property"):
             with self.subTest(blocked=blocked):
@@ -2386,8 +3313,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         run = self.runner(plan(item(properties=["unregisteredSetting"])), [creation()])
         result = await self.finish(run)
         self.assertEqual(result["status"], "failed", result)
-        self.assertEqual(result["error_code"], "component_work_plan_invalid")
-        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(result["error_code"], "component_creation_property_alignment_invalid")
+        self.assertEqual(len(run.calls), 2)
         self.assertFalse(run.delivered)
 
     async def test_unsaved_planned_options_can_be_updated(self):
@@ -2462,10 +3389,14 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             ("SelectSingle", ["label", "name", "required", "placeholder", "options", "description", "size"]),
         ):
             with self.subTest(component=component):
-                run = self.runner(plan(item(component=component, properties=properties)), [])
+                run = self.runner(plan(item(component=component, properties=properties)), [
+                    {"capability": "form.work.resolve_properties", "slots": {
+                        "mappings": [{"source": "unregisteredSetting", "property": None}]}}])
                 result = await self.run_step(run, workflow.WORK_PLAN_STEP)
                 if "unregisteredSetting" in properties:
-                    self.assertEqual(result["error_code"], "component_work_plan_invalid")
+                    self.assertEqual(result["output"]["items"][0]["unresolvedPlanProperties"], ["unregisteredSetting"])
+                    result = await self.run_step(run, workflow.PROCESS_STEP)
+                    self.assertEqual(result["error_code"], "component_creation_property_alignment_invalid")
                     run = self.runner(plan(item(component=component, properties=[prop for prop in properties
                         if prop != "unregisteredSetting"])), [])
                     result = await self.run_step(run, workflow.WORK_PLAN_STEP)
@@ -2551,21 +3482,25 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(run.calls), 6)
         self.assertEqual(len(run.delivered), 1)
 
-    async def test_invalid_extension_basics_and_duplicate_locations_remain_rejected(self):
+    async def test_conflicting_locations_and_unsupported_extension_basics_remain_rejected(self):
         values = {"label": "姓名", "name": "student_name", "required": True,
                   "placeholder": "请输入姓名", "options": [{"label": "甲", "value": "1"}]}
+        conflicts = {"label": "其他姓名", "name": "other_name", "required": False,
+                     "placeholder": "其他提示", "options": [{"label": "乙", "value": "2"}]}
         for prop, value in values.items():
             with self.subTest(prop=prop):
                 work = item(properties=[prop], **({"name": value} if prop == "name" else {}))
-                for duplicate in (False, True):
-                    slots = {"component_name": "Input", "properties": {prop: value}}
-                    if duplicate:
-                        slots[prop] = value
-                    run = self.runner(plan(work), [fragment("form.field.define", **slots)])
-                    result = await self.finish(run)
-                    self.assertEqual(result["status"], "failed", result)
-                    self.assertFalse(run.delivered)
-        for description in ("保留说明", "冲突说明"):
+                slots = {"component_name": "Input", "properties": {prop: conflicts[prop]}, prop: value}
+                run = self.runner(plan(work), [fragment("form.field.define", **slots)])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+        run = self.runner(plan(item(properties=["options"])),
+            [fragment("form.field.define", component_name="Input", properties={"options": values["options"]})])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertFalse(run.delivered)
+        for description in ("冲突说明", "另一说明"):
             run = self.runner(plan(item(label="学科", component="SelectSingle", properties=["description"],
                 confirmed=[{"property": "description", "value": "保留说明"}])),
                 [creation("学科", "SelectSingle", properties={"description": "保留说明"}, props={"description": description})])
@@ -2586,6 +3521,74 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["diagnostics"][0]["code"], "UNSUPPORTED_CREATION_PROPERTY")
         self.assertNotIn("form.field.define", [entry["capability"] for entry in run.calls[1]["allowed_capabilities"]])
         self.assertIn(workflow._COMPONENT_IR_STATUS_RULE, run.calls[1]["prompt_rules"])
+
+    async def test_student_form_corrects_false_missing_input_refusal_once(self):
+        context = host()
+        context["currentSchema"]["fields"] = []
+        context["canvas"]["isBlank"] = True
+        context["nodePolicies"] = {}
+        restrict(context, {"components": {"Input": {"properties": {"label": None}}}})
+        fields = [item(label="姓名"), item(label="年龄", component="NumberPicker")]
+        refusal = fragment("proposal.unsupported", summary="平台没有提供姓名所需的Input组件。",
+                           code="UNSUPPORTED_COMPONENT", request_intent="form_creation")
+        run = self.runner(plan(*fields, intent="form_creation", mode="replace_empty_form", title="学生信息表"),
+            [refusal, creation(required=True), creation("年龄", "NumberPicker")], context=context)
+        run.step.inputs = "生成一个学生信息表，姓名必填，包含年龄"
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名", "年龄"])
+        self.assertTrue(proposal["actions"][0]["payload"]["props"]["required"])
+        self.assertEqual(len(run.calls), 4)
+        request = run.calls[2]
+        self.assertTrue(request["input_data"]["creation_refusal_correction"]["supported"])
+        self.assertEqual(request["input_data"]["component_work"]["requirements"], fields[0]["requirements"])
+        self.assertEqual(request["input_data"]["host_context"]["unavailableRequirements"], [])
+        self.assertEqual(run.step.context, context)
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_false_component_refusal_is_bounded_and_real_restriction_is_preserved(self):
+        refusal = fragment("proposal.unsupported", summary="本轮没有Input组件。", code="UNSUPPORTED_COMPONENT")
+        run = self.runner(plan(item()), [deepcopy(refusal), deepcopy(refusal)])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["error_code"], "component_creation_refusal_mismatch")
+        self.assertEqual(result["diagnostics"][0]["code"], "FORM_CREATION_REFUSAL_CONTRADICTION")
+        self.assertEqual(len(run.calls), 3)
+        self.assertFalse(run.delivered)
+        context = host()
+        restrict(context, {"components": {"Input": {"create": None}}})
+        run = self.runner(plan(item()), [deepcopy(refusal)], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported", result)
+        self.assertIn("未开放组件新增", result["output"]["form_proposal"]["summary"])
+        self.assertEqual(len(run.calls), 2)
+        self.assertNotIn("actions", result["output"]["form_proposal"])
+
+        context = host()
+        restrict(context, {"components": {"Input": {"create": {
+            "properties": {"description": {"operations": []}}}}}})
+        refusal = fragment("proposal.unsupported", summary="本轮未授权设置新增字段描述。",
+                           code="UNSUPPORTED_CREATION_PROPERTY")
+        run = self.runner(plan(item(properties=["description"])), [refusal], context=context)
+        result = await self.finish(run)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported", result)
+        self.assertEqual(len(run.calls), 2)
+        self.assertNotIn("actions", result["output"]["form_proposal"])
+
+    async def test_profile_failure_is_not_rewritten_as_missing_input(self):
+        context = host()
+        context["capabilities"]["profileRef"] = "sha256:unknown"
+        work = item("unsupported", requirements="平台没有提供姓名所需的Input组件。")
+        run = self.runner(plan(work), [], context=context)
+        result = await self.finish(run)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertEqual(proposal["diagnostics"][0]["code"], "CAPABILITY_PROFILE_MISMATCH")
+        self.assertIn("能力版本", proposal["summary"])
+        self.assertNotIn("没有提供", proposal["summary"])
+        self.assertEqual(len(run.calls), 1)
 
     async def test_unsupported_component_status_rejects_mixed_field_fragment(self):
         run = self.runner(plan(item()), [{"plan_items": [
@@ -2863,36 +3866,347 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(diagnostic["validationRevision"], "creation-gaps.v2")
         self.assertNotIn("私密", json.dumps(diagnostic, ensure_ascii=False))
 
-    async def test_unknown_creation_properties_rejected_before_component_generation(self):
+    async def test_unknown_creation_properties_still_reject_after_targeted_alignment(self):
         unknown = "private-business-key"
         for properties, confirmed in (([unknown], []), ([], [{"property": unknown, "value": "私密内容"}])):
             with self.subTest(properties=properties, confirmed=confirmed):
-                run = self.runner(plan(item(properties=properties, confirmed=confirmed)), [])
-                result = await self.run_step(run, workflow.WORK_PLAN_STEP)
+                run = self.runner(plan(item(properties=properties, confirmed=confirmed)), [
+                    {"capability": "form.work.resolve_properties", "slots": {
+                        "mappings": [{"source": unknown, "property": None}]}}])
+                result = await self.finish(run)
                 self.assertEqual(result["status"], "failed", result)
-                self.assertEqual(result["error_code"], "component_work_plan_invalid")
+                self.assertEqual(result["error_code"], "component_creation_property_alignment_invalid")
                 diagnostic = next(entry for entry in result["diagnostics"]
                     if entry["code"] == "FORM_COMPONENT_PLAN_PROPERTIES_INVALID")
                 self.assertEqual(diagnostic["unknownPropertyCount"], 1)
-                self.assertEqual(diagnostic["validationRevision"], "plan-properties.v1")
+                self.assertEqual(diagnostic["validationRevision"], "plan-properties.v3")
+                self.assertEqual(diagnostic["reason"], "unmapped")
+                self.assertEqual(diagnostic["source"], "component_creation_property_alignment_invalid")
                 self.assertNotIn(unknown, json.dumps(diagnostic))
                 self.assertNotIn(unknown, result["summary"])
                 self.assertNotIn("私密", json.dumps(diagnostic, ensure_ascii=False))
-                self.assertEqual(len(run.calls), 1)
+                self.assertEqual(len(run.calls), 2)
                 self.assertFalse(run.delivered)
                 run.step.clarification.request.assert_not_awaited()
 
+    async def test_creation_property_alignment_cannot_drop_or_rewrite_conflicting_values(self):
+        work = item(component="Rating", properties=["starLimit", "halfStars"],
+            confirmed=[{"property": "starLimit", "value": 5}, {"property": "halfStars", "value": True}])
+        for mappings in (
+            [{"source": "starLimit", "property": "count"}],
+            [{"source": "starLimit", "property": "count"}, {"source": "starLimit", "property": "allowHalf"}],
+            [{"source": "starLimit", "property": "count"}, {"source": "halfStars", "property": "count"}],
+            [{"source": "starLimit", "property": "missing"}, {"source": "halfStars", "property": "allowHalf"}],
+            [{"source": "starLimit", "property": "count", "value": 10},
+             {"source": "halfStars", "property": "allowHalf"}],
+        ):
+            with self.subTest(mappings=mappings):
+                original = deepcopy(work)
+                run = self.runner(plan(work, intent="form_creation"), [
+                    {"capability": "form.work.resolve_properties", "slots": {"mappings": mappings}}])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(work, original)
+                self.assertEqual(len(run.calls), 2)
+                self.assertFalse(run.delivered)
+
+    async def test_creation_property_alignment_preserves_host_and_value_rejections(self):
+        for blocked in ("grant", "value", "conflict"):
+            with self.subTest(blocked=blocked):
+                context = host()
+                if blocked == "grant":
+                    create = workflow.normalize_host_context(context)["capabilities"]["components"]["Rating"]["create"]
+                    restrict(context, {"components": {"Rating": {"create": {
+                        "properties": {"count": {"operations": []}},
+                        "writableProps": [prop for prop in create["writableProps"] if prop != "count"],
+                    }}}})
+                value = 11 if blocked == "value" else 5
+                work = item(component="Rating", properties=["starLimit"],
+                    confirmed=[{"property": "starLimit", "value": value}])
+                if blocked == "conflict":
+                    work["properties"].append("count")
+                    work["confirmed"].append({"property": "count", "value": 6})
+                run = self.runner(plan(work, intent="form_creation"), [
+                    {"capability": "form.work.resolve_properties", "slots": {
+                        "mappings": [{"source": "starLimit", "property": "count"}]}},
+                    creation(component="Rating", properties={"count": value})], context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+                self.assertLessEqual(len(run.calls), 3)
+
+    async def test_property_alignment_checkpoint_is_not_repeated_after_native_wait(self):
+        class Waiting(Exception):
+            pass
+        run = self.runner(plan(item(component="Rating", properties=["starLimit"],
+            confirmed=[{"property": "starLimit", "value": 5}]), item(label="性别", component="Radio.Group"),
+            intent="form_creation"), [
+                {"capability": "form.work.resolve_properties", "slots": {
+                    "mappings": [{"source": "starLimit", "property": "count"}]}},
+                creation(component="Rating", required=False), creation("性别", "Radio.Group")])
+        await self.run_step(run, workflow.WORK_PLAN_STEP)
+        original = deepcopy(run.step.inputs)
+        questions = []
+        async def wait(**kwargs):
+            questions.append(deepcopy(kwargs))
+            raise Waiting()
+        run.step.clarification.request.side_effect = wait
+        with self.assertRaises(Waiting):
+            await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(len(run.calls), 4)
+        run.step.inputs = original
+        run.step.resume_metadata = {"clarification_key": questions[0]["key"],
+                                   "clarification_answer": {"kind": "text", "text": "男、女"}}
+        async def answer(**kwargs):
+            self.assertEqual(kwargs, questions[0])
+            return run.step.resume_metadata["clarification_answer"]
+        run.step.clarification.request.side_effect = answer
+        result = await self.run_step(run, workflow.PROCESS_STEP)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(run.calls), 4)
+        self.assertEqual(run.step.inputs["items"][0]["planPropertyAlignment"],
+                         [{"source": "starLimit", "property": "count"}])
+        for key in run.keys[2:]:
+            result = await self.run_step(run, key)
+            self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["count"], 5)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_survey_planning_aligns_rating_property_before_generating_all_ten_questions(self):
+        context = host()
+        context["currentSchema"]["fields"] = []
+        context["canvas"]["isBlank"] = True
+        original = deepcopy(context)
+        options = [{"label": "满意", "value": "1"}, {"label": "一般", "value": "2"}]
+        definitions = [
+            ("总体满意度", "Rating"), ("产品质量", "Rating"), ("服务态度", "Rating"),
+            ("响应速度", "Rating"), ("购买渠道", "Radio.Group"), ("再次购买", "Radio.Group"),
+            ("推荐意愿", "Radio.Group"), ("满意方面", "CheckboxGroup"),
+            ("改进方面", "CheckboxGroup"), ("开放建议", "Input.TextArea"),
+        ]
+        works, responses = [], []
+        for index, (label, component) in enumerate(definitions):
+            values = {"count": 5} if component == "Rating" else (
+                {"options": options} if component in {"Radio.Group", "CheckboxGroup"} else {})
+            planned = {"maxStars": 5, "count": 5} if index == 3 else values
+            works.append(item(label=label, component=component, properties=list(planned),
+                requirements=f"{label}；评分用1–5星。" if component == "Rating" else label,
+                confirmed=[{"property": key, "value": value} for key, value in planned.items()]))
+            responses.append(creation(label, component, required=False,
+                **({"properties": values} if component == "Rating" else values)))
+
+        def align(request):
+            self.assertEqual(request["allowed_capabilities"][0]["capability"], "form.work.resolve_properties")
+            self.assertEqual(request["input_data"]["component_work"]["confirmed"],
+                             [{"property": "maxStars", "value": 5}, {"property": "count", "value": 5}])
+            self.assertEqual(request["input_data"]["component_work"]["itemId"], "component_04")
+            rules = request["input_data"]["property_index"]
+            self.assertEqual(rules["componentName"], "Rating")
+            self.assertEqual(rules["properties"]["count"]["label"], "最大分数")
+            self.assertNotIn("Input.TextArea", json.dumps(rules, ensure_ascii=False))
+            return {"capability": "form.work.resolve_properties",
+                    "slots": {"mappings": [{"source": "maxStars", "property": "count"}]}}
+
+        run = self.runner(plan(*works, intent="form_creation", mode="replace_empty_form"),
+            [*responses[:3], align, *responses[3:]], context=context)
+        run.step.inputs = "做一个客户满意度调查问卷，10道题，包含单选、多选、评分和开放式建议，评分用1–5星。"
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                         [label for label, _ in definitions])
+        self.assertEqual([action["payload"]["componentName"] for action in proposal["actions"]],
+                         [component for _, component in definitions])
+        self.assertTrue(all(action["payload"]["props"]["count"] == 5 for action in proposal["actions"][:4]))
+        self.assertNotIn("maxStars", json.dumps(proposal))
+        self.assertEqual(len(run.calls), 12)
+        self.assertEqual(len(run.delivered), 1)
+        self.assertEqual(run.step.context, original)
+        run.step.clarification.request.assert_not_awaited()
+
     async def test_unknown_creation_property_rechecked_when_identity_is_resolved(self):
         run = self.runner(plan(item(component=None, properties=["private-business-key"]),
-            intent="form_creation"), [], answers=[{"kind": "group", "answers": {
+            intent="form_creation"), [{"capability": "form.work.resolve_properties", "slots": {
+                "mappings": [{"source": "private-business-key", "property": None}]}}],
+            answers=[{"kind": "group", "answers": {
                 "component_01:identity:control": {"kind": "selected", "selected_option_id": "component:Input"}}}])
         run.step.clarification.request_group = run.step.clarification.request
         result = await self.finish(run)
         self.assertEqual(result["status"], "failed", result)
         self.assertTrue(any(entry["code"] == "FORM_COMPONENT_PLAN_PROPERTIES_INVALID"
                             for entry in result["diagnostics"]))
-        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(len(run.calls), 2)
         self.assertFalse(run.delivered)
+
+    async def test_student_creation_rehomes_only_menu_declared_field_slots(self):
+        options = [{"label": "选项一", "value": "1"}, {"label": "选项二", "value": "2"}]
+        definitions = [("姓名", "Input"), ("年龄", "NumberPicker"), ("性别", "Radio.Group"),
+                       ("兴趣", "CheckboxGroup"), ("班级", "SelectSingle")]
+        works, responses = [], []
+        for label, component in definitions:
+            values = {"label": label, "required": False}
+            if component in {"Radio.Group", "CheckboxGroup", "SelectSingle"}:
+                values["options"] = options
+            works.append(item(label=label, component=component, properties=list(values)))
+            responses.append(fragment("form.field.define", component_name=component, properties=values))
+        original = deepcopy(responses)
+        run = self.runner(plan(*works, intent="form_creation"), responses)
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                         [label for label, _ in definitions])
+        self.assertEqual(responses, original)
+        self.assertEqual(len(run.calls), 6)
+        self.assertEqual(len(run.delivered), 1)
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_misplaced_semantic_slot_keeps_value_and_does_not_expand_current_group(self):
+        run = self.runner(plan(item(component="Rating", properties=["count"],
+            confirmed=[{"property": "count", "value": 5}]), intent="form_creation"),
+            [fragment("form.field.define", component_name="Rating", label="姓名", count=5, required=False)])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["count"], 5)
+        for extra in ({"count": 11}, {"size": "large"}, {"private-slot": "PRIVATE_VALUE"},
+                      {"client_ref": "invented"}, {"name": "invented"}):
+            with self.subTest(extra=extra):
+                run = self.runner(plan(item(component="Rating", properties=["count"]), intent="form_creation"),
+                    [creation(component="Rating", **extra)])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+
+    async def test_identical_creation_slots_are_merged_without_changing_values(self):
+        for response in (
+            creation(required=True, properties={"required": True}),
+            creation(required=False, props={"label": "姓名"}),
+            creation(required=False, properties={"title": "姓名"}),
+        ):
+            with self.subTest(response=response):
+                run = self.runner(plan(item(properties=["label", "required"]), intent="form_creation"), [response])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                action, = proposal["actions"]
+                self.assertEqual(action["payload"]["props"]["label"], "姓名")
+                self.assertEqual(len(run.delivered), 1)
+
+    async def test_conflicting_creation_slots_and_option_arrays_are_not_merged(self):
+        for response in (
+            creation(required=True, properties={"required": False}),
+            creation(required=True, properties={"required": 1}),
+            creation(props={"label": "其他姓名"}),
+            creation(properties={"title": "其他姓名"}),
+            creation(component="Radio.Group", options=[{"label": "甲"}],
+                     properties={"options": [{"value": "1"}]}),
+        ):
+            with self.subTest(response=response):
+                component = response["plan_items"][0]["slots"]["component_name"]
+                run = self.runner(plan(item(component=component, properties=["label", "required", "options"]),
+                    intent="form_creation"), [response])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+
+    async def test_creation_alignment_can_merge_identical_sources_and_reuse_frozen_names(self):
+        run = self.runner(plan(item(component="Rating", properties=["maxStars", "starLimit"],
+            confirmed=[{"property": "maxStars", "value": 5}, {"property": "starLimit", "value": 5}]),
+            intent="form_creation"), [
+                {"capability": "form.work.resolve_properties", "slots": {"mappings": [
+                    {"source": "maxStars", "property": "count"}, {"source": "starLimit", "property": "count"}]}},
+                creation(component="Rating", required=False, maxStars=5, props={"starLimit": 5})])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["count"], 5)
+        self.assertNotIn("maxStars", json.dumps(proposal))
+        self.assertNotIn("starLimit", json.dumps(proposal))
+        self.assertEqual(len(run.calls), 3)
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_creation_alignment_reassembles_only_real_compound_members_without_new_values(self):
+        expected = {"min": {"value": 0, "message": "不能小于0"}, "max": {"value": 100, "message": "不能大于100"}}
+        work = item(label="预算", component="NumberPicker", properties=["numericRange", "upper", "upperHint"],
+            confirmed=[{"property": "numericRange", "value": {"min": expected["min"]}},
+                       {"property": "upper", "value": 100}, {"property": "upperHint", "value": "不能大于100"}])
+        original = deepcopy(work)
+        def align(request):
+            rules = request["input_data"]["property_index"]["properties"]["numericRange"]
+            self.assertIn(["max", "value"], rules["memberPaths"])
+            self.assertIn(["max", "message"], rules["memberPaths"])
+            self.assertEqual(rules["valueSchema"]["additionalProperties"], False)
+            return {"capability": "form.work.resolve_properties", "slots": {"mappings": [
+                {"source": "upper", "property": "numericRange", "path": ["max", "value"]},
+                {"source": "upperHint", "property": "numericRange", "path": ["max", "message"]}]}}
+        run = self.runner(plan(work, intent="form_creation"), [align,
+            creation("预算", "NumberPicker", required=False, properties={"numericRange": {"min": expected["min"]}},
+                     upper=100, upperHint="不能大于100")])
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["numericRange"], expected)
+        self.assertEqual(work, original)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_creation_alignment_rejects_unregistered_paths_and_conflicting_compound_values(self):
+        for case in ("unknown", "prototype", "conflict", "unauthorized", "new_value"):
+            with self.subTest(case=case):
+                context = host()
+                if case == "unauthorized":
+                    restrict(context, {"components": {"NumberPicker": {"create": {
+                        "properties": {"numericRange": {"operations": []}}}}}})
+                work = item(component="NumberPicker", properties=["numericRange", "upper"],
+                    confirmed=[{"property": "numericRange", "value": {"max": {"value": 50}}},
+                               {"property": "upper", "value": 100}])
+                path = ["__proto__"] if case == "prototype" else ["max", "missing"] if case == "unknown" else ["max", "value"]
+                mapping = {"source": "upper", "property": "numericRange", "path": path}
+                if case == "new_value":
+                    mapping["value"] = 50
+                run = self.runner(plan(work, intent="form_creation"),
+                    [{"capability": "form.work.resolve_properties", "slots": {"mappings": [mapping]}}], context=context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["error_code"], "component_creation_property_alignment_invalid")
+                diagnostic = next(entry for entry in result["diagnostics"]
+                                  if entry["code"] == "FORM_COMPONENT_PLAN_PROPERTIES_INVALID")
+                self.assertEqual(diagnostic["reason"], "conflicting_values" if case == "conflict" else "invalid_mapping")
+                self.assertNotIn("upper", json.dumps(diagnostic))
+                self.assertFalse(run.delivered)
+                self.assertEqual(len(run.calls), 2)
+
+    async def test_undeclared_slot_diagnostics_distinguish_plan_from_fragment_without_values(self):
+        unknown = "private-slot"
+        invalid_plan = plan(item(), intent="form_creation")
+        invalid_plan["slots"]["items"][0][unknown] = "PRIVATE_VALUE"
+        run = self.runner(invalid_plan, [])
+        planned = await self.finish(run)
+        self.assertEqual(planned["status"], "failed", planned)
+        diagnostic = next(entry for entry in planned["diagnostics"]
+                          if entry["code"] == "FORM_COMPONENT_IR_SLOTS_INVALID")
+        self.assertEqual(diagnostic["source"], "component_work_plan_invalid")
+        self.assertEqual(diagnostic["path"], "$.items[0]")
+        run = self.runner(plan(item(), intent="form_creation"), [creation(**{unknown: "PRIVATE_VALUE"})])
+        generated = await self.finish(run)
+        self.assertEqual(generated["status"], "failed", generated)
+        diagnostic = next(entry for entry in generated["diagnostics"]
+                          if entry["code"] == "FORM_COMPONENT_IR_SLOTS_INVALID")
+        self.assertEqual(diagnostic["source"], "component_fragment_scope_mismatch")
+        self.assertEqual(diagnostic["itemId"], "component_01")
+        self.assertEqual(diagnostic["componentName"], "Input")
+        self.assertEqual(diagnostic["groupIndex"], 0)
+        self.assertEqual(diagnostic["path"], "$")
+        self.assertEqual(diagnostic["unknownSlotCount"], 1)
+        for result in (planned, generated):
+            self.assertNotIn(unknown, json.dumps(result))
+            self.assertNotIn("PRIVATE_VALUE", json.dumps(result))
 
     async def test_component_type_not_promoted_for_existing_property_writes(self):
         work = item("property_changes", "姓名", "Input", "existing", ["component_name"])

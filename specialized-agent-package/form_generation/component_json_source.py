@@ -7,7 +7,7 @@ from .excel_requirements import extract_excel_requirements, excel_proposal_ir
 from .json_requirements import extract_json_requirements, json_proposal_ir
 
 
-def freeze_attachment_source(kind, source, host):
+def freeze_attachment_source(kind, source, host, *, defer_component_resolution=False):
     """Dispatch supported attachment material into its validated whole-batch IR."""
     parsers = {
         "excel": (extract_excel_requirements, excel_proposal_ir),
@@ -16,7 +16,7 @@ def freeze_attachment_source(kind, source, host):
     if kind not in parsers:
         raise ValueError("未知的附件需求来源类型。")
     extract, compile_ir = parsers[kind]
-    requirements = extract(source)
+    requirements = extract(source, defer_component_resolution=defer_component_resolution)
     ir = compile_ir(requirements, host)
     seeds = [deepcopy(entry["slots"]) for entry in ir["plan_items"][1:]] if requirements["status"] == "ready" else []
     return {"kind": kind, "requirements": requirements, "ir": ir, "seeds": seeds}
@@ -59,7 +59,8 @@ def _user_texts(value):
     return texts
 
 
-def assert_frozen_json_source(original_input, planned_source, *, clarification_answer=None):
+def assert_frozen_json_source(original_input, planned_source, *, clarification_answer=None,
+                              defer_component_resolution=False):
     """Reject rewrites except an explicitly confirmed flattening of frozen JSON."""
     frozen = frozen_json_source(original_input)
     if frozen is not None and _canonical(frozen) != _canonical(planned_source):
@@ -67,29 +68,32 @@ def assert_frozen_json_source(original_input, planned_source, *, clarification_a
             answer = clarification_answer
             if answer is None:
                 answer = " ".join(_user_texts(original_input))
-            validate_json_scope_answer(frozen, planned_source, answer)
+            validate_json_scope_answer(frozen, planned_source, answer,
+                                       defer_component_resolution=defer_component_resolution)
         except ValueError as error:
             raise ValueError("已冻结的JSON材料不能遗漏或改写；范围澄清只能沿用原始文件内容。") from error
     return frozen
 
 
-def validate_planned_json_source(source, original_input, *, previous_source=None, clarification_answer=None):
+def validate_planned_json_source(source, original_input, *, previous_source=None, clarification_answer=None,
+                                 defer_component_resolution=False):
     """Validate initial JSON material or the narrow scope-answer transition."""
     if not isinstance(source, Mapping):
         raise ValueError("当前计划缺少 JSON 来源材料，不能生成部分字段提案。")
     if previous_source is not None:
-        return validate_json_scope_answer(previous_source, source, clarification_answer)
+        return validate_json_scope_answer(previous_source, source, clarification_answer,
+                                          defer_component_resolution=defer_component_resolution)
     frozen = frozen_json_source(original_input)
     if frozen is not None and _canonical(frozen) != _canonical(source):
         answer = clarification_answer
         if answer is None:
             answer = " ".join(_user_texts(original_input))
-        validate_json_scope_answer(frozen, source, answer)
-    requirements = extract_json_requirements(source)
+        validate_json_scope_answer(frozen, source, answer, defer_component_resolution=defer_component_resolution)
+    requirements = extract_json_requirements(source, defer_component_resolution=defer_component_resolution)
     if source.get("flatten_nested"):
         unflattened = deepcopy(source)
         unflattened["flatten_nested"] = False
-        nested = extract_json_requirements(unflattened)
+        nested = extract_json_requirements(unflattened, defer_component_resolution=defer_component_resolution)
         texts = _user_texts(original_input)
         explicitly_confirmed = any(_explicit_flatten_confirmation(text) for text in texts)
         explicitly_confirmed |= _explicit_flatten_confirmation(clarification_answer)
@@ -127,7 +131,7 @@ def _explicit_flatten_confirmation(answer):
     return any(phrase in text for phrase in affirmative) and any(phrase in text for phrase in target)
 
 
-def validate_json_scope_answer(original, updated, answer):
+def validate_json_scope_answer(original, updated, answer, *, defer_component_resolution=False):
     """Allow only a confirmed false-to-true flatten_nested switch over frozen JSON."""
     if not isinstance(original, Mapping) or not isinstance(updated, Mapping):
         raise ValueError("JSON范围回答必须保留原始附件材料。")
@@ -141,14 +145,14 @@ def validate_json_scope_answer(original, updated, answer):
     if type(old_flatten) is not bool or type(new_flatten) is not bool:
         raise ValueError("JSON平级提取确认必须是布尔值。")
     if old_flatten == new_flatten:
-        return extract_json_requirements(updated)
+        return extract_json_requirements(updated, defer_component_resolution=defer_component_resolution)
     if old_flatten or not new_flatten or not _explicit_flatten_confirmation(answer):
         raise ValueError("只有用户明确同意时才能启用JSON嵌套字段平级提取。")
-    original_requirements = extract_json_requirements(original)
+    original_requirements = extract_json_requirements(original, defer_component_resolution=defer_component_resolution)
     if (original_requirements["status"] != "needs_clarification"
             or not any(term in original_requirements.get("question", "") for term in ("嵌套", "子表单"))):
         raise ValueError("当前JSON材料没有需要确认的嵌套结构，不能启用平级提取。")
-    requirements = extract_json_requirements(updated)
+    requirements = extract_json_requirements(updated, defer_component_resolution=defer_component_resolution)
     if requirements["status"] != "ready":
         raise ValueError("确认平级提取后，JSON仍不能完整转换；没有生成部分提案。")
     return requirements

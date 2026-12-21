@@ -39,7 +39,7 @@ def _duplicates(pairs):
     return result
 
 
-def extract_json_requirements(source):
+def extract_json_requirements(source, *, defer_component_resolution=False):
     validate_schema(source, JSON_SOURCE_SCHEMA)
     result = {"source": deepcopy(source), "status": source["status"], "fields": [], "locations": []}
     if source["status"] != "ready":
@@ -112,8 +112,14 @@ def extract_json_requirements(source):
                 field["label"] = node["fieldTitle"]
             if component is not None:
                 if not isinstance(component, str) or component not in COMPONENT_ALIASES or COMPONENT_ALIASES[component] not in FIELD_COMPONENTS:
-                    raise ValueError(f"{location} 的组件类型“{component}”尚不支持。")
-                field["component_name"] = COMPONENT_ALIASES[component]
+                    if not defer_component_resolution or not isinstance(component, str) or not component.strip():
+                        raise ValueError(f"{location} 的组件类型“{component}”尚不支持。")
+                    result.setdefault("component_issues", []).append({
+                        "component_index": len(result["fields"]) + 1, "independent": True,
+                        "reason": f"来源类型“{component}”尚未登记，不能换成其他组件。",
+                    })
+                else:
+                    field["component_name"] = COMPONENT_ALIASES[component]
             if any(key in props for key in ("subFormId", "subFormName", "subFormDbName")) and not source.get("flatten_nested"):
                 raise LookupError("字段带有子表单来源，请确认是否仅提取为平级组件。")
             result["fields"].append(field)
