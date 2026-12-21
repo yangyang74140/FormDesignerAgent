@@ -31,6 +31,22 @@ class JsonRequirementsTests(unittest.TestCase):
         self.assertEqual(items[1]["slots"]["required"], True)
         self.assertEqual(items[2]["slots"]["component_name"], "TimePicker")
 
+    def test_empty_canvas_preserves_attachment_intent_and_mode(self):
+        host = compact.compact_host()
+        host["canvas"]["isBlank"] = True
+        host["currentSchema"]["fields"] = []
+        document = {"fields": [{"componentName": "Input", "props": {"label": "姓名", "name": "n"}}]}
+        for intent, mode in (("field_change", "append"), ("form_creation", "replace_empty_form")):
+            for complete in (True, False):
+                result = module.extract_json_requirements(source(document, request_intent=intent, complete=complete))
+                items = module.json_proposal_ir(result, host)["plan_items"]
+                self.assertEqual(items[0]["slots"]["request_intent"], intent)
+                if complete:
+                    self.assertEqual(items[0]["slots"]["mode"], mode)
+                else:
+                    self.assertEqual(items[0]["capability"], "proposal.unsupported")
+                    self.assertEqual(len(items), 1)
+
     def test_incomplete_unknown_configuration_and_duplicate_json_keys_block(self):
         item = {"fields": [{"componentName": "Input", "props": {"label": "姓名", "name": "n", "custom": 1}}]}
         self.assertEqual(module.extract_json_requirements(source(item))["status"], "unsupported")

@@ -19,7 +19,7 @@ class GenerationPromptBudgetTests(unittest.IsolatedAsyncioTestCase):
         fixtures.RealDemandPipelineTests.setUpClass.__func__(cls)
         cls.maxDiff = 1000
 
-    def test_scoped_creation_and_blank_guidance_keep_requested_semantics(self):
+    def test_scoped_creation_has_one_field_definition_schema_on_empty_canvas(self):
         host = compact_host()
         host["currentSchema"]["fields"] = []
         host["canvas"]["isBlank"] = True
@@ -30,9 +30,9 @@ class GenerationPromptBudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(by_name["form.field.define"]["properties"]["properties"]["properties"]), expected)
         for name in ("proposal.begin", "proposal.needs_clarification", "proposal.unsupported", "proposal.no_change"):
             schema = by_name[name]
-            self.assertIn("request_intent", schema["required"])
-            field = schema["properties"]["field_requirements"]["properties"]["fields"]["items"]
-            self.assertEqual(set(field["properties"]["properties"]["properties"]), expected)
+            self.assertIn("request_intent", schema["properties"])
+            self.assertNotIn("request_intent", schema.get("required", []))
+            self.assertNotIn("field_requirements", schema["properties"])
         menu[0]["slots_schema"]["properties"].clear()
         regenerated = self.agent.proposal_capabilities(host, components=["Input"], properties=[])
         self.assertIn("summary", regenerated[0]["slots_schema"]["properties"])

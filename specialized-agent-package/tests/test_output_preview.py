@@ -222,10 +222,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Path, "read_text", side_effect=AssertionError("Runtime must not load Markdown")):
             await self.agent.generate_form_proposal(context)
         kwargs = context.native_capability.generate.await_args.kwargs
-        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "component_reference", "form_creation_confirmed", "requirement_scope"})
+        self.assertEqual(set(kwargs["input_data"]), {"user_input", "host_context", "component_reference", "requirement_scope"})
         self.assertEqual(len(kwargs["input_data"]["component_reference"]), 37)
         self.assertNotIn("properties", str(kwargs["input_data"]["component_reference"]))
-        self.assertIs(kwargs["input_data"]["form_creation_confirmed"], False)
         properties = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]
         self.assertEqual(properties["size"]["label"], "组件尺寸")
         self.assertEqual(properties["textLengthLimit"]["label"], "显示计数器")
@@ -379,7 +378,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         context.native_capability = SimpleNamespace(generate=generate)
         result = await self.agent.generate_form_proposal(context)
         self.assertEqual(result["status"], "completed")
-        self.assertEqual(result["summary"], "创建包含姓名和入职日期的员工入职登记表。")
+        self.assertEqual(result["summary"], "推荐员工入职登记字段：姓名和入职日期。")
         proposal = result["output"]["form_proposal"]
         assert_action_draft(self, proposal)
         self.assertEqual(proposal["actions"][2]["payload"]["props"]["options"][0],

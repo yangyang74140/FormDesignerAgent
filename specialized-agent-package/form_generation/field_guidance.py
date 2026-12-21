@@ -140,8 +140,8 @@ def freeze_draft(value, host):
     if "request_intent" in begin and begin["request_intent"] != "field_change":
         raise ValueError("字段引导 begin.request_intent 仅支持 field_change")
     normalized = normalize_host_context(host)
-    if not normalized.get("currentSchema", {}).get("fields"):
-        raise ValueError("字段引导需要已有表单")
+    if not isinstance(normalized.get("currentSchema", {}).get("fields"), list):
+        raise ValueError("字段引导需要真实画布字段列表")
     fields, groups = value["fields"], value["groups"]
     if not isinstance(fields, list) or not fields or not all(isinstance(f, dict) for f in fields):
         raise ValueError("字段草稿不能为空")

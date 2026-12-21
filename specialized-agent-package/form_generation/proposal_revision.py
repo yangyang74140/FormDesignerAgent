@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 
+from .contracts import CHANGE_KIND, CREATE_KIND
 from .modes import CapabilityUnavailable
 
 
@@ -26,7 +27,7 @@ REVISION_RULE = (
     "updates按原actionId提交修改。修改form.add_component时，payload只写本次明确改变的顶层项或props项，"
     "Python会合并到原动作载荷并保留未提及配置；props内每个配置值整体替换，复合配置须保留未改子项，"
     "不改组件身份或类型；明确调整尚未应用新增字段的位置时可只提交target补丁，仍是待确认新增，不生成移动真实画布节点动作。其他动作仍提交完整payload。"
-    "未修改动作由Python保留，不重新生成或遗漏。"
+    "未修改动作由Python保留，不重新生成或遗漏；续改沿用原草稿的模式和确认卡，空画布也可续改append草稿。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
     "新增建议使用已授权form.add_component及明确target附在同一plan_items，每个create工作项必须有实际新增动作，"
     "不能只在summary声称已追加；只改原草稿字段配置应规划property_changes而非create。"
@@ -62,6 +63,10 @@ def pending_proposal(context, proposal_id):
     expected_contract = ("form_agent_proposal.v1" if proposal["mode"] == "replace_empty_form" else "form_change_proposal.v1")
     if proposal["contractVersion"] != expected_contract:
         raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "草稿模式与提案契约不一致。")
+    presentation = proposal.get("presentation")
+    kinds = (CREATE_KIND,) if proposal["mode"] == "replace_empty_form" else (CREATE_KIND, CHANGE_KIND)
+    if not isinstance(presentation, Mapping) or presentation.get("kind") not in kinds:
+        raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "草稿模式与确认组件不一致。")
     if context.get("proposalId") == proposal_id:
         raise CapabilityUnavailable("DRAFT_ALREADY_APPLIED", "该提案已应用，请依据最新画布继续修改。")
     if proposal.get("snapshotFingerprint") != snapshot_fingerprint(context):
@@ -135,6 +140,38 @@ def _merge_add_component_payload(original, patch):
     return merged
 
 
+def _continuous_root_start(payloads):
+    targets = [payload.get("target") for payload in payloads]
+    if any(not isinstance(target, Mapping) or set(target) != {"kind", "index"}
+           or target["kind"] != "root" or type(target["index"]) is not int or target["index"] < 0
+           or target["index"] != targets[0]["index"] + offset for offset, target in enumerate(targets)):
+        raise CapabilityUnavailable("DRAFT_POSITION_UNSAFE", "只能对连续的根级新增建议重排位置。")
+    return targets[0]["index"]
+
+
+def compact_conflict_positions(slots, entries, context, removed_ids, skipped):
+    """Rebase only new slots; revision_items already compacts the retained draft."""
+    if not (removed_ids or skipped):
+        return
+    from .proposal import _action_references
+    remaining = [index for index, entry in enumerate(entries) if index not in skipped
+                 and entry["capability"] == "form.add_component"]
+    if not remaining or not removed_ids and remaining[-1] < min(skipped):
+        return
+    _, retained, work = revision_items(slots, entries, context)
+    if any(item["capability"] != "form.add_component" for item in work) or any(action["dependsOn"] for action in retained):
+        raise CapabilityUnavailable("DRAFT_POSITION_UNSAFE", "混合或有依赖的草稿不能在跳过同名新增后重排位置。")
+    payloads = [item["slots"]["payload"] for item in work]
+    prior_refs = set()
+    for payload in payloads:
+        if prior_refs.intersection(_action_references(payload)):
+            raise CapabilityUnavailable("DRAFT_POSITION_UNSAFE", "新增建议之间存在引用，不能自动重排位置。")
+        prior_refs.add(payload.get("clientRef"))
+    start = _continuous_root_start(payloads)
+    for index, offset in enumerate(remaining, start + len(retained) - len(removed_ids)):
+        entries[offset]["slots"]["payload"]["target"]["index"] = index
+
+
 def revision_items(slots, items, context):
     revision = slots["draft_revision"]
     if (not isinstance(revision, Mapping) or set(revision) != {"proposal_id", "updates", "remove_action_ids"}
@@ -191,13 +228,12 @@ def revision_items(slots, items, context):
             action["payload"] = deepcopy(payload)
         actions.append(action)
     if removed and actions:
-        targets = [action["payload"].get("target") for action in original["actions"]]
         if (not all(action["action"] == "form.add_component" for action in original["actions"])
-                or any(not isinstance(target, Mapping) or target.get("kind") != "root"
-                       or type(target.get("index")) is not int for target in targets)
-                or [target["index"] for target in targets] != list(range(targets[0]["index"], targets[0]["index"] + len(targets)))):
+                or any("target" in patch and patch["target"] != by_id[key]["payload"].get("target")
+                       for key, patch in updates.items())):
             raise CapabilityUnavailable("DRAFT_POSITION_UNSAFE", "该混合或复杂位置草稿不能安全移除部分建议，请重新生成整批方案。")
-        for index, action in enumerate(actions, targets[0]["index"]):
+        start = _continuous_root_start([action["payload"] for action in original["actions"]])
+        for index, action in enumerate(actions, start):
             action["payload"]["target"]["index"] = index
     additions = [deepcopy(item) for item in items if item.get("capability") != "proposal.begin"]
     from .components import CREATION_COMPONENTS
@@ -241,7 +277,10 @@ def compile_revision(base, slots, items, context):
                 "form.add_component", "form.field.define"} for item in work):
             raise CapabilityUnavailable("DRAFT_MODE_CONFLICT", "新建草稿只能在真实空白画布上续改纯新增建议。")
     base["status"] = "ready"
-    result = compiler._compile_changes(base, {**slots, "mode": "append", "result_kind": "form_changes"}, work, context)
+    kind = original["presentation"]["kind"]
+    intent = "form_creation" if kind == CREATE_KIND else "field_change"
+    result = compiler._compile_changes(base, {**slots, "mode": "append", "result_kind": "form_changes",
+                                              "request_intent": intent}, work, context)
     if result.get("status") != "ready":
         return compiler._completed(result)
     actions = result["actions"]
@@ -286,14 +325,11 @@ def compile_revision(base, slots, items, context):
             dependencies.extend(retained[index].get("dependsOn", []))
             action["display"]["selectedByDefault"] = retained[index]["display"]["selectedByDefault"]
         action["dependsOn"] = list(dict.fromkeys(dependencies))
-    version, kind, mode = result["actionVersion"], compiler.CHANGE_KIND, "append"
-    if original["mode"] == "replace_empty_form":
-        mode, kind = "replace_empty_form", compiler.CREATE_KIND
+    version, mode = result["actionVersion"], original["mode"]
+    if mode == "replace_empty_form":
         version = ("1.0" if version == compiler.CHANGE_VERSION
                    else compiler.creation_version(context, mode))
         caps = context["capabilities"]
-        if not compiler.declared(caps.get("supportedPresentationKinds"), kind):
-            raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "宿主未授权新建提案确认。")
         if "propertyEditing" in caps and not compiler.declared(context.get("supportedProposalVersions"), compiler.FORM_PROPOSAL_CONTRACT):
             raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "宿主未授权新建提案协议。")
         compiler._require_profile_action_version(context, "form.add_component", version)

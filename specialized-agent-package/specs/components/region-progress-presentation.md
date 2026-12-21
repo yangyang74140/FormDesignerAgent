@@ -23,7 +23,7 @@
 - 类型选择 `areaLevel`：省或州/市/区/街道、 省或州/市/区、省或州/市、省或州，依次对应 `province_city_district_street`、`province_city_district`、`province_city`、`province`。
 - 隐藏 `placeholder` 由 PC/移动 Renderer 消费，默认及空串回退“请选择地区”；可配置普通文字。PC 的 `hasClear` 历史布尔覆盖 `allowClear` 时，矛盾配置明确澄清，不宣称清除按钮设置已生效。移动 `multipleContentDisplay` 只登记知识，PC Flow 写入拒绝。
 - 默认值是末级字符串 ID，单选为标量，多选为唯一 ID 数组且一项归一为标量，空为 null。不能提交级联路径、国家根、数字、任意树或猜测 ID。必须是最终层级下可达叶子；不将父节点静默展开为后代。上限1000项为 Agent 有界批次限制。
-- 静态行政区来源是 `packages/form-renderer/src/shared/assets/area/{province,area,county,street}.json`，共47,458条。街道仅按需本地 `import()`，不属于配置接口暂缓。定义文件携带无损压缩完整快照并校验摘要；不依赖外部绝对路径或运行时下载。源数据52条街道父节点缺失、6条自环共58条不可从根到达，明确拒绝，不补造行政路径。
+- 静态行政区来源是 `packages/form-renderer/src/shared/assets/area/{province,area,county,street}.json`，共47,458条。街道仅按需本地 `import()`，不属于配置接口暂缓。定义文件按原顺序将 ID、父 ID、名称分列无损压缩；回归测试将实际目录还原为逐行记录，核对原始摘要及子节点顺序。不依赖外部绝对路径或运行时下载。源数据52条街道父节点缺失、6条自环共58条不可从根到达，明确拒绝，不补造行政路径。
 - 专用 `area-cascader-default.v1` 原子维护 `defaultValue` 和 `defaultValueLabelSnapshot`。set/copy 载荷仍仅为新 ID 值；`before.value` 是仅含实际存在的这两个存储键的对象，保留每键存在性与旧标签。派生标签为 `{value,label,path}`，path 不含国家根，showCountry 时 label 带“中国 / ”。clear/reset 写 null 与 []；unset 拒绝。宿主需使用相同语义快照及有界 DEFAULT_SCHEMA，不可复用 CascaderSelect 路径、平面选项或标量处理器。
 - 默认值依赖本批 multiple/showCountry/areaLevel，顺序不影响最终校验。已有非空默认值时，改模式、国家显示或层级前先单独清空，避免任一确认勾选子集留下不兼容 ID 或旧标签。静态默认模式被历史公式／禁用默认设置覆盖时明确拒绝。
 - 复制读取真实来源及权限，将 ID 按目标最终模式／层级复验并重建目标标签，不复制任意来源快照；查询分离 stored 对象与 resolvedValue ID。缺失默认配置返回 stored.exists=false、默认有效值 null。

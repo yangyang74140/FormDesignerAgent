@@ -51,7 +51,7 @@ def validate_fields(fields):
 def freeze_requirements(value, proposal_id, fingerprint):
     value = {"fields": [{}]} if value is None else value
     if not isinstance(value, dict) or set(value) - {"fields", "unsupported_reason"}:
-        raise ValueError("field_requirements 必须包含部分 fields 和可选 unsupported_reason")
+        raise ValueError("字段草稿必须包含部分 fields 和可选 unsupported_reason")
     validate_fields(value.get("fields"))
     reason = value.get("unsupported_reason", "")
     if not isinstance(reason, str):
@@ -63,8 +63,8 @@ def freeze_requirements(value, proposal_id, fingerprint):
             field["component_name"] = component
     return {"draftId": proposal_id + ":fields", "hostFingerprint": fingerprint,
             "fields": fields, "deferred": [[] for _ in fields], "unsupportedReason": reason,
-            "status": "awaiting_confirmation", "isClarifyingField": False, "hasCurrentForm": False,
-            "draftFormSchema": {"fields": []}, "round": 0, "queuedRequests": []}
+            "status": "collecting", "isClarifyingField": False,
+            "round": 0, "queuedRequests": []}
 
 
 def available_components(host):
@@ -172,7 +172,6 @@ def _hold(data, state, summary):
     state = deepcopy(state)
     state["originalRequest"] = deepcopy(data["original_input"])
     result = deepcopy(data)
-    result.pop("formCreationConfirmation", None)
     result["proposal"].update(status="needs_clarification", clarificationKind="field_metadata",
                               summary=summary, fieldClarification=deepcopy(state))
     for key in ("question", "choices", "clarificationOptions"):
@@ -182,7 +181,7 @@ def _hold(data, state, summary):
 
 
 def resume_requirements(proposal, host):
-    from .guidance import FORM_CREATION_KIND, FORM_CREATION_OPTIONS, form_creation_fingerprint, has_no_form
+    from .guidance import form_creation_fingerprint
 
     if (not isinstance(proposal, dict) or proposal.get("status") != "needs_clarification"
             or proposal.get("clarificationKind") != "field_metadata"
@@ -191,22 +190,18 @@ def resume_requirements(proposal, host):
     state = deepcopy(proposal.get("fieldClarification"))
     if (not isinstance(state, dict) or state.get("status") not in {"paused", "incomplete", "collecting"}
             or "originalRequest" not in state
-            or state.get("resumeFingerprint") != form_creation_fingerprint({**host, "requestId": ""})
-            or not has_no_form(host)):
+            or state.get("resumeFingerprint") != form_creation_fingerprint({**host, "requestId": ""})):
         raise ValueError("待澄清草稿或宿主快照已失效，不能恢复")
     validate_fields(state["fields"])
     if (not isinstance(state.get("deferred"), list) or len(state["deferred"]) != len(state["fields"])
             or any(not isinstance(keys, list) or any(key not in {"required", "placeholder"} for key in keys)
                    for keys in state["deferred"])):
         raise ValueError("恢复草稿的延后属性记录非法")
-    state.update(round=0, status="awaiting_confirmation", isClarifyingField=False,
+    state.update(round=0, status="collecting", isClarifyingField=False,
                  hostFingerprint=form_creation_fingerprint(host))
     result = deepcopy(proposal)
     result["requestId"] = host.get("requestId", "")
-    result.update(clarificationKind=FORM_CREATION_KIND, fieldClarification=state,
-                  question="是否恢复上次待生成草稿，继续逐题补齐字段信息？",
-                  clarificationOptions=deepcopy(FORM_CREATION_OPTIONS),
-                  formCreationFingerprint=state["hostFingerprint"])
+    result["fieldClarification"] = state
     return {"status": "completed", "output": {"original_input": deepcopy(state["originalRequest"]),
             "proposal": result, "diagnostics": []}}
 
@@ -237,9 +232,9 @@ def compile_collected(state, context):
                 used.add(field[key])
     result = compile_form_proposal({"plan_items": [
         {"capability": "proposal.begin", "slots": {"summary": "已根据逐题确认的信息生成表单提案。", "request_intent": "field_change",
-                                                    "result_kind": "form_fields", "mode": "replace_empty_form"}},
+                                                    "result_kind": "form_fields", "mode": "append"}},
         *[{"capability": "form.field.define", "slots": f} for f in fields],
-    ]}, host, form_creation_confirmed=True, preserve_unspecified_properties=True)
+    ]}, host, preserve_unspecified_properties=True)
     proposal = result["output"]["form_proposal"]
     if proposal["status"] == "ready" and any(state["deferred"]):
         proposal["summary"] += " 部分属性待后续在设计器编辑，未推断其值。"
@@ -252,11 +247,12 @@ async def collect_field_metadata(context, data):
     from .proposal import normalize_host_context
     from .guidance import _cancelled, form_creation_fingerprint
 
-    state = deepcopy(data["proposal"]["fieldClarification"])
     host = normalize_host_context(context)
     try:
+        state = deepcopy(data["proposal"]["fieldClarification"])
         if state["hostFingerprint"] != form_creation_fingerprint(host):
             raise ValueError("宿主快照已变化，请重新发起字段需求")
+        state["resumeFingerprint"] = form_creation_fingerprint({**host, "requestId": ""})
         validate_fields(state["fields"])
         if state["unsupportedReason"]:
             state.update(status="unsupported", isClarifyingField=False)
@@ -280,7 +276,6 @@ async def collect_field_metadata(context, data):
                 proposal = compile_collected(state, context)
                 result = deepcopy(data)
                 result["proposal"] = proposal
-                result.pop("formCreationConfirmation", None)
                 return {"status": "completed", "output": result}
             if turn == MAX_QUESTIONS:
                 break
@@ -321,7 +316,7 @@ async def collect_field_metadata(context, data):
                 state.update(status="paused", isClarifyingField=False)
                 if re.match(r"^先把(上一个|这个)字段放一放[，,]", text):
                     state["queuedRequests"].append(re.split("[，,]", text, maxsplit=1)[1])
-                return _hold(data, state, "已暂停并保留当前字段草稿；尚未创建表单或写入字段，新需求须携带最新上下文处理。")
+                return _hold(data, state, "已暂停并保留当前字段草稿；尚未写入字段，新需求须携带最新上下文处理。")
             if switching is not None:
                 if kind != "selected" or selected != "continue":
                     raise ValueError("请先决定是否完成当前字段")

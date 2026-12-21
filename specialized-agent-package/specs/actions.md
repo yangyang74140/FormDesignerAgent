@@ -14,7 +14,7 @@
 
 需求索引和生成模型视图共享内部 `contextState={canvasSource:"currentSchema",draftStatus,...}`，状态为 `pending/applied/absent/unavailable`。仅 `pending` 暴露完整草稿；与成功应用标记匹配的残留草稿为 `applied`，校验不通过的材料为 `unavailable` 并携明确 `code/message`，没有材料为 `absent`。成功标记冲突同样不可用。原始宿主快照不改写，编译仍检查真实草稿、完整画布和全部约束；不能从失败／取消回执推断已应用。成功应用后以本轮最新 `currentSchema` 为事实来源，不用残留草稿或普通历史替代，也不绕过读取授权。本状态不新增宿主入参、最终输出格式或Apply协议。
 
-当真实画布为空且携带有效pending的 `replace_empty_form` 草稿时，若本轮规划明确为 `field_change` 且所有工作项都是新增字段，Python自动冻结该草稿为 `base_proposal_id`，跳过“是否先准备空白表单”问题，续改后保留原动作并追加新字段。明确另建表单的 `form_creation`、删除／修改等非纯新增操作不会触发自动关联；普通非空画布需求也不消费无关草稿。最终仍校验快照指纹、目标、宿主能力和完整批次。
+当真实画布为空且携带有效pending的 `replace_empty_form` 草稿时，若本轮规划明确为 `field_change` 且所有工作项都是新增字段，Python自动冻结该草稿为 `base_proposal_id`，续改后保留原动作并追加新字段。明确另建表单的 `form_creation`、删除／修改等非纯新增操作不会触发自动关联；普通非空画布需求也不消费无关草稿。最终仍校验快照指纹、目标、宿主能力和完整批次。
 
 内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`。续改 `form.add_component` 时，payload 是局部补丁，只提交本次改变的顶层项或 `props` 项；Python将其合并到原载荷，未提及的字段标题、数据库字段名称及其他配置保持原值。明确传入的 `nodeId`、`fieldId`、`clientRef` 或 `componentName` 必须与原动作相同，不能借局部补丁改身份或类型。用户明确调整尚未应用新增字段的位置时，可局部修改原 `target`，仅允许合法 root 下标／物理末尾或当前真实画布 relative 锚点；整批复验后仍须点击应用，不生成移动草稿clientRef的动作。其他动作仍提交完整payload；属性建议也不换目标语义。未修改动作由Python保留。新增建议作为本批普通受控动作编译，优先使用显式位置的form.add_component。字段缺核心信息拒绝，不返回部分ready。
 
@@ -26,7 +26,7 @@
 
 Python复验快照指纹、目标、revision、pending状态和动作结构后，整批走现有新增/语义属性/统一变更校验，重新计算展示与真实before；原before与现值不一致拒绝。原依赖保留；移除被依赖动作拒绝；仅整批纯新增、root index连续且独立时重算移除后的下标，复杂位置或混合删除子集拒绝。移除所有建议返回带baseProposalId的no_change，消费端据此停用对应旧卡并清除该草稿，不生成form.remove_component；普通无关联no_change不清除其他待确认草稿。指纹不授权、不替代宿主Apply复验，历史身份也不成为当前节点。
 
-空白画布上的新建续改只允许纯新增，仍输出form_agent_proposal.v1/replace_empty_form/shared.form-create-confirm；已有画布续改仍输出form_change_proposal.v1/append/shared.form-change-confirm。本轮真实双确认、原子/动作版本、目录及语义新增授权保持，mode不随模型自行切换。输出仍为 `{form_proposal:proposal}`，可选 `snapshotFingerprint` 与 `baseProposalId` 仅为基准关联元数据，唯一actions不变。copy操作重新读取真实来源；事务undo草稿不进入此续改路径。组件转换仍受既有转换澄清与绑定/引用校验，不视为草稿编辑自动授权。
+续改继承原模式和确认卡：`replace_empty_form` 仅限空表纯新增，`append` 保留原整表或局部确认卡。本轮真实双确认、原子/动作版本、目录及语义新增授权保持，mode不随模型自行切换。输出仍为 `{form_proposal:proposal}`，可选 `snapshotFingerprint` 与 `baseProposalId` 仅为基准关联元数据，唯一actions不变。copy操作重新读取真实来源；事务undo草稿不进入此续改路径。组件转换仍受既有转换澄清与绑定/引用校验，不视为草稿编辑自动授权。
 
 明确错误包括：DRAFT_NOT_AVAILABLE、INVALID_PROPOSAL_DRAFT、DRAFT_ALREADY_APPLIED、DRAFT_SNAPSHOT_CHANGED、DRAFT_TARGET_CHANGED、INVALID_DRAFT_EDIT、DRAFT_DEPENDENCY_REQUIRED、DRAFT_POSITION_UNSAFE、DRAFT_MODE_CONFLICT、DRAFT_BEFORE_MISMATCH、DRAFT_FIELD_INCOMPLETE、DRAFT_FIELD_LIMIT和PROPOSAL_MARKER_CONFLICT。错误不携带可应用动作；其他语义或结构错误沿用既有编译失败路径。旧提案缺少指纹时阻断确定性续改，不伪造历史来源。
 
@@ -91,13 +91,12 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 
 | 场景 | contractVersion | actionVersion | mode | presentation.kind |
 | --- | --- | --- | --- | --- |
-| 已协商新建 | form_agent_proposal.v1 | 1.0 | replace_empty_form | shared.form-create-confirm |
-| 已协商已有表单变更 | form_change_proposal.v1 | form_change_actions.v1 | append | shared.form-change-confirm |
-| 含已协商语义新增的新建 | form_agent_proposal.v1 | 1.1 | replace_empty_form | shared.form-create-confirm |
-| 含已协商语义新增的追加／混合 | form_change_proposal.v1 | form_change_actions.v2 | append | shared.form-change-confirm |
+| 空表整表推荐，纯字段新增 | form_agent_proposal.v1 | 1.0；语义新增 1.1 | replace_empty_form | shared.form-create-confirm |
+| 整表推荐增量（含非空画布、混合或仅已有属性） | form_change_proposal.v1 | form_change_actions.v1／v2／v3 | append | shared.form-create-confirm |
+| 局部字段或属性操作（包括空表新增） | form_change_proposal.v1 | form_change_actions.v1／v2／v3 | append | shared.form-change-confirm |
 | 未协商 | unsupported，无可执行动作和确认卡 | — | — | — |
 
-新建只包含 form.add_component；以下能力条件均指由本轮 form_context.v2 profileRef 及仅收窄 restrictions 解析出的授权：新建需 capabilities.supportedPresentationKinds 声明确认组件 kind，新增动作实际授权 1.0。统一变更需 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、capabilities.supportedPresentationKinds 包含 shared.form-change-confirm、capabilities.supportedActionVersions 包含 form_change_actions.v1。网络顶层不传动作版本或协议表；内部声明被显式收窄为空时不回退其他版本。统一版本不借用其他动作的旧版本，字段动作仍需在宿主动作目录授权。缺少新能力时所有变更路径均返回 unsupported/CHANGE_CONTRACT_UNSUPPORTED；新建缺少 kind 时返回 CREATE_CONTRACT_UNSUPPORTED，缺少 1.0 时返回 ACTION_VERSION_UNSUPPORTED。
+只有 `replace_empty_form` 限定纯 form.add_component；以下能力条件均指由本轮 form_context.v2 profileRef 及仅收窄 restrictions 解析出的授权：空表替换需 capabilities.supportedPresentationKinds 声明确认组件 kind，新增动作实际授权 1.0。统一变更需 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、capabilities.supportedPresentationKinds 包含 shared.form-change-confirm、capabilities.supportedActionVersions 包含 form_change_actions.v1。整表 append 还必须授权 shared.form-create-confirm，不能以展示授权替代执行授权。含语义新增时另核验创建授权及对应 1.1／v2；含表单容器动作时使用 v3。网络顶层不传动作版本或协议表；内部声明被显式收窄为空时不回退其他版本。统一版本不借用其他动作的旧版本，字段动作仍需在宿主动作目录授权。缺少新能力时所有变更路径均返回 unsupported/CHANGE_CONTRACT_UNSUPPORTED；整表推荐缺少 kind 时返回 CREATE_CONTRACT_UNSUPPORTED，缺少 1.0 时返回 ACTION_VERSION_UNSUPPORTED。
 
 需求分析与方案生成的子编排调用设置 `include_conversation_context=true`，将会话历史加入该模型请求；模型须忽略与当前请求无关的历史。模型上下文可包含宿主提供的 `proposalId`，用于判断页面最近应用提案与当前请求的关系；它不是模型可控需求或授权。历史产物和身份不能替代本轮完整 Schema、target、revision、profileRef 与能力校验。`requestId` 和目标并发上下文仍按模型视图白名单投影。
 
@@ -111,7 +110,7 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 
 模型输入保持 `plan_items[].capability/slots`。每批只有一个 `proposal.*` 状态；`form.field.define` 是字段定义 IR，由编译器生成新增动作，本身不是宿主执行动作。最终 output 固定为 `{form_proposal: proposal}`，保留既有 protocol/contractVersion；修改提案的 `mode/actionVersion/actions` 均在 proposal 顶层，不含 result、validation 或重复字段/变更清单。`schemaVersion` 仅是可选画布元数据，不作能力门禁。
 
-普通修改确认的 presentation 仅为 `{kind,title}`，新建使用 `shared.form-create-confirm`，已有表单变更使用 `shared.form-change-confirm`。只读查询保留 `component_property_query/readOnly/items` 且无 actions；撤销保留 `component_property_undo` 专用展示及顶层动作，不进入普通确认卡。
+普通修改确认的 presentation 仅为 `{kind,title}`，整表推荐使用 `shared.form-create-confirm`，局部操作使用 `shared.form-change-confirm`。只读查询保留 `component_property_query/readOnly/items` 且无 actions；撤销保留 `component_property_undo` 专用展示及顶层动作，不进入普通确认卡。
 
 每条动作必须包含：
 
@@ -149,7 +148,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 数据表逐列表头生成候选字段，type_hints 仅允许列下标、已登记字段组件和建议理由，不接受必填、选项、默认值或范围等样本派生配置；无建议则原生补问类型。模型负责根据实际含义及样本推荐，代码不以正则猜字段类型，不能声称已证明推荐准确。
 
-提取就绪后代码构造现有字段 IR，使用 preserve_unspecified_properties 保留未知必填，自动分配的技术 name／client_ref 仍经命名与唯一性校验。已有画布追加并保留显式相对位置；空白画布的字段操作先走既有创建引导。字段缺口经 completion 冻结完整 IR 并逐题复验，材料范围／编码等问题先按非执行 other 澄清，材料补齐前不触发表单创建确认。不可读、未知结构或不支持配置返回无动作状态。最终输出、确认卡、宿主复验、原子应用和独立保存保持原约定。模型可能遗漏原文或未输出 excel_source 的边界仍须真实附件及模型联调验证，不能仅靠编译测试宣称完成端到端支持。
+提取就绪后代码构造现有字段 IR，使用 preserve_unspecified_properties 保留未知必填，自动分配的技术 name／client_ref 仍经命名与唯一性校验。按业务意图选择确认卡并保留显式相对位置；空表无需创建引导。字段缺口经 completion 冻结完整 IR 并逐题复验，材料范围／编码等问题先按非执行 other 澄清，材料补齐前不交付确认卡。不可读、未知结构或不支持配置返回无动作状态。最终输出、确认卡、宿主复验、原子应用和独立保存保持原约定。模型可能遗漏原文或未输出 excel_source 的边界仍须真实附件及模型联调验证，不能仅靠编译测试宣称完成端到端支持。
 
 ## 组件与属性说明（非执行）
 
@@ -217,7 +216,7 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 ### 新增组件语义属性（2026-12-03）
 
-字段 IR 的 `properties` 为组件语义键到值的对象。它与 `field_requirements.fields`、`field_draft.fields`、语义候选 patch 保持同一形状；基础五键 `label/name/required/placeholder/options` 不在 properties 重复，包括中文／存储别名。身份、绑定、任意点路径和未登记键拒绝。最终编译将规范语义键平铺到唯一 `form.add_component.payload.props`；不复制第二份配置、不为新节点生成 `form.apply_property_change`。
+字段 IR 的 `properties` 为组件语义键到值的对象。它与 `field_draft.fields`、语义候选 patch 保持同一形状；基础五键 `label/name/required/placeholder/options` 不在 properties 重复，包括中文／存储别名。身份、绑定、任意点路径和未登记键拒绝。最终编译将规范语义键平铺到唯一 `form.add_component.payload.props`；不复制第二份配置、不为新节点生成 `form.apply_property_change`。
 
 逐组件新增菜单也必须遵守该单一入口：基础五键只在同名槽位，扩展 `properties` 只取当前组与真实创建语义 Schema 的交集，保留类型／枚举等约束，不能为缺失键补 `{}`。首组原始 `props` 排除基础五键以及已提供语义入口的同项；后续组仅提供当前扩展语义片段。模型片段若仍在扩展属性写基础键或重复入口，生成校验拒绝，不靠后续补齐、同值去重或覆盖消除冲突；最终编译的重复声明及宿主授权校验保持不变。
 
@@ -294,7 +293,7 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 受控引用键为 fieldId、nodeId、fieldRef、clientRef、sourceFieldId、targetFieldId，不按任意字符串猜引用。2026-12-01 新17类属性组件通过同名定义 `DEFERRED_EXTENSION_ACTIONS` 声明对应目标的公式／关联配置拒绝；通用扩展检查真实 nodeId、fieldId、useSelection、targetFieldId、fieldRef／clientRef 所定位组件，不能借旧动作绕过本地接口暂缓。旧组件未声明此局部限制时保留既有入口。以上三种扩展动作的既有基础校验并非完整严格 payload schema；缺少资源名称不表示执行器接受该语义。必须由真实支持处理器完成完整候选、引用和规则校验，否则不开放能力。
 
-表单容器动作无 nodeId，目标由提案固定 schemaId/baseRevision 决定。仅含容器配置或与字段混合时继续使用 `form_actions`／`form_changes + append`、`form_change_proposal.v1` 和 `shared.form-change-confirm`，包含容器动作的批次统一协商 v3；没有容器动作时不升级。v3 不替代组件创建／属性编辑独立授权，混合新增语义仍须通过 v2 对应的真实创建规则。容器属性各项以三列中文差异只读展示，可独立勾选，不提供值编辑控件，复合项不可拆叶子提交；同项重复、未知键、非法值或无效最终范围整批拒绝。`preconditions.before={exists,value?}` 由编译器从完整快照读取，原状态不放进 payload；display 不参与执行。宿主须依据最终草稿重新校验与原子应用，容器卡原值提交不免除复验。
+表单容器动作无 nodeId，目标由提案固定 schemaId/baseRevision 决定。仅含容器配置或与字段混合时继续使用 `form_actions`／`form_changes + append`、`form_change_proposal.v1`，确认卡按业务意图选择，包含容器动作的批次统一协商 v3；没有容器动作时不升级。v3 不替代组件创建／属性编辑独立授权，混合新增语义仍须通过 v2 对应的真实创建规则。容器属性各项以三列中文差异只读展示，可独立勾选，不提供值编辑控件，复合项不可拆叶子提交；同项重复、未知键、非法值或无效最终范围整批拒绝。`preconditions.before={exists,value?}` 由编译器从完整快照读取，原状态不放进 payload；display 不参与执行。宿主须依据最终草稿重新校验与原子应用，容器卡原值提交不免除复验。
 
 ## 属性与撤销动作
 
@@ -318,35 +317,38 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 新增性别可在无其他选项范围时采用男、女两项，具体单选组件仍须本轮授权；完整提案直接进入确认。2026-12-09起四类选择组件统一使用唯一数字字符串value（该场景默认1、2），覆盖历史同名中文保存值约定。问题澄清接受真实选项名称或明确数字编码；已有数字编码保留，中文／英文编码确定性映射并同步默认项。已有选项改码仅真实option-patches.v2处理器授权，入库及引用门禁保持，详见[选项规范](./components/choice.md)。
 
-### 无表单实例的前置引导
+### 空表单与同名字段
 
-2026-11-27 用户确认：当前宿主以 `currentSchema.fields=[]` 且 `canvas.isBlank=true` 表示无表单实例；不以 formId、选中状态或缺失上下文推断。已有非空 fields 即使 isBlank=true 也不能视为无表单。用户要求新增/删除/修改字段且无表单时，必须先引导，不能因字段明确而自动新建或丢弃字段需求。明确要求生成表单时不重复确认。
+进入设计器即已有表单。`currentSchema.fields=[]` 表示空表单，不询问是否创建实例；缺少完整快照不是空表单。`request_intent` 是内部业务意图，不是执行授权。“新建学生表”按 `form_creation` 推荐整组字段；“新增学号”按 `field_change` 操作局部字段。确认卡按意图选，执行模式按真实快照和动作选择，见[双确认矩阵](#2026-11-25-pc-双确认与统一变更)。找不到修改或删除目标不改为新增。
 
-无表单时模型状态项目 `proposal.*.slots.request_intent` 必填，枚举 form_creation（生成表单）、field_change（字段操作）、other（查询/解释等）；Native Capability schema 和生产编译回调同时校验。意图由模型语义分类而非关键词判断，此约束不证明模型一定理解了所有自然语言。编译器在字段能力、位置和旧目标解析之前，将 field_change、增量编排或字段/属性歧义转为固定非执行 `needs_clarification`。`request_intent` 只属输入 IR，不复制到最终执行草稿，也不接受模型声明的确认授权。
+逐组件流程对两类意图的新增普通字段、补齐后的标题、续改中新加或改标题的新增建议，按本轮真实普通字段 `props.label` 去首尾空白后精确匹配。不用历史、草稿虚拟节点或近似名称代替真实目标。同一批冲突用原生普通题组逐项询问“表单中已有‘姓名’，这次怎么处理？”：
 
-引导输出 `clarificationKind=form_creation_required`、diagnostics.code=FORM_CREATION_REQUIRED、question 与 clarificationOptions；稳定选项 create-form（生成表单，保留原字段要求）和 cancel（取消，本次需求结束）。`formCreationFingerprint` 绑定规范化宿主快照；没有 actions、mode/actionVersion 或应用 presentation。这沿用真实平台澄清模块，不新增自定义确认卡或平台事件。
+- **保留已有字段**（`keep`）：不生成这条新增，不修改原字段。移除的是待确认建议，不是画布节点。
+- **更新已有字段**（`update`）：多个目标按画布位置继续选择，绑定唯一真实节点。只按正式语义修改明确配置，不隐式换类型或改数据库字段名。选项更新以真实身份打补丁，不接受伪造身份、不同保存值或顺序。授权、显式锁及整批依赖照常校验。
+- **新增同名字段**（`add`）：保留原字段；新增字段须通过数据库字段名称唯一性等创建校验。
+- **自由文字**：使用题内输入框，不伪造选项。可说明“原姓名改为家长姓名，新增学生姓名”。含义不清继续问，改名后重新检查真实同名，保留前序已明确的修改。
 
-等待使用 `clarification.request(key="form_creation_confirmation", options=固定选项, allow_free_text=false, max_rounds=128)`。create-form 展示“先准备空白表单，再添加字段”，仅 selected/create-form 允许准备草稿并进入下面的逐题循环；selected/cancel 或 cancelled 直接 no_change。自由文本、未知选项与 exhausted 失败关闭。无 SDK 时只保留非执行引导。内部检查点的 formCreationConfirmation 绑定 proposalId 与宿主指纹，后续步骤复验，不接受旧快照、旧提案或自行填入的模型确认字段。
+首次同名选择不消耗普通业务补问次数。自定义说明的补问和改名后实际再次撞名的题组共用原 Run 的 10 轮业务预算，每个答完的补问题组计一次。用完后仍可完成不再撞名的改名；需要再问时停止，不交付部分提案。平台题组 `max_rounds=128` 与此独立。中断按原问题和候选恢复，见[三端接入](../../doc/ai-chat-property-edit-integration.md#空表单与同名字段)。
 
-### 确认后的逐题字段澄清循环
+跳过建议只在影响后续位置且可证明为独立、连续的根级新增时收紧下标，跳过末项不改前面的合法位置。仅正式属性编译证明无变化且与保留写入无冲突时才省略同名更新，不能吞掉相反要求或授权失败。全部保留且没有其他变更时不生成可执行动作；整表推荐即使只剩更新已有属性，仍用整表确认卡。冲突选择、结构补齐和最终点击应用互不替代。
 
-2026-12-10补充：自然语言生成的选项字段先按[选项建议规则](./components/choice.md#2026-12-10-自然语言生成的选项建议)提供静态候选，未指定具体组件时1～3项用单选框、4项及以上用下拉单选，不例行询问选项或类型。该规则覆盖本节历史“仅保留明确值、不预填类型”的选项字段部分；其他元信息不据此推断。模型在前序步骤给出建议及摘要，Python冻结已有options并在组件缺失时确定性选择；等待重放不重新调用模型造候选，仍保留无表单前置确认、真实资料缺失澄清和整批校验。
+### 逐题字段澄清循环
 
-2026-11-27 用户修订：引导仅为第一道分支；确认后若信息不足必须继续循环。用户另确认当前仓库先实现草稿，不立即创建真实空表。不得更新宿主 hasCurrentForm/currentSchema 或宣称真实创建；草稿 hasCurrentForm=false、draftFormSchema={fields:[]}，isClarifyingField/pendingIndex 只描述非执行需求状态。最终依然交付已有动作草稿及新建确认卡，由宿主应用、撤销与保存。
+2026-12-10补充：自然语言生成的选项字段先按[选项建议规则](./components/choice.md#2026-12-10-自然语言生成的选项建议)提供静态候选，未指定具体组件时1～3项用单选框、4项及以上用下拉单选，不例行询问选项或类型。该规则覆盖本节历史“仅保留明确值、不预填类型”的选项字段部分；其他元信息不据此推断。模型在前序步骤给出建议及摘要，Python冻结已有options并在组件缺失时确定性选择；等待重放不重新调用模型造候选，仍保留真实资料缺失澄清和整批校验。
 
-无表单字段操作的状态槽位必须包含 `field_requirements`，格式为 `{fields:[部分字段对象],unsupported_reason?:非空支持边界说明}`；字段数量由本轮完整需求和本地安全预算决定。基础七项与受控 properties 均可保留；无法由本轮授权表达的要求保存在 unsupported_reason，具体说明字段和配置，不能静默丢弃。字段对象可以为空：生成一个字段用 `[{}]`；生成姓名字段用 `[{label:"姓名"}]`；未说明控件、必填或其他属性不能提前写值。Python 冻结为 proposal.fieldClarification，最终步骤使用这些信息收集，不再调用模型补猜。缺少 field_requirements 时生产编译回调明确失败。自然语言的初始提取仍依赖模型，确定性校验不证明所有用户要求都已保留。
+局部新增的逐题收集以部分字段需求为起点，不创建物理实例或写入宿主。`fieldClarification` 只描述非执行需求状态。字段可以仅有标题或尚无任何已知值，保留明确的基础槽位及受控 `properties`；无法表达的要求明确说明字段和配置，不得静默丢弃。自然语言提取依赖模型，结构校验不证明所有用户要求都已识别。
 
 依字段原顺序，每次仅问一题，先 label，再 component_name，再该组件属性。组件候选只来自本地受控创建规则与宿主有效新增授权的交集；不预选，不把普通/随便一个框解释为 Input。已明确值不重复问；同槽位的无效或模糊回答在下一稳定 key 继续。名称／占位提示输入文本，类型接受本题选项或明确组件名称，required 接受明确布尔语义。选项组件必须提供真实 label/value，题面要求逐行“显示名=业务值”，不要求JSON、不猜序号；无业务值继续追问。每个题面只询问当前属性，不把类型、必填、提示一起抛出。
 
-无表单循环仍只按真实缺口询问基础属性，不把全部可选面板项逐一追问；已明确的扩展 properties 保留到最终组件规则及独立创建授权复验。描述、行数、数字范围等按“新增组件语义属性”约定可表达；不能据已有属性编辑能力推断新字段写入权限。无法表达的要求整批 unsupported，不静默采用其他组件或丢要求。删除、转换不存在节点不能被解释为创建新字段；移动找不到源字段仅在用户原生确认准备新增后才进入字段创建草稿，未确认不得新增。禁用、动态来源和接口暂缓仍按各自边界处理。
+逐题循环只按真实缺口询问基础属性，不把全部可选面板项逐一追问；已明确的扩展 properties 保留到最终组件规则及独立创建授权复验。描述、行数、数字范围等按“新增组件语义属性”约定可表达；不能据已有属性编辑能力推断新字段写入权限。无法表达的要求整批 unsupported，不静默采用其他组件或丢要求。删除、转换不存在节点不能被解释为创建新字段；移动找不到源字段仅在用户原生确认准备新增后才进入字段创建草稿，未确认不得新增。禁用、动态来源和接口暂缓仍按各自边界处理。
 
 固定出口：信息充足则整体编译生成提案；取消则 no_change 并清理 pending；暂停/预算耗尽则非执行 needs_clarification 并保留 pending。用户选“剩下稍后编辑”或明确说“先这样，剩下我后面在设计器改”，只跳过当前及其后可选属性，summary 标注待编辑；缺 label、类型或选项组件真实 options 时只能停止追问并保留草稿，不能违背既有可编译契约猜必需值。新路径编译不补 required=false，保持未指定属性缺省；不改变旧生成路径的默认行为。缺 name/client_ref 时确定性分配 field_N 并经过原有命名规则复验，这不是默认业务元信息。
 
 正在澄清时，新需求不能填入当前槽位；识别到“新增/修改/删除…字段/表单/标题”先问是否完成当前字段。选择继续则暂存新需求、继续原字段；明确“先把上一个字段放一放”或选暂停则保留半成品及 queuedRequests，返回非执行结果。当前实现不自动执行排队的新需求或切换真实表单，消费端需使用最新 context 另发请求。文本控制按明确用语处理，不能声称覆盖任意自然语言的暂停/转题理解。
 
-暂停等非执行输出的 fieldClarification 包含 draftId、hostFingerprint、resumeFingerprint、fields、deferred、pendingIndex（已进入提问时）、round、status、isClarifyingField、hasCurrentForm=false、draftFormSchema、originalRequest 和 queuedRequests。业务下一轮输入 `{resume_field_clarification: 上次完整非执行proposal}` 时不重跑模型；复验部分字段和 deferred，按排除 requestId 的规范化快照核对 resumeFingerprint，允许新 requestId，但能力/画布/revision 变化拒绝。恢复重新原生确认，再按已确认值继续，不自动复用创建授权。
+暂停等非执行输出的 fieldClarification 包含 draftId、hostFingerprint、resumeFingerprint、fields、deferred、pendingIndex（已进入提问时）、round、status、isClarifyingField、originalRequest 和 queuedRequests。业务下一轮输入 `{resume_field_clarification: 上次完整非执行proposal}` 时不重跑模型；复验部分字段和 deferred，按排除 requestId 的规范化快照核对 resumeFingerprint，允许新 requestId，但能力/画布/revision 变化拒绝。恢复按已确认值继续，仍需复验创建授权。
 
-循环题 key 由草稿身份、当前轮次、当前字段与错误/转题状态确定，原生 request 显式 max_rounds=128，最多120题后保留草稿，exhausted 也不生成；可以通过业务恢复继续，不宣称平台支持无限单次 Run。题目依赖前答所以不使用 request_group，不在等待重入调用模型。宿主快照在收集前、每次回答后和最终编译时复验；取消、旧快照、非法选项均不交付部分动作。只在足够信息时结构化编译 `form_fields + replace_empty_form`，至少一个字段；最终提案无 fieldClarification 或第二份字段清单。真实平台等待、恢复与消费端需联调，本地 SDK 替身测试不代表部署。
+循环题 key 由草稿身份、当前轮次、当前字段与错误/转题状态确定，原生 request 显式 max_rounds=128，最多120题后保留草稿，exhausted 也不生成；可以通过业务恢复继续，不宣称平台支持无限单次 Run。逐题收集依赖前答所以使用单题 request，区别于同名冲突的 request_group，不在等待重入调用模型。宿主快照在收集前、每次回答后和最终编译时复验；取消、旧快照、非法选项均不交付部分动作。局部字段收集只在信息足够时按 `request_intent=field_change` 结构化编译 `form_fields + append`，至少一个字段；最终提案无 fieldClarification 或第二份字段清单。真实平台等待、恢复与消费端需联调，本地 SDK 替身测试不代表部署。
 
 ### 字段槽位草稿
 

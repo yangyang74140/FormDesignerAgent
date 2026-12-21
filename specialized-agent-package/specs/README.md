@@ -36,11 +36,12 @@ form_generation/
 ├── drafts.py            # 单一动作草稿、动作 ID 与依赖结构校验
 ├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验
 ├── guidance.py          # 场景澄清及字段引导路由
-├── field_guidance.py    # 既有非空表单的槽位分组映射、整体复验和回退
+├── field_guidance.py    # 字段槽位分组映射、整体复验和回退
+├── field_conflicts.py   # 新增及草稿续改的同名检查、原生题组和自定义回答
 ├── field_questions.py   # 简短业务标题、自定义字段同题表单与确定性回答解析
 ├── field_property_questions.py # 新增属性的枚举、数字、布尔和复合业务子题
 ├── creation.py          # 独立创建语义授权、版本、组件规则及字段配置诊断
-├── field_clarification.py # 无表单确认后的部分字段、逐题循环、暂停恢复与编译
+├── field_clarification.py # 部分字段需求、逐题循环、暂停恢复与编译
 ├── host.py              # 宿主目录和节点身份读取
 ├── persistence.py       # 真实入库证据、替换资格与原始存储写入保护
 ├── conversion.py        # 单动作原子替换授权、迁移及目标属性整批验证
@@ -113,7 +114,7 @@ form_generation/
 
 ## PC 双确认补充
 
-2026-11-25 新增能力协商的 PC 双确认：新建 `shared.form-create-confirm`；已有表单字段/属性混合变更 `shared.form-change-confirm`、`form_change_proposal.v1` / `form_change_actions.v1`。新增 `form_changes` IR 路由；`contracts.py` 管协商，`proposal.py` 管有序混合及重叠拒绝。所有可写路径均要求当前新能力，缺失明确拒绝；属性规则与联动暂不支持。详见[动作规范](./actions.md#2026-11-25-pc-双确认与统一变更)。单一 actions 和宿主复验边界保持不变。
+PC 双确认按意图选择：整表推荐 `shared.form-create-confirm`；局部字段或属性变更 `shared.form-change-confirm`。空表也能直接新增字段，非空整表推荐使用增量协议，遇到[同名字段](./actions.md#空表单与同名字段)先澄清。新增 `form_changes` IR 路由；`contracts.py` 管协商，`proposal.py` 管有序混合及重叠拒绝。所有可写路径均要求当前新能力，缺失明确拒绝；属性规则与联动暂不支持。详见[动作规范](./actions.md#2026-11-25-pc-双确认与统一变更)。单一 actions 和宿主复验边界保持不变。
 
 ## 单一动作输出契约与实施边界
 

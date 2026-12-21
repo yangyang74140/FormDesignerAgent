@@ -2129,20 +2129,218 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("JSON", question["question"])
         run.step.event_publisher.assert_awaited_once()
 
-    async def test_blank_field_change_confirms_before_any_component_model(self):
+    def conflict_group(self, run, *choices):
+        async def group(**kwargs):
+            self.assertNotIn(":inline", kwargs["key"])
+            self.assertGreater(kwargs["max_rounds"], 1)
+            self.assertEqual(len(kwargs["questions"]), len(choices))
+            answers = []
+            for question, choice in zip(kwargs["questions"], choices):
+                self.assertEqual(question["options_mode"], "flat")
+                self.assertEqual(question["selection_mode"], "single")
+                self.assertTrue(question["allow_free_text"] and question["input_enabled"])
+                self.assertEqual([o["id"] for o in question["options"]], ["keep", "update", "add"])
+                answers.append({"question_id": question["id"], **(choice if isinstance(choice, dict) else
+                                {"kind": "selected", "selected_option_id": choice})})
+            return {"kind": "group", "group_key": kwargs["key"], "round": 1, "answers": answers[::-1]}
+        run.step.clarification.request_group = AsyncMock(side_effect=group)
+
+    async def test_duplicate_group_updates_keeps_and_adds_in_one_proposal(self):
+        context = host()
+        for label in ("班级", "年级"):
+            context["currentSchema"]["fields"].append({"id": label, "componentName": "Input",
+                "props": {"label": label, "name": "class_name" if label == "班级" else "grade_name"}})
+            context["nodePolicies"][label] = policy("Input")
+        for intent in ("field_change", "form_creation"):
+            run = self.runner(plan(item(label="原姓名", confirmed=[{"property": "required", "value": True}]),
+                item(label="班级"), item(label="年级"), item(label="学号"), intent=intent),
+                [creation("年级"), creation("学号")], context=context)
+            self.conflict_group(run, "update", "keep", "add")
+            result = await self.finish(run)
+            run.step.clarification.request_group.assert_awaited_once()
+            self.assertEqual(result["status"], "completed", result)
+            proposal, = run.delivered
+            self.assertEqual(proposal["status"], "ready", proposal)
+            self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm" if intent == "form_creation" else "shared.form-change-confirm")
+            update, duplicate, new = proposal["actions"]
+            self.assertEqual(update["payload"]["nodeId"], "existing")
+            self.assertEqual(update["payload"]["property"], "required")
+            self.assertIs(update["payload"]["value"], True)
+            self.assertEqual(duplicate["payload"]["props"]["label"], "年级")
+            self.assertNotEqual(duplicate["payload"]["props"]["name"], "grade_name")
+            self.assertEqual(new["payload"]["props"]["label"], "学号")
+
+    async def test_duplicate_text_renames_original_and_adds_new(self):
+        for intent in ("field_change", "form_creation"):
+            custom = {"capability": "form.conflict.resolve", "slots": {"choice": "add", "new_label": "学生姓名",
+                      "existing_changes": [{"property": "label", "value": "家长姓名"}]}}
+            run = self.runner(plan(item(label="原姓名", confirmed=[{"property": "required", "value": True}]),
+                                   intent=intent), [custom, creation("学生姓名")])
+            self.conflict_group(run, {"kind": "text", "text": "把原姓名改为家长姓名，再新增学生姓名。"})
+            result = await self.finish(run)
+            self.assertEqual(result["status"], "completed", result)
+            proposal, = run.delivered
+            self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm" if intent == "form_creation" else "shared.form-change-confirm")
+            edit, add = proposal["actions"]
+            self.assertEqual(edit["payload"]["nodeId"], "existing")
+            self.assertEqual(edit["payload"]["property"], "label")
+            self.assertEqual(edit["payload"]["value"], "家长姓名")
+            self.assertEqual(add["payload"]["props"]["label"], "学生姓名")
+            self.assertTrue(add["payload"]["props"]["required"])
+            run.step.clarification.request_group.assert_awaited_once()
+
+    async def test_duplicate_rename_followups_share_business_round_limit(self):
+        from unittest.mock import patch
+        context = host()
+        context["currentSchema"]["fields"].append({"id": "second", "componentName": "Input",
+            "props": {"label": "学生姓名", "name": "student"}})
+        context["nodePolicies"]["second"] = policy("Input")
+        responses = [{"capability": "form.conflict.resolve", "slots": {"choice": "add", "new_label": title}}
+                     for title in ("学生姓名", "原姓名")] + [{"capability": "form.conflict.resolve", "slots": {"choice": "keep"}}]
+        run = self.runner(plan(item(label="原姓名")), responses, context=context)
+        self.conflict_group(run, {"kind": "text", "text": "改用另一个标题"})
+        with patch.object(workflow, "MAX_REQUIREMENT_ROUNDS", 1):
+            result = await self.finish(run)
+        self.assertEqual(run.step.clarification.request_group.await_count, 2)
+        self.assertEqual(result.get("error_code"), "form_guidance_round_limit", result)
+        self.assertFalse(run.delivered)
+
+    async def test_duplicate_noop_and_keep_do_not_block_independent_additions(self):
+        for choice in ("keep", "update"):
+            context = host()
+            context["currentSchema"]["fields"][0]["props"].update(required=True, access={
+                "visible": True, "editable": True, "required": True, "forbidManualInput": False})
+            duplicate = item(label="原姓名", confirmed=[{"property": "required", "value": True}])
+            run = self.runner(plan(duplicate, item(label="学号")), [creation("学号")], context=context)
+            self.conflict_group(run, choice)
+            result = await self.finish(run)
+            self.assertEqual(result["status"], "completed", result)
+            proposal, = run.delivered
+            self.assertEqual(proposal["status"], "ready", proposal)
+            action, = proposal["actions"]
+            self.assertEqual(action["payload"]["props"]["label"], "学号")
+
+    async def test_duplicate_resume_target_or_custom_followup_does_not_repeat_group_or_model(self):
+        class Waiting(Exception): pass
+        for custom in (False, True):
+            with self.subTest(custom=custom):
+                context = host()
+                if not custom:
+                    context["currentSchema"]["fields"].append({"id": "other", "componentName": "Input",
+                        "props": {"name": "other_name", "label": "原姓名"}})
+                    context["nodePolicies"]["other"] = policy("Input")
+                responses = [{"capability": "form.conflict.resolve", "slots": slots} for slots in (
+                    {"choice": "clarify", "question": "要更新原字段还是另增？"}, {"choice": "update"})] if custom else []
+                run = self.runner(plan(item(label="原姓名", confirmed=[{"property": "required", "value": True}])),
+                                  responses, context=context)
+                self.conflict_group(run, {"kind": "text", "text": "调整一下"} if custom else "update")
+                run.step.clarification.request.side_effect = Waiting()
+                await self.run_step(run, workflow.WORK_PLAN_STEP)
+                with self.assertRaises(Waiting):
+                    await self.run_step(run, workflow.PROCESS_STEP)
+                prompt = run.step.clarification.request.await_args.kwargs
+                self.assertEqual(len(run.calls), 2 if custom else 1)
+                if not custom:
+                    self.assertEqual([x["id"] for x in prompt["options"]], ["existing", "other"])
+                run.step.resume_metadata = {"clarification_key": prompt["key"]}
+                run.step.clarification.request.side_effect = [({"kind": "text", "text": "更新原字段"} if custom
+                    else {"kind": "selected", "selected_option_id": "other"})]
+                for key in run.keys[run.keys.index(workflow.PROCESS_STEP):]:
+                    result = await self.run_step(run, key)
+                    self.assertEqual(result["status"], "completed", result)
+                self.assertEqual(run.step.clarification.request.await_args.kwargs, prompt)
+                run.step.clarification.request_group.assert_awaited_once()
+                self.assertEqual(len(run.calls), 3 if custom else 1)
+                action, = run.delivered[0]["actions"]
+                self.assertEqual(action["payload"]["nodeId"], "existing" if custom else "other")
+                run.step.event_publisher.assert_awaited_once()
+
+    async def test_duplicate_group_rejects_invalid_native_answers(self):
+        for invalid in ("key", "round", "group_key", "missing_round", "last_text", "duplicate", "unknown"):
+            with self.subTest(invalid=invalid):
+                run = self.runner(plan(item(label="原姓名")), [])
+                async def answer(**kwargs):
+                    child = {"question_id": "unknown" if invalid == "unknown" else kwargs["questions"][0]["id"],
+                             "kind": "text", "text": "保留"}
+                    response = {"kind": "group", "group_key": "stale" if invalid == "key" else kwargs["key"],
+                                "round": kwargs["max_rounds"] if invalid == "last_text" else (0 if invalid == "round" else 1),
+                                "answers": [child, child] if invalid == "duplicate" else [child]}
+                    if invalid in ("group_key", "missing_round"):
+                        response.pop("round" if invalid == "missing_round" else "group_key")
+                    return response
+                run.step.clarification.request_group = AsyncMock(side_effect=answer)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(len(run.calls), 1)
+                run.step.event_publisher.assert_not_awaited()
+
+    async def test_duplicate_update_preserves_option_ids_and_respects_node_policy(self):
+        for scenario in ("valid", "different_value", "foreign_key", "locked", "different_type"):
+            with self.subTest(scenario=scenario):
+                context = saved_dropdown_context()
+                options = [{"label": "甲类", "value": "1"}, {"label": "乙类", "value": "2"}]
+                if scenario == "different_value":
+                    options.reverse()
+                if scenario == "foreign_key":
+                    options[0]["primaryKey"] = "foreign"
+                if scenario == "locked":
+                    context["nodePolicies"]["existing"]["lockedProperties"] = ["options"]
+                component = "Radio.Group" if scenario == "different_type" else "SelectSingle"
+                run = self.runner(plan(item(label="原姓名", component=component,
+                    confirmed=[{"property": "options", "value": options}])), [], context=context)
+                self.conflict_group(run, "update")
+                result = await self.finish(run)
+                run.step.clarification.request_group.assert_awaited_once()
+                if scenario != "valid":
+                    self.assertFalse(any(p.get("actions") for p in run.delivered), result)
+                    continue
+                self.assertEqual(result["status"], "completed", result)
+                action, = run.delivered[0]["actions"]
+                self.assertEqual(action["action"], "form.apply_property_change")
+                self.assertEqual(action["payload"]["value"], [{"primaryKey": "pk-a", "label": "甲类"},
+                                                           {"primaryKey": "pk-b", "label": "乙类"}])
+
+    async def test_duplicate_update_only_retains_creation_card(self):
+        run = self.runner(plan(item(label="原姓名", confirmed=[{"property": "required", "value": True}]),
+                               intent="form_creation"), [])
+        self.conflict_group(run, "update")
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal, = run.delivered
+        self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
+        self.assertEqual(proposal["mode"], "append")
+        self.assertEqual(proposal["actions"][0]["action"], "form.apply_property_change")
+
+    async def test_confirmation_card_follows_request_not_canvas(self):
+        for empty in (True, False):
+            for intent in ("field_change", "form_creation"):
+                with self.subTest(empty=empty, intent=intent):
+                    context = host()
+                    if empty:
+                        context["canvas"]["isBlank"] = True
+                        context["currentSchema"]["fields"] = []
+                        context["nodePolicies"] = context["selection"] = {}
+                    run = self.runner(plan(item(), intent=intent), [creation()], context=context,
+                                      answers=[{"kind": "cancelled"}])
+                    result = await self.finish(run)
+                    run.step.clarification.request.assert_not_awaited()
+                    self.assertEqual(result["status"], "completed", result)
+                    proposal = run.delivered[0]
+                    self.assertEqual(proposal["status"], "ready", proposal)
+                    self.assertEqual(proposal["mode"], "replace_empty_form" if empty and intent == "form_creation" else "append")
+                    self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm" if intent == "form_creation" else "shared.form-change-confirm")
+
+    async def test_blank_missing_selection_asks_only_about_the_target(self):
         context = host()
         context["canvas"]["isBlank"] = True
         context["currentSchema"]["fields"] = []
-        context["nodePolicies"] = {}
-        run = self.runner(plan(item()), [creation(required=True, placeholder="姓名")], context=context)
-        async def confirm(**kwargs):
-            self.assertEqual(len(run.calls), 1)
-            return {"kind": "selected", "selected_option_id": "create-form"}
-        run.step.clarification.request.side_effect = confirm
-        result = await self.finish(run)
-        self.assertEqual(result["status"], "completed", result)
-        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        self.assertEqual(len(run.calls), 2)
+        context["nodePolicies"] = context["selection"] = {}
+        question = "请先选择要修改的单行文本字段。"
+        run = self.runner(plan(item("unsupported"), question=question), [], context=context,
+                          answers=[{"kind": "cancelled"}])
+        await self.finish(run)
+        self.assertEqual(run.step.clarification.request.await_args.kwargs["question"], question)
+        self.assertNotIn("actions", run.delivered[0])
 
     async def test_planning_requires_consistent_explicit_clarification_decision(self):
         for changes in ({}, {"clarification_required": True},

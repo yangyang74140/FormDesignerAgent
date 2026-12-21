@@ -495,7 +495,7 @@ class ExcelPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported", result)
         self.assertNotIn("actions", result["output"]["form_proposal"])
 
-    async def test_blank_canvas_field_addition_keeps_existing_creation_confirmation(self):
+    async def test_blank_canvas_field_addition_uses_change_card(self):
         host = compact_host()
         host["currentSchema"]["fields"] = []
         host["canvas"]["isBlank"] = True
@@ -504,11 +504,14 @@ class ExcelPipelineTests(unittest.IsolatedAsyncioTestCase):
         context = self.context([raw], host, "根据xlsx新增字段")
         prepared = await self.agent.prepare_form_requirement(context)
         proposal = prepared["output"]["proposal"]
-        self.assertEqual(proposal["clarificationKind"], "form_creation_required", proposal)
-        self.assertNotIn("actions", proposal)
-        self.assertEqual(proposal["fieldClarification"]["fields"][0]["label"], "姓名")
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["mode"], "append")
+        self.assertEqual(proposal["presentation"]["kind"], "shared.form-change-confirm")
+        props = proposal["actions"][0]["payload"]["props"]
+        self.assertEqual(props["label"], "姓名")
+        self.assertIs(props["required"], True)
 
-    async def test_range_question_precedes_blank_canvas_creation_confirmation(self):
+    async def test_empty_canvas_still_requires_ambiguous_range_clarification(self):
         host = compact_host()
         host["currentSchema"]["fields"] = []
         host["canvas"]["isBlank"] = True

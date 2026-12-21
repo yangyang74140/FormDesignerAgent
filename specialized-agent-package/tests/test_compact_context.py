@@ -197,7 +197,6 @@ class CompactContextTests(unittest.TestCase):
         for slots in (
             {"field_draft": {"fields": [{"component_name": "Input.TextArea"}]}},
             {"field_draft": {"groups": [{"options": [{"patch": {"component_name": "Input.TextArea"}}]}]}},
-            {"field_requirements": {"fields": [{"component_name": "Input.TextArea"}]}},
         ):
             with self.assertRaises(ValueError):
                 REQUIREMENTS.validate_ir_scope({"plan_items": [{"capability": "proposal.needs_clarification", "slots": slots}]}, scope, compact_host())
@@ -805,26 +804,33 @@ class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, ["internal", "json", "internal", "json"])
                 self.assertIn({"code": "FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY"}, result["diagnostics"])
 
-    async def test_no_form_field_request_keeps_front_confirmation(self):
+    async def test_empty_canvas_local_addition_keeps_field_change_intent(self):
         host = compact_host()
         host["currentSchema"]["fields"] = []
         host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        host["nodePolicies"] = {}
         calls = []
 
         async def generate(**kwargs):
             calls.append(kwargs)
             if len(calls) == 1:
                 return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                    "components": [], "properties": [], "node_ids": []}}, None)
-            return kwargs["compiler"]({"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
-                "summary": "先确认表单草稿", "question": "是否准备表单草稿？", "request_intent": "field_change",
-                "field_requirements": {"fields": [{"label": "姓名"}]}}}]}, None)
+                    "components": ["Input"], "properties": [], "node_ids": []}}, None)
+            return kwargs["compiler"]({"plan_items": [
+                {"capability": "proposal.begin", "slots": {"summary": "新增姓名", "result_kind": "form_fields",
+                    "mode": "append", "request_intent": "field_change"}},
+                {"capability": "form.field.define", "slots": {"client_ref": "person", "component_name": "Input",
+                    "label": "姓名", "name": "person"}},
+            ]}, None)
 
         result = await self.agent.generate_form_proposal(SimpleNamespace(inputs="新增姓名字段", context=host,
             native_capability=SimpleNamespace(generate=generate)), publish=False)
         proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "needs_clarification", proposal)
-        self.assertNotIn("actions", proposal)
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["mode"], "append")
+        self.assertEqual(proposal["presentation"]["kind"], "shared.form-change-confirm")
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], "姓名")
 
     async def test_description_without_host_write_contract_stays_available(self):
         calls = []

@@ -144,7 +144,7 @@ def json_proposal_ir(requirements, host):
         status = converted["status"]
         question = converted["question"]
         unsupported = status in {"unsupported", "unavailable"}
-        slots = {"summary": question, "request_intent": "other",
+        slots = {"summary": question, "request_intent": converted["source"]["request_intent"],
                  "code": converted.get("code", "JSON_SOURCE_UNAVAILABLE" if status == "unavailable"
                                        else "JSON_REQUIREMENT_UNSUPPORTED" if unsupported
                                        else "JSON_INFORMATION_REQUIRED")}

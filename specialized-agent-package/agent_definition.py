@@ -11,7 +11,7 @@ from specialized.builder.sdk import create_external_agent
 from .form_generation.guidance import (
     ANALYZE_STEP, PREPARE_STEP, GUIDANCE_STEP, CONFIRMED_ANALYZE_STEP, VALIDATE_STEP, GUIDANCE_CONTRACT,
     MAX_REQUIREMENT_ROUNDS, collect_guidance, collect_followup_guidance,
-    FORM_CREATION_KIND, has_no_form, form_creation_fingerprint,
+    form_creation_fingerprint,
 )
 from .form_generation.proposal import (
     FORM_PROPOSAL_CONTRACT,
@@ -39,6 +39,9 @@ from .form_generation.component_workflow import _MOVEMENT_RULE, register_compone
 FORM_DOMAIN_RULE = (
     "当前是【表单AI Agent】，所有对话默认处于表单业务域，优先于通用表格生成能力。"
     "生成、创建、新增只是表达方式，不能据此切换到数据库或文件生成；学生表、学生信息表默认指设计器中的学生信息表单。"
+    "设计器始终有表单，空画布就是空表单，无需先创建实例。新建学生表指推荐整表字段（form_creation），"
+    "新增一个字段等局部操作是field_change，不因画布空或非空改变意图。"
+    "规划时保留用户要求或整表推荐中与现有字段同名的新增项，交由原生冲突澄清，不自行跳过、替换或改名。"
     "澄清只围绕本次表单的业务用途、表单项（字段）、名称、描述、必填或格式校验、下拉选项、单选/多选组件、分组、布局、提交后的联动意图，"
     "且只问会影响当前请求的缺失信息，不把这些方向变成必答清单，不重复已知要求。"
     "不得询问 MySQL、数据库类型、SQL建表语句、Markdown表格、Excel/CSV或其他输出文件格式，不推荐这些作为表单生成方式。"
@@ -88,24 +91,19 @@ async def _publish_event(step_context: Any, event_type: str, payload: dict[str, 
 
 
 def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_intent: bool = False,
-                              form_creation_confirmed: bool = False,
                               preserve_unspecified_properties: bool = False) -> dict[str, Any]:
     """Accept the documented callback signature and retain validation diagnostics."""
     host = normalize_host_context(context)
     items = ir_payload.get("plan_items", [ir_payload]) if isinstance(ir_payload, dict) else []
     caps = host.get("capabilities")
     if getattr(caps, "diagnostic", None):
-        return compile_form_proposal(ir_payload, host, form_creation_confirmed=form_creation_confirmed)
-    pending_form_confirmation = has_no_form(host) and not form_creation_confirmed and isinstance(items, list) and any(
-        isinstance(item, Mapping) and isinstance(item.get("slots"), Mapping)
-        and item["slots"].get("request_intent") == "field_change" for item in items
-    )
+        return compile_form_proposal(ir_payload, host)
     description_request = isinstance(items, list) and any(
         isinstance(item, Mapping) and item.get("capability") == "proposal.begin"
         and isinstance(item.get("slots"), Mapping) and item["slots"].get("result_kind") == DESCRIPTION_KIND
         for item in items
     )
-    if not pending_form_confirmation and not description_request and isinstance(items, list) and any(
+    if not description_request and isinstance(items, list) and any(
         isinstance(item, dict) and item.get("capability") == "proposal.begin" for item in items
     ):
         required_context = ("currentSchema", "capabilities")
@@ -128,15 +126,13 @@ def compile_platform_proposal(ir_payload: Any, context: Any, *, require_request_
                 },
             }, context)
     try:
-        if require_request_intent and has_no_form(host):
+        if require_request_intent:
             states = [item for item in items if isinstance(item, Mapping)
                       and item.get("capability") in {"proposal.begin", "proposal.needs_clarification", "proposal.unsupported", "proposal.no_change"}] if isinstance(items, list) else []
             if (len(states) != 1 or not isinstance(states[0].get("slots"), Mapping)
                     or states[0]["slots"].get("request_intent") not in ("form_creation", "field_change", "other")):
-                raise ValueError("无表单实例时必须提供 request_intent，不能将字段需求自动变成新建表单")
-            if states[0]["slots"].get("request_intent") == "field_change" and "field_requirements" not in states[0]["slots"]:
-                raise ValueError("字段操作必须提供 field_requirements，只保留用户明确的部分字段信息，不能预填猜测类型或属性")
-        return compile_form_proposal(ir_payload, context, form_creation_confirmed=form_creation_confirmed,
+                raise ValueError("必须提供有效的 request_intent")
+        return compile_form_proposal(ir_payload, context,
                                      preserve_unspecified_properties=preserve_unspecified_properties)
     except ValueError as error:
         return {
@@ -206,7 +202,7 @@ async def analyze_confirmed_requirement(step_context: Any) -> Any:
     data = step_context.inputs
     if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
-    if "answer" not in data or "formCreationConfirmation" in data or "fieldSelection" in data:
+    if "answer" not in data or "fieldSelection" in data:
         return {"status": "completed", "output": deepcopy(data)}
     result = await _analyze_requirement_input(step_context, _confirmed_requirement_input(data))
     if not _completed(result):
@@ -278,7 +274,7 @@ async def prepare_confirmed_requirement(step_context: Any) -> Any:
     data = step_context.inputs
     if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
         return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
-    if "answer" not in data or "formCreationConfirmation" in data or "fieldSelection" in data:
+    if "answer" not in data or "fieldSelection" in data:
         return {"status": "completed", "output": deepcopy(data)}
     user_input = _confirmed_requirement_input(data)
     requirement_scope = None
@@ -326,23 +322,6 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
         data = collected["output"]
         if "fieldSelection" not in data:
             return await _deliver_proposal(step_context, data["proposal"], data.get("diagnostics", []))
-    if "formCreationConfirmation" in data:
-        confirmation, proposal = data["formCreationConfirmation"], data["proposal"]
-        host = normalize_host_context(step_context)
-        if (not isinstance(confirmation, Mapping) or proposal.get("status") != "needs_clarification"
-                or proposal.get("clarificationKind") != FORM_CREATION_KIND
-                or confirmation.get("proposalId") != proposal.get("proposalId")
-                or confirmation.get("hostFingerprint") != proposal.get("formCreationFingerprint")
-                or confirmation.get("hostFingerprint") != form_creation_fingerprint(host) or not has_no_form(host)
-                or "original_input" not in data):
-            return {"status": "failed", "error_code": "form_creation_confirmation_stale",
-                    "summary": "生成表单的确认已失效，请基于最新画布与原始字段需求重新发起请求。", "abort_run": True}
-        from .form_generation.field_clarification import collect_field_metadata
-        collected = await collect_field_metadata(step_context, deepcopy(data))
-        if not _completed(collected):
-            return collected
-        output = collected["output"]
-        return await _deliver_proposal(step_context, output["proposal"], output.get("diagnostics", []))
     if "fieldSelection" in data:
         from .form_generation.field_guidance import compile_draft
 
@@ -369,20 +348,18 @@ async def generate_confirmed_proposal(step_context: Any) -> Any:
 
 @traced_step(FORM_PROPOSAL_STEP)
 async def generate_form_proposal(step_context: Any, *, publish: bool = True, user_input: Any = None,
-                                 form_creation_confirmed: bool = False, requirement_scope: Any = None,
+                                 requirement_scope: Any = None,
                                  excel_requirements: Any = None) -> Any:
     """Generate one capability-aware proposal and publish only the final artifact."""
     host_context = normalize_host_context(step_context)
     original_input = _user_requirement(step_context.inputs) if user_input is None else deepcopy(user_input)
     diagnostics = [host_context_diagnostic(step_context, "handler")]
     result, retry = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
-                                                   form_creation_confirmed=form_creation_confirmed,
                                                    requirement_scope=requirement_scope, excel_requirements=excel_requirements)
     if retry:
         trace_retry("knowledge_scope_mismatch")
         diagnostics.append({"code": "FORM_REQUIREMENT_KNOWLEDGE_SCOPE_RETRY"})
         result, _ = await _generate_scoped_proposal(step_context, host_context, original_input, diagnostics,
-                                                   form_creation_confirmed=form_creation_confirmed,
                                                    retry_knowledge_scope=True)
     if not _completed(result) or not publish:
         return result
@@ -406,7 +383,7 @@ async def generate_form_proposal(step_context: Any, *, publish: bool = True, use
 
 
 async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str, Any], original_input: Any,
-                                    context_diagnostics: list, *, form_creation_confirmed: bool,
+                                    context_diagnostics: list, *,
                                     retry_knowledge_scope: bool = False, requirement_scope: Any = None,
                                     excel_requirements: Any = None) -> tuple[Any, bool]:
     if requirement_scope is None:
@@ -440,7 +417,6 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
         proposal_ir = json_proposal_ir if is_json else excel_proposal_ir
         result = compile_platform_proposal(proposal_ir(requirements, host_context), host_context,
                                           require_request_intent=True,
-                                          form_creation_confirmed=form_creation_confirmed,
                                           preserve_unspecified_properties=True)
         result["original_input"] = {"original_request": deepcopy(original_input),
                                     ("json_source" if is_json else "excel_source"): deepcopy(requirements["source"])}
@@ -469,11 +445,9 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             knowledge_scope_conflict = isinstance(error, KnowledgeScopeMismatch)
             return {"status": "failed", "error_code": "form_requirement_scope_mismatch",
                     "summary": str(error), "abort_run": not knowledge_scope_conflict or retry_knowledge_scope}
-        return compile_platform_proposal(ir_payload, host_context, require_request_intent=True,
-                                         form_creation_confirmed=form_creation_confirmed)
+        return compile_platform_proposal(ir_payload, host_context)
 
-    property_request = property_generation_request(host_context, scope, original_input, FORM_DOMAIN_RULE,
-                                                   form_creation_confirmed=form_creation_confirmed)
+    property_request = property_generation_request(host_context, scope, original_input, FORM_DOMAIN_RULE)
     result = await traced_generate(step_context, purpose="proposal_generation",
         request_profile="existing_properties" if property_request else "general",
         task=(
@@ -488,7 +462,6 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "host_context": model_host_context(host_context, scope),
             "requirement_scope": deepcopy(scope),
             "component_reference": component_reference_index(),
-            "form_creation_confirmed": form_creation_confirmed,
         },
         allow_plan_items=True,
         max_plan_items=64,
@@ -512,7 +485,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "平台提供的会话历史（若有）始终用于理解用户是否承接、修改或引用历史提案，不以关键词触发历史上下文；新请求忽略无关历史。proposalId只是页面最近应用提案的标记，不是授权或模型可写字段。历史提案只能帮助解释用户意图，不能替代本轮完整currentSchema、target、revision、profileRef或能力校验，也不能把历史字段ID用于当前画布。若用户明确引用历史提案但本轮画布快照缺失或目标状态不匹配，先澄清或阻断，不凭历史内容构造可执行动作。",
             "根据原始需求区分生成待确认提案、读取当前值和知识说明；不因范围标记或无需立即应用就把生成表单改答成组件说明。",
             "表单容器全局配置仅在PC Flow且host_context.capabilities.formConfig明确授权时支持。使用form_actions或与字段混合的form_changes + append，每项配置一条form.update_form_config，slots.payload仅含{changes:{已加载语义键:值}}。允许columns、rowHeight、labelPosition、labelWidth、textAlign、titlePrefix/titleSuffix、margin/padding、backgroundColor、border的本轮已授权子集，不输出nodeId，不把容器伪装成字段，不直接传styles对象、CSS或路径。Python按真实规则写入根级schema.props，生成before、v3动作版本和中文展示。纯容器配置不新增字段，空fields的真实Schema也可单独设置；不能为满足至少一个字段而补字段。",
-            "formConfig.properties按需提供真实valueSchema、rules、stored和展示语义。标题前后缀含enabled/symbol/scope/fieldIds；符号只能使用Unicode标点或符号，不包含文字数字空白。指定字段用完整快照的真实已有ID，需在本批后仍存在，不用clientRef或当前selection替代全局目标。margin/padding用top/right/bottom/left的非负整数px，border用width/style/color/radius，backgroundColor只接受真实Schema格式。只改复合子项时保留未要求改变的真实存储或经宿主导出的默认值，不能自行补零或重置其他配置；未能确定的子项通过简短业务问题澄清，不能交付部分ready。全局配置不逐字段覆盖局部值；预览继承优先级沿用宿主，不承诺所有字段显示必然改变。含字段的混合请求仍保留字段完整性及无表单前置引导。",
+            "formConfig.properties按需提供真实valueSchema、rules、stored和展示语义。标题前后缀含enabled/symbol/scope/fieldIds；符号只能使用Unicode标点或符号，不包含文字数字空白。指定字段用完整快照的真实已有ID，需在本批后仍存在，不用clientRef或当前selection替代全局目标。margin/padding用top/right/bottom/left的非负整数px，border用width/style/color/radius，backgroundColor只接受真实Schema格式。只改复合子项时保留未要求改变的真实存储或经宿主导出的默认值，不能自行补零或重置其他配置；未能确定的子项通过简短业务问题澄清，不能交付部分ready。全局配置不逐字段覆盖局部值；预览继承优先级沿用宿主，不承诺所有字段显示必然改变。含字段的混合请求仍保留字段完整性校验。",
             "确认卡只接收完整且通过确定性编译校验的提案，方案或场景确认不等于字段结构完整。新增字段提案检查至少一个字段、字段名称、具体组件、合法且唯一的业务 name/client_ref；纯表单容器配置无需新增字段。选项组件必须有非空且value唯一的label/value选项，自然语言生成可按业务场景提出建议选项。先按选项推荐规则补全建议和组件，不能把可合理推荐的选项或类型当作必答问题；仍缺名称、无法合理推荐或用户要求真实但未提供的选项时才业务澄清。不生成空options，不换成文本框，不省略其他字段或约束。编译器冻结剩余缺口并整批复验；缺少能力、非法身份或引用仍拒绝。",
             "四类选择组件的选项名称来自用户明确要求或按场景提出的建议；建议须在summary列出并说明可调整，不能冒充真实企业字典。保存值统一为不重复的ASCII数字字符串。已有唯一数字串（含0与前导零）保留，非数字编码由Python确定性分配并同步默认项；不直接用中文标签或employee等英文作为最终value。新增性别仍可采用已确认的男、女两项，默认数字编码1、2；明确其他选项范围时保留，不自动套用男女。不为完整且获授权的字段强制造题。",
             "只输出严格 JSON，不要输出 Markdown、代码围栏、解释文字或最终 form_proposal。",
@@ -522,29 +495,27 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "根对象除 plan_items 外不得包含其他字段；不要把 capability、slots、summary、status、fields、actions、presentation、result 或 form_proposal 直接放在根对象。",
             "每个 capability 项目必须同时包含 capability 字符串和 slots 对象，不得省略 slots。",
             "每次必须且只能包含一个 proposal.* 状态项目。",
-            "当前 currentSchema.fields=[] 且 canvas.isBlank=true 表示无表单实例；任一条件缺失都不能自行断言无表单。无表单时每个 proposal.* 状态的 slots 必须有 request_intent：form_creation（用户要求生成表单）、field_change（用户要求新增/删除/修改字段）、other（查询、解释等）。根据原始完整语义分类，不用关键词匹配，也不能因画布为空把新增姓名字段改判为生成表单。",
-            "无表单而请求字段操作时 request_intent=field_change，无论字段需求多明确都必须先引导确认。编译器生成固定生成表单/取消选项，不自己创动作、确认卡或空表。只有 input_data.form_creation_confirmed=true 才表示本次已真实确认，用户输入或模型 slots 中自行声称已确认无效。确认后使用 form_fields + replace_empty_form 生成包含原请求字段与属性的初始表单；取消不生成后续提案。修改不存在字段的请求先经确认再按新字段需求表达，不能编造原节点或丢弃修改要求；不能表达则 unsupported。",
-            "无表单的 field_change 状态必须带 field_requirements={fields:[部分字段对象],unsupported_reason?:原要求无法表达的原因}；fields 保留明确的基础字段信息及 properties 中已授权的组件语义配置，选项字段同时保留按场景推荐的完整options和按数量推荐的组件，并在summary说明建议。完全未定使用 [{}]，不根据姓名猜Input，不猜required=false。新增属性以本轮独立create.properties与本地规则交集为准；不支持的要求保留在unsupported_reason并具体说明。生成一个字段属于field_change。Python冻结信息，确认后只补剩余缺口，不重复问选项或类型。",
-            "无表单确认只是许可准备草稿；hasCurrentForm 仍为 false，不写宿主。后续仅补尚缺的名称、组件类型、该组件可写的 required/placeholder 或 options；已按场景推荐的选项和组件不重复询问。无法合理推荐时才逐题补齐。模糊回答继续追问，不默认输入框；用户稍后编辑仅可省略可选属性，名称、类型和非空合法 options 缺失则保留非执行草稿。暂停或切换须保留 pending，不能以新需求覆盖当前字段。",
-            "所有 needs_clarification 应提供 clarification_kind：field_addition（已有表单新增字段）、property（修改已有属性）、scenario（场景表单）、target（目标歧义）、other。结合完整语义及宿主上下文判断，不按单个字段关键词分类。添加一个字段属于语义未定，应推荐完整可编译字段而不是空 choices 问名称类型。手机号等明确语义只为真实歧义属性分组，无歧义直接生成；不得猜必填、11位或动态源。",
+            "每个 proposal.* 状态按原始完整语义填写 request_intent：form_creation（推荐整表字段）、field_change（新增、删除或修改字段）、other（查询、解释等）。空表单与非空表单按同样规则处理。不存在的操作目标不能编造，也不能擅自改成新增。",
+            "明确的名称、类型、配置和场景推荐的选项必须保留，只补齐影响编译的缺口。模糊回答继续追问，不默认Input或required=false；必需信息不齐不得交付部分提案。",
+            "所有 needs_clarification 应提供 clarification_kind：field_addition（新增字段）、property（修改已有属性）、scenario（场景表单）、target（目标歧义）、other。结合完整语义及宿主上下文判断，不按单个字段关键词分类。添加一个字段属于语义未定，应推荐完整可编译字段而不是空 choices 问名称类型。手机号等明确语义只为真实歧义属性分组，无歧义直接生成；不得猜必填、11位或动态源。",
             "先检查需求是否明确：仅说生成一个审批表单、登记表或管理表单，且没有具体业务用途或明确字段时，必须用 proposal.needs_clarification 引导选择业务场景，不直接猜场景生成字段。",
             "场景引导 slots 使用 summary、question、scenario_options；scenario_options 必须恰好三个互不重复且符合当前语境的具体场景，每项只有 label 和 description。编译器自动添加第四项其他，不同时提供 choices，不生成选项 ID。",
             "例如生成一个审批表单，推荐请假审批表单、采购审批表单、报销审批表单，并说明各自用途；登记、预约等需求必须生成对应语境的推荐，不复用审批菜单。仅推荐表单内容，不承诺审批流程、集成或未授权组件能力。",
             "用户已经说明请假、采购等用途，或给出明确字段清单时直接生成，不重复询问场景；任务是修改属性、移动或删除时不询问表单用途。已有明确要求但能力不足时返回 unsupported，不通过追问或推荐静默省略要求。",
             "收到 original_request、clarification_answer 和可选 clarification_history 时合并原始需求与全部已确认回答，当前回答仅补齐或明确纠正对应需求，保留原始约束；不要重复询问已经回答的槽位。回答仍不足或相互冲突时返回 needs_clarification，不猜测剩余关键信息。",
-            "已有表单插入字段组合，仅字段槽位有歧义时用 proposal.needs_clarification.slots.field_draft；明确字段要求仍直通，不强制问答。field_draft={prefill:一句话预填,begin:受限proposal.begin槽位,fields:完整form.field.define槽位数组,groups:歧义槽位数组}。begin.result_kind 使用 form_fields 或 form_changes，mode 必须 append；只允许 summary/title/result_kind/mode/target 及可选 request_intent=field_change，不能放 field_requirements、actions 或属性修改。保留真实插入位置，未指定位置省略 target；其余已明确要求全部保留。即使组件范围为空，已有画布上未明确要新增什么字段也应进入 semantics 澄清，可用 host_context.fieldClarificationComponents 中的类型提供基础候选，不能直接交付 ready 或假定用户选择。",
+            "插入字段组合，仅字段槽位有歧义时用 proposal.needs_clarification.slots.field_draft；明确字段要求仍直通，不强制问答。field_draft={prefill:一句话预填,begin:受限proposal.begin槽位,fields:完整form.field.define槽位数组,groups:歧义槽位数组}。begin.result_kind 使用 form_fields 或 form_changes，mode 必须 append；只允许 summary/title/result_kind/mode/target 及可选 request_intent=field_change，不能放 actions 或属性修改。保留真实插入位置，未指定位置省略 target；其余已明确要求全部保留。即使组件范围为空，未明确要新增什么字段也应进入 semantics 澄清，可用 host_context.fieldClarificationComponents 中的类型提供基础候选，不能直接交付 ready 或假定用户选择。",
             "每个歧义组={field:字段0起始下标,slot:类别,reason:真实歧义原因,options:[{label:最终结果短标签,patch:字段补丁}],property?:语义属性名}。semantics 在语义未定时给出完整 label/name/component_name 以及有依据的基础和 properties 配置；仅称谓歧义可只改 label/name。control 只改 component_name；validation 只改 required；data_source 只改静态 options。properties 组不带property时仅改placeholder；带property时仅改patch.properties[property]，可为同字段不同属性分别分组，使用业务问题、真实值和中文标签。不同组不能重复写同一属性，属性字典逐项合并；切换类型也必须保留全部原要求并复验，不静默清理不兼容配置。跨控件基础残余仅在有用户依据时通过patch.unset显式列出required/placeholder/options。不得修改client_ref或增加任意键。基线与候选整批校验，缺名称/类型/真实选项先业务补齐，候选不表示已接受。",
             "选项字段先按场景推荐选项和数量选择组件，直接生成，不为这两项创建control或data_source组。其他字段如采购事项、采购物品、数量、预算金额、申请说明仅组件类型存在真实歧义时，保留名称和顺序，使用control组；不放入semantics重问名称。未定字段名称才使用semantics，明确配置不重复询问。",
             "字段歧义推荐按语境提供3至5个真实可用结果，不足则如实少给或为空；最多20个冻结备选供换一组。新增字段语义题推荐可直接新增的业务字段，不逐项枚举组件类型；Agent从冻结候选中选取最多3个，全部获授权类型供自定义下拉选择。这些是歧义候选数量，不是字段options数量，不能据此截断字段选项。label尽量12至16字且不以选择/设置/配置开头。自定义、保留当前值、重新生成和回退由Agent处理。不猜必填、正则或动态源；明确要求全部保留，不能表达则具体拒绝。静态options可按场景建议，数字编码及动态源边界保持。",
             "目标或属性歧义继续使用 question 和可选 choices；候选只引用真实快照与已支持语义，不为了凑四项虚构目标或能力。宿主上下文缺失不是业务场景缺失，不向用户询问 revision、节点 ID 或能力目录。",
-            "经本轮 form_context.v2 profileRef 与仅收窄 restrictions 解析后，宿主 capabilities.supportedProposalContracts 包含 form_change_proposal.v1、supportedPresentationKinds 包含 shared.form-change-confirm 且 supportedActionVersions 包含 form_change_actions.v1 时，已有表单的混合修改使用 result_kind=form_changes、mode=append；按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。已有表单的纯字段或纯属性修改也编译为统一变更契约；空白新建使用独立的新建契约。网络请求不得传动作版本目录。",
+            "写入按本轮 form_context.v2 profileRef 与 restrictions 解析的真实契约、动作版本和展示授权协商。整表推荐即使在非空画布或混合修改中也使用 shared.form-create-confirm；局部字段操作即使在空画布也使用 shared.form-change-confirm。混合修改使用 result_kind=form_changes、mode=append，按用户请求顺序交错 form.field.define、既有 form.* 字段动作和 form.property.change。网络请求不得传动作版本目录。",
             "未协商必需的新能力时所有可写路径必须明确 unsupported，不能回退旧卡片或版本、拆批或忽略部分需求。统一变更仅对既有节点使用属性动作；新字段语义属性放在已授权的新增 properties 中，字段 IR 仅支持已声明槽位。查询和撤销维持独立专用路径；属性 rule/linkage 暂无新协议，必须明确 unsupported。",
-            "新建完整表单必须使用 plan_items：第一项是 proposal.begin，result_kind=form_fields、mode=replace_empty_form；后续为全部字段各一条 form.field.define。",
-            "已有画布只新增字段时，第一项为 proposal.begin，result_kind=form_fields、mode=append；后续仅定义新增的 form.field.define，不重生成已有字段。",
+            "空画布（currentSchema.fields=[] 且 canvas.isBlank=true）仅整表推荐且纯新增时使用 plan_items：第一项是 proposal.begin，result_kind=form_fields、mode=replace_empty_form；后续为全部字段各一条 form.field.define。",
+            "其他纯新增（包括空表单局部新增及非空表单整表推荐）时，第一项为 proposal.begin，result_kind=form_fields、mode=append；后续仅定义新增的 form.field.define，不重生成已有字段。",
             "append 不指定位置时省略 target，默认在最后一个字段后、尾部非字段组件前追加。混合批次只包含默认追加、删除和互不冲突的属性修改时，用 form_changes 在同一批生成动作，编译器按动作顺序计算位置。用户未指定位置不需要追问。",
             "用户要求修改已有字段的显示名称时更新 label，保留业务字段 name。新增类似「兴趣」的自由填写内容且未指定类型时，可使用宿主已授权的 Input。",
             "在 XX 后/前新增字段时，在 proposal.begin.slots.target 使用 kind=relative、position=after/before，并从 currentSchema 读取 anchorNodeId；也可传原样 anchorLabel 或 anchorName，由编译器唯一匹配。当前字段使用 useSelection=true。",
-            "相同锚点的一批新字段按用户描述顺序定义，由编译器计算连续插入下标，不能重复定义已有字段。目标不存在、重名或选择为空时必须澄清，不默认改为末尾追加。",
+            "相同锚点的一批新字段按用户描述顺序定义，由编译器计算连续插入下标，不复制已有节点身份，同名新增项仍保留。目标不存在、重名或选择为空时必须澄清，不默认改为末尾追加。",
             "用户询问设计器有哪些组件、某类组件有什么属性、所有可配置项、属性类型/选项/默认值/规则/含义时，使用 proposal.begin result_kind=component_description、request_intent=other + form.component.describe。component_reference 是本地已登记的简短组件索引；component_name 使用对应组件键，property 可选，省略表示全部已登记属性；省略组件表示组件列表。Python 从注册规则生成说明，不需要宿主 query/readable、节点策略、revision 或当前表单；不得因宿主未开放当前值查询就拒绝知识说明，也不得要求截图或 Schema。未知组件或属性如实说明尚未登记。",
             "组件说明仅介绍规则，不表示本轮可写能力或设计器面板全部能力。只有用户询问某字段当前是什么值时才使用 property_query + form.property.query；以 node_id/use_selection 定位。用户问当前组件的属性规则时，form.component.describe 可用 use_selection=true 或 node_id，仅定位组件类型；不读取属性当前值。说明查询不能混入修改或当前值读取。",
             "已登记组件的属性编辑统一使用 proposal.begin result_kind=property_changes + form.property.change；当前值查询用 property_query + form.property.query；撤销用 property_undo + form.property.undo。属性复制通过 change.operation=copy，不直接复制身份信息。component_reference 的 fieldGenerationRegistered 区分本地新增登记；本轮实际新增类型以 form.field.define.component_name 的 enum 和宿主 create 为准，不限于旧十种。人员类型／人员选择对应 PersonSelect，部门类型对应 DepartmentSelect，不用 Input 替代明确组件；新增审批人只需人员字段基本配置，不要求先指定人员或范围。辅助组件只组合真实适用公共项；开关、辅助组件及运算组件不开放必填，CustomText的textAlign是内容对齐。接口依赖的来源、人员部门目录、文件选择、函数公式和监控配置按约定暂缓，不能用手填ID、URL、公式或任意对象绕过；普通静态属性不以运行时服务接入为前提。",
@@ -573,8 +544,8 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "client_ref 在本批及当前画布中唯一，以小写字母开头，其后可用小写字母、数字、下划线或连字符，例如 student_no、student-name；不生成持久化 ID。name 单独遵守宿主 fieldNameRules。",
             "当前任务固定为设计器画布中的表单设计，不询问 Excel、CSV 或文件格式。生成校验失败应保留具体错误，不要求用户重复已明确的字段需求，也不把失败说成已生成或已应用。",
             "字段生成按本轮 form.field.define 的组件 enum 选择已授权类型，涵盖已登记新增的人员选择、部门选择、附件等，不以旧十种列表拒绝。CascaderSelect 的静态树尚无已登记新增表达，不带入模板示例树；其他来源、图片或公式未配置的组件仅生成真实空态模板，不能声称已配置来源、图片、计算或业务值。",
-            "字段生成支持单层 Flow 画布。Schema 版本仅作元数据，不设白名单，也不要求与当前快照一致；按结构、宿主能力和 Action 契约判断。动作版本只从本批实际动作协商，不借用属性动作版本。空白时 replace_empty_form，非空时必须 append；保留已有 ID、name、props、选项和配置。",
-            "同一 context 可同时声明字段生成和属性编辑能力；按用户本轮意图选择 result_kind，不因存在 propertyEditing 就把新建表单归为 property_changes。只使用本地新增登记与宿主目录的交集。新增属性遵循本地基础键与组件 create.writableProps 的交集；无必填面板的组件不写 required。不能把 defaultProps 整体复制为新增属性，未填写的真实默认模板由宿主构建。",
+            "字段生成支持单层 Flow 画布。Schema 版本仅作元数据，不设白名单，也不要求与当前快照一致；按结构、宿主能力和 Action 契约判断。动作版本只从本批实际动作协商，不借用属性动作版本。仅空表单整表纯新增使用 replace_empty_form，其余写入使用 append；保留已有 ID、name、props、选项和配置。",
+            "同一 context 可同时声明字段生成和属性编辑能力；按用户本轮意图选择 result_kind，不因存在 propertyEditing 就把整表推荐归为 property_changes。只使用本地新增登记与宿主目录的交集。新增属性遵循本地基础键与组件 create.writableProps 的交集；无必填面板的组件不写 required。不能把 defaultProps 整体复制为新增属性，未填写的真实默认模板由宿主构建。",
             "属性编辑使用新属性协议；其他现有表单编辑使用 form_actions + append，保留未提及字段、ID、name 和布局。",
             "描述显示方式（descriptionDisplay）按本轮授权可设置为平铺 text 或问号 icon；不得因表单级 extraType 已设置、字段已保存或入库而拒绝、澄清或省略此项，不要求用户先解除覆盖，不擅自改动全局设置。局部配置写入与实际显示优先级分开处理，不声称已改变全局或已验证运行时展示；通用授权、合法值、节点显式锁和最终编译校验仍有效。",
             "查询必须读取 resolvedProperties 和真实 Schema，区分本地、继承和默认值；查询输出只读，不产生修改动作。撤销必须引用真实 history 事务，不能生成反向覆盖补丁。",
@@ -597,7 +568,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                             "slots": {
                                 "title": "员工入职登记表",
                                 "request_intent": "form_creation",
-                                "summary": "创建包含姓名和入职日期的员工入职登记表。",
+                                "summary": "推荐员工入职登记字段：姓名和入职日期。",
                                 "result_kind": "form_fields",
                                 "mode": "replace_empty_form",
                             },
@@ -665,27 +636,16 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                 ]},
             },
             {
-                "input": "新增一个姓名字段（currentSchema.fields=[] 且 canvas.isBlank=true，尚未确认生成表单）",
-                "output": {"plan_items": [{
-                    "capability": "proposal.needs_clarification",
-                    "slots": {
-                        "request_intent": "field_change", "clarification_kind": "field_addition",
-                        "field_requirements": {"fields": [{"label": "姓名"}]},
-                        "summary": "保留新增姓名字段的需求，先确认是否生成表单。",
-                        "question": "当前还没有表单。是否先生成包含姓名字段的表单？",
-                    },
-                }]},
-            },
-            {
-                "input": "生成一个字段（当前无表单实例）",
-                "output": {"plan_items": [{
-                    "capability": "proposal.needs_clarification",
-                    "slots": {
-                        "request_intent": "field_change", "field_requirements": {"fields": [{}]},
-                        "summary": "先准备空白草稿，确认后再逐题收集字段名称、组件类型和属性。",
-                        "question": "是否先准备空白表单草稿，再逐题补齐待新增字段？",
-                    },
-                }]},
+                "input": "空画布上新增一个姓名单行输入框",
+                "output": {"plan_items": [
+                    {"capability": "proposal.begin", "slots": {
+                        "request_intent": "field_change", "summary": "新增姓名字段。",
+                        "result_kind": "form_fields", "mode": "append",
+                    }},
+                    {"capability": "form.field.define", "slots": {
+                        "client_ref": "person-name", "name": "person_name", "label": "姓名", "component_name": "Input",
+                    }},
+                ]},
             },
             {
                 "input": "生成一个审批表单",
@@ -731,7 +691,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                         {
                             "capability": "proposal.begin",
                             "slots": {
-                                "request_intent": "field_change", "field_requirements": {"fields": [{"required": True}]},
+                                "request_intent": "field_change",
                                 "summary": "将当前字段设为必填。",
                                 "result_kind": "property_changes",
                                 "mode": "append",
@@ -757,7 +717,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                         {
                             "capability": "proposal.needs_clarification",
                             "slots": {
-                                "request_intent": "field_change", "field_requirements": {"fields": [{}], "unsupported_reason": "原请求的当前字段锚点不存在，需要先明确新表中的位置含义。"},
+                                "request_intent": "field_change",
                                 "summary": "缺少插入位置所需的当前字段。",
                                 "question": "请先选择一个字段，或说明新字段应插入到哪个字段之后。",
                                 "code": "ANCHOR_FIELD_REQUIRED",
@@ -773,7 +733,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                         {
                             "capability": "proposal.begin",
                             "slots": {
-                                "request_intent": "field_change", "field_requirements": {"fields": [{"label": "监护人"}]},
+                                "request_intent": "field_change",
                                 "summary": "在学号后新增监护人字段。",
                                 "result_kind": "form_fields",
                                 "mode": "append",
@@ -807,7 +767,7 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
                 "input": "把它改成大一点（没有说明宽度、字号或组件尺寸）",
                 "output": {"plan_items": [
                     {"capability": "proposal.needs_clarification", "slots": {
-                        "request_intent": "field_change", "field_requirements": {"fields": [{}]},
+                        "request_intent": "field_change",
                         "summary": "需要确认调整对象。",
                         "question": "你希望调整组件尺寸、输入框宽度，还是字体大小？",
                         "choices": ["组件尺寸", "输入框宽度", "字体大小"],

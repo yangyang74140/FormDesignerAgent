@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from compact_context_fixtures import compact_fixture_context
 from compiler_package import load_fixture_compiler_module as load_compiler_module
 from test_form_field_list import blank_context, assert_non_executable
 import test_output_preview
@@ -25,31 +26,29 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
 
     def context(self, fields, answers, reason=""):
-        context = SimpleNamespace(inputs="生成一个字段", context=blank_context(), event_publisher=AsyncMock())
-        ir = {"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
-            "summary": "先确认生成表单，再补齐字段", "question": "是否先生成表单？", "request_intent": "field_change",
-            "clarification_kind": "field_addition", "field_requirements": {"fields": fields, "unsupported_reason": reason},
-        }}]}
+        return SimpleNamespace(inputs={"fields": fields, "unsupported_reason": reason}, context=blank_context(),
+                               event_publisher=AsyncMock(), native_capability=SimpleNamespace(generate=AsyncMock()),
+                               clarification=SimpleNamespace(request=AsyncMock(side_effect=answers)))
 
-        async def generate(**kwargs):
-            return kwargs["compiler"](deepcopy(ir), None)
+    def freeze(self, context):
+        with compact_fixture_context(context, self.agent.__package__ + ".form_generation") as step:
+            host = self.agent.normalize_host_context(step)
+            state = metadata.freeze_requirements(context.inputs, "proposal-test", self.agent.form_creation_fingerprint(host))
+        context.inputs = {"original_input": "生成一个字段", "proposal": {
+            "proposalId": "proposal-test", "status": "needs_clarification", "clarificationKind": "field_metadata",
+            "fieldClarification": state,
+        }}
 
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        context.clarification = SimpleNamespace(request=AsyncMock(side_effect=[selected("create-form"), *answers]))
-        return context
-
-    async def confirm(self, context):
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        self.assertEqual(prepared["output"]["proposal"]["status"], "needs_clarification")
-        context.inputs = prepared["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        return deepcopy(context.inputs)
+    async def collect_and_deliver(self, context):
+        collected = await self.agent.collect_guidance(context)
+        if collected["status"] != "completed":
+            return collected
+        return await self.agent.generate_confirmed_proposal(SimpleNamespace(**{**vars(context), "inputs": collected["output"]}))
 
     async def run_dialogue(self, fields, answers, reason=""):
         context = self.context(fields, answers, reason)
-        await self.confirm(context)
-        result = await self.agent.generate_confirmed_proposal(context)
+        self.freeze(context)
+        result = await self.collect_and_deliver(context)
         return context, result
 
     async def test_iterates_label_type_and_properties_without_model_regeneration(self):
@@ -62,14 +61,14 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         props = proposal["actions"][0]["payload"]["props"]
         self.assertEqual(props, {"label": "姓名", "name": "field_1", "required": True, "placeholder": "请输入姓名"})
         calls = context.clarification.request.await_args_list
-        questions = [c.kwargs["question"] for c in calls[1:]]
+        questions = [c.kwargs["question"] for c in calls]
         self.assertIn("展示名称", questions[0])
         self.assertTrue(all("组件类型" in q for q in questions[1:4]))
         self.assertIn("是否必填", questions[4])
         self.assertIn("占位提示", questions[5])
         self.assertEqual(len({c.kwargs["key"] for c in calls}), len(calls))
         self.assertEqual({c.kwargs["max_rounds"] for c in calls}, {128})
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()
         context.event_publisher.assert_awaited_once()
         self.assertNotIn("fieldClarification", proposal)
         self.assertNotIn("fieldMetadataSelection", proposal)
@@ -84,7 +83,7 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("required", proposal["actions"][0]["payload"]["props"])
         self.assertNotIn("placeholder", proposal["actions"][0]["payload"]["props"])
         self.assertIn("部分属性待后续", proposal["summary"])
-        self.assertIn("组件类型", context.clarification.request.await_args_list[1].kwargs["question"])
+        self.assertIn("组件类型", context.clarification.request.await_args_list[0].kwargs["question"])
 
     async def test_known_choice_options_skip_type_question_and_replay_stably(self):
         for count, component, in_props in ((3, "Radio.Group", False), (4, "SelectSingle", False),
@@ -93,7 +92,7 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
                 options = [{"label": f"费用{i}", "value": str(i)} for i in range(1, count + 1)]
                 fields = [{"label": "费用类型", **({"props": {"options": options}} if in_props else {"options": options})}]
                 context = self.context(fields, [])
-                await self.confirm(context)
+                self.freeze(context)
                 calls = {}
 
                 async def respond(**kwargs):
@@ -103,8 +102,8 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
                     return selected("later")
 
                 context.clarification.request.side_effect = respond
-                first = await self.agent.generate_confirmed_proposal(context)
-                replayed = await self.agent.generate_confirmed_proposal(context)
+                first = await self.collect_and_deliver(context)
+                replayed = await self.collect_and_deliver(context)
                 self.assertEqual(first["output"], replayed["output"])
                 proposal = first["output"]["form_proposal"]
                 self.assertEqual(proposal["status"], "ready", proposal)
@@ -127,7 +126,7 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(proposal["status"], "needs_clarification", result)
             self.assertEqual(proposal["fieldClarification"]["status"], "incomplete")
             assert_non_executable(self, proposal)
-            context.native_capability.generate.assert_awaited_once()
+            context.native_capability.generate.assert_not_awaited()
 
     async def test_real_option_labels_receive_numeric_values(self):
         context, result = await self.run_dialogue([{"label": "状态", "component_name": "SelectSingle"}], [
@@ -137,7 +136,7 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         props = proposal["actions"][0]["payload"]["props"]
         self.assertEqual(props["options"], [{"label": "在职", "value": "1"}, {"label": "离职", "value": "2"}])
         self.assertFalse(props["required"])
-        self.assertIn("数字编码", context.clarification.request.await_args_list[1].kwargs["question"])
+        self.assertIn("数字编码", context.clarification.request.await_args_list[0].kwargs["question"])
 
     async def test_unknown_or_old_option_fails_without_partial_actions(self):
         _, result = await self.run_dialogue([{"label": "姓名"}], [selected("old-question:component:Input")])
@@ -153,23 +152,23 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("fieldClarification", proposal)
             self.assertEqual(context.context["currentSchema"]["fields"], [])
 
-    async def test_pause_preserves_pending_and_resume_requires_explicit_confirmation(self):
+    async def test_pause_preserves_pending_and_resumes_at_missing_type(self):
         context, result = await self.run_dialogue([{}], [text("姓名"), selected("pause")])
         pending = result["output"]["form_proposal"]
         self.assertEqual(pending["fieldClarification"]["fields"], [{"label": "姓名"}])
         self.assertFalse(pending["fieldClarification"]["isClarifyingField"])
-        self.assertFalse(pending["fieldClarification"]["hasCurrentForm"])
         assert_non_executable(self, pending)
         context.context["requestId"] = "request-resume"
         context.inputs = {"resume_field_clarification": pending}
         resumed = await self.agent.prepare_form_requirement(context)
         self.assertEqual(resumed["status"], "completed", resumed)
         context.inputs = resumed["output"]
-        context.clarification.request.side_effect = [selected("create-form"), selected("component:Input"), selected("later")]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
+        context.clarification.request.reset_mock()
+        context.clarification.request.side_effect = [selected("component:Input"), selected("later")]
+        result = await self.collect_and_deliver(context)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()
+        self.assertIn("组件类型", context.clarification.request.await_args_list[0].kwargs["question"])
 
     async def test_new_request_is_not_silently_used_as_field_value(self):
         context, result = await self.run_dialogue([{"label": "姓名"}], [text("修改表单标题为登记表"), selected("pause")])
@@ -187,11 +186,11 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(proposal["actions"]), 1)
         self.assertIn("新增一个年龄字段", proposal["summary"])
 
-    async def test_missing_sdk_after_confirmation_keeps_partial_metadata(self):
+    async def test_missing_sdk_keeps_partial_metadata(self):
         context = self.context([{"label": "姓名"}], [])
-        await self.confirm(context)
+        self.freeze(context)
         del context.clarification
-        result = await self.agent.generate_confirmed_proposal(context)
+        result = await self.collect_and_deliver(context)
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "needs_clarification")
         self.assertEqual(proposal["fieldClarification"]["fields"], [{"label": "姓名"}])
@@ -200,16 +199,16 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_known_information_needs_no_more_questions(self):
         context, result = await self.run_dialogue([{"label": "姓名", "component_name": "Input", "required": True, "placeholder": "姓名"}], [])
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        context.clarification.request.assert_awaited_once()
-        context.native_capability.generate.assert_awaited_once()
+        context.clarification.request.assert_not_awaited()
+        context.native_capability.generate.assert_not_awaited()
 
     async def test_only_host_authorized_components_are_recommended(self):
         context = self.context([{"label": "姓名"}], [selected("component:Input"), selected("later")])
         context.context["capabilities"]["components"] = {"Input": {"writableProps": ["label", "name", "required"]}, "NumberPicker": {"supported": False}}
-        await self.confirm(context)
-        result = await self.agent.generate_confirmed_proposal(context)
+        self.freeze(context)
+        result = await self.collect_and_deliver(context)
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        options = context.clarification.request.await_args_list[1].kwargs["options"]
+        options = context.clarification.request.await_args_list[0].kwargs["options"]
         self.assertEqual([o["id"] for o in options if o["id"].startswith("component:")], ["component:Input"])
 
     async def test_unsupported_requirements_or_upload_are_not_dropped(self):
@@ -219,11 +218,11 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
             proposal = result["output"]["form_proposal"]
             self.assertEqual(proposal["status"], "unsupported", result)
             assert_non_executable(self, proposal)
-            context.native_capability.generate.assert_awaited_once()
+            context.native_capability.generate.assert_not_awaited()
 
     async def test_replay_has_identical_requests_and_values(self):
         context = self.context([{}], [])
-        await self.confirm(context)
+        self.freeze(context)
         answers = iter([text("姓名"), selected("component:Input"), selected("later")])
         record = {}
         async def respond(**kwargs):
@@ -234,21 +233,21 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
             return deepcopy(record[key][1])
         context.clarification.request.side_effect = respond
         before = deepcopy(context.inputs)
-        first = await self.agent.generate_confirmed_proposal(context)
-        second = await self.agent.generate_confirmed_proposal(context)
+        first = await self.collect_and_deliver(context)
+        second = await self.collect_and_deliver(context)
         self.assertEqual(first["output"], second["output"])
         self.assertEqual(before, context.inputs)
         self.assertEqual(len(record), 3)
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()
 
     async def test_snapshot_change_during_answer_rejects_generation(self):
         context = self.context([{"label": "姓名"}], [])
-        await self.confirm(context)
+        self.freeze(context)
         async def respond(**kwargs):
             context.context["target"]["revision"] = "changed"
             return selected("component:Input")
         context.clarification.request.side_effect = respond
-        result = await self.agent.generate_confirmed_proposal(context)
+        result = await self.collect_and_deliver(context)
         self.assertEqual(result["error_code"], "field_metadata_invalid")
 
     async def test_round_exhaustion_preserves_draft_without_generation(self):
@@ -270,28 +269,24 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
         context.context["target"]["revision"] = "different"
         resumed = await self.agent.prepare_form_requirement(context)
         self.assertEqual(resumed["error_code"], "field_metadata_resume_invalid")
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()
 
-    async def test_missing_partial_requirements_fails_instead_of_guessing(self):
+    async def test_empty_metadata_fails_instead_of_guessing(self):
         context = self.context([{}], [])
-        async def generate(**kwargs):
-            return kwargs["compiler"]({"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
-                "request_intent": "field_change", "summary": "字段", "question": "字段？",
-            }}]}, None)
-        context.native_capability.generate.side_effect = generate
-        result = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(result["status"], "failed")
-        self.assertIn("field_requirements", result["summary"])
+        self.freeze(context)
+        context.inputs["proposal"]["fieldClarification"]["fields"] = []
+        result = await self.collect_and_deliver(context)
+        self.assertEqual(result["error_code"], "field_metadata_invalid")
         context.clarification.request.assert_not_awaited()
 
     async def test_question_budget_is_not_permission_to_guess(self):
         context = self.context([{"label": "姓名"}], [text("随便一个框"), text("就普通的")])
-        await self.confirm(context)
+        self.freeze(context)
         module_name = self.agent.__package__ + ".form_generation.field_clarification"
         import importlib
         module = importlib.import_module(module_name)
         with patch.object(module, "MAX_QUESTIONS", 2):
-            result = await self.agent.generate_confirmed_proposal(context)
+            result = await self.collect_and_deliver(context)
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["fieldClarification"]["status"], "paused")
         self.assertNotIn("component_name", proposal["fieldClarification"]["fields"][0])
@@ -302,4 +297,4 @@ class FieldClarificationLoopTests(unittest.IsolatedAsyncioTestCase):
             selected("component:Input"), selected("required:no"), text("请输入姓名"), selected("required:yes"), selected("later")])
         proposal = result["output"]["form_proposal"]
         self.assertEqual([a["payload"]["props"]["label"] for a in proposal["actions"]], ["姓名", "生日"])
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()

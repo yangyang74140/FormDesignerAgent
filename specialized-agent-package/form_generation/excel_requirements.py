@@ -303,14 +303,14 @@ def extract_excel_requirements(source, *, defer_component_resolution=False):
 
 def excel_proposal_ir(requirements, host):
     """Compile all extracted requirements; samples never become field properties."""
-    from .guidance import has_no_form
+    from .guidance import is_empty_canvas
     from .host import node_index
 
     source, status = requirements["source"], requirements["status"]
     intent = source["request_intent"]
     if status != "ready":
         unsupported = status in {"unsupported", "unavailable"}
-        slots = {"summary": requirements["question"], "request_intent": "other",
+        slots = {"summary": requirements["question"], "request_intent": intent,
                  "code": requirements.get("code", "EXCEL_SOURCE_UNAVAILABLE") if status == "unavailable" else
                          "EXCEL_REQUIREMENT_UNSUPPORTED" if unsupported else "EXCEL_INFORMATION_REQUIRED"}
         if not unsupported:
@@ -343,9 +343,7 @@ def excel_proposal_ir(requirements, host):
         summary += "".join(requirements["notes"])
     begin = {"summary": summary,
              "request_intent": intent, "result_kind": "form_fields",
-             "mode": "replace_empty_form" if has_no_form(host) else "append"}
-    if has_no_form(host) and intent == "field_change":
-        begin["field_requirements"] = {"fields": deepcopy(fields)}
+             "mode": "replace_empty_form" if intent == "form_creation" and is_empty_canvas(host) else "append"}
     if "target" in source:
         begin["target"] = deepcopy(source["target"])
     return {"plan_items": [{"capability": "proposal.begin", "slots": begin},

@@ -39,8 +39,7 @@ _RULES = [
 
 
 def property_generation_request(host: Mapping[str, Any], scope: Mapping[str, Any], user_input: Any,
-                                domain_rule: str, *, form_creation_confirmed: bool = False,
-                                component_group: bool = False) -> dict | None:
+                                domain_rule: str, *, component_group: bool = False) -> dict | None:
     if not is_existing_property_scope(scope, host):
         return None
     menu = [entry for entry in proposal_capabilities(host, components=[], properties=[])
@@ -108,5 +107,5 @@ def property_generation_request(host: Mapping[str, Any], scope: Mapping[str, Any
             example["output"]["plan_items"] = [entry for entry in example["output"]["plan_items"]
                                                if entry["capability"] != "proposal.begin"]
     return {"input_data": {"user_input": deepcopy(user_input), "host_context": visible,
-                           "requirement_scope": deepcopy(scope), "form_creation_confirmed": form_creation_confirmed},
+                           "requirement_scope": deepcopy(scope)},
             "allowed_capabilities": menu, "prompt_rules": rules, "examples": examples}

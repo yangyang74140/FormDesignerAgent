@@ -168,7 +168,7 @@ class PipelineIdleBudgetTests(unittest.IsolatedAsyncioTestCase):
         context.inputs = {"resume_field_clarification": {"pendingId": "existing-pending"}}
         result = await self.agent.analyze_form_requirement(context)
         self.assertEqual(result["output"], context.inputs)
-        for extra in ({}, {"formCreationConfirmation": {}}, {"fieldSelection": {}}):
+        for extra in ({}, {"fieldSelection": {}}):
             context.inputs = {"original_input": "新增字段", "proposal": {"status": "ready"}, **extra}
             if extra:
                 context.inputs["answer"] = {"text": "不应再生成"}

@@ -39,6 +39,72 @@ def define_field(name, label):
 
 
 class ChangeContractTests(unittest.TestCase):
+    def test_original_intent_selects_card_and_corrects_conflicting_mode(self):
+        for empty in (False, True):
+            ctx = context()
+            ctx["canvas"]["isBlank"] = empty
+            if empty:
+                ctx["currentSchema"]["fields"] = []
+            for intent in ("field_change", "form_creation"):
+                with self.subTest(empty=empty, intent=intent):
+                    replace = empty and intent == "form_creation"
+                    work = [define_field("new_note", "备注")]
+                    result = compile_work(work, ctx, "form_fields", "append" if replace else "replace_empty_form",
+                                          request_intent=intent)
+                    self.assertEqual(result["status"], "ready", result)
+                    self.assertEqual(result["presentation"]["kind"], "shared.form-create-confirm" if intent == "form_creation"
+                                     else "shared.form-change-confirm")
+                    self.assertEqual(result["mode"], "replace_empty_form" if replace else "append")
+                    self.assertEqual(result["contractVersion"], "form_agent_proposal.v1" if replace else "form_change_proposal.v1")
+                    self.assertEqual(result["actionVersion"], "1.0" if replace else "form_change_actions.v1")
+                    self.assertEqual(result["actions"][0]["payload"]["target"], {"kind": "root", "index": 0 if empty else 2})
+
+    def test_whole_form_incremental_paths_keep_actions_and_authorization(self):
+        field = define_field("new_note", "备注")
+        update = {"capability": "form.update_component", "slots": {"payload": {
+            "nodeId": "a", "changes": {"label": "新名称"}}}}
+        for kind, work in (("form_fields", [field, change()]), ("form_fields", [field, update]),
+                           ("form_actions", [update]), ("property_changes", [change()]),
+                           ("form_changes", [add(), change(), remove()])):
+            with self.subTest(kind=kind, work=work):
+                result = compile_work(work, kind=kind, mode="replace_empty_form", request_intent="form_creation")
+                self.assertEqual(result["status"], "ready", result)
+                self.assertEqual(result["presentation"]["kind"], "shared.form-create-confirm")
+                baseline = compile_work(work, request_intent="field_change")
+                for key in ("mode", "contractVersion", "actionVersion"):
+                    self.assertEqual(result[key], baseline[key])
+                self.assertEqual(len(result["actions"]), len(baseline["actions"]))
+                for actual, expected in zip(result["actions"], baseline["actions"]):
+                    self.assertEqual(actual, {**expected, "actionId": actual["actionId"]})
+                for missing in ("shared.form-create-confirm", "shared.form-change-confirm"):
+                    ctx = context()
+                    ctx["capabilities"]["supportedPresentationKinds"].remove(missing)
+                    blocked = compile_work(work, ctx, kind, request_intent="form_creation")
+                    self.assertEqual(blocked["status"], "unsupported", blocked)
+                    self.assertNotIn("actions", blocked)
+                    self.assertNotIn("presentation", blocked)
+        ctx = context()
+        ctx["capabilities"]["supportedPresentationKinds"].remove("shared.form-create-confirm")
+        self.assertEqual(compile_work([field], ctx, request_intent="field_change")["status"], "ready")
+
+    def test_mixed_whole_form_does_not_bypass_revision_conflict(self):
+        ctx = context()
+        ctx["executionResult"] = {"status": "conflict"}
+        result = compile_work([define_field("new_note", "备注"), remove()], ctx, "form_fields",
+                              mode="replace_empty_form", request_intent="form_creation")
+        self.assertEqual(result["status"], "unsupported", result)
+        self.assertEqual(result["diagnostics"][0]["code"], "REVISION_CONFLICT")
+        self.assertNotIn("actions", result)
+
+    def test_empty_canvas_missing_fields_still_requests_business_information(self):
+        ctx = context()
+        ctx["currentSchema"]["fields"] = []
+        ctx["canvas"]["isBlank"] = True
+        result = compile_work([], ctx, "form_fields", "replace_empty_form", request_intent="field_change")
+        self.assertEqual(result["status"], "needs_clarification", result)
+        self.assertNotIn("actions", result)
+        self.assertNotIn("准备空白表单", result["question"])
+
     def test_mixed_order_single_source_and_snapshot_isolation(self):
         ctx = context()
         before = deepcopy(ctx)

@@ -255,7 +255,7 @@
 | 原始动作、统一变更、撤销 | 核对本次涉及的直接动作、混合批次、编辑后复验及真实事务历史 | 不能借其他路径绕开属性授权、引用、模式或顺序限制；未涉及路径说明不适用依据 |
 | 宿主应用与消费端展示 | 真实目录、handler、卡片注册／投影、实际安装产物、原子应用和回执与目标契约一致 | 只有获授权才改外部项目；fixture 或源码已修改不等于已接入、已安装或已部署 |
 
-新增属性的知识说明可复用规则 `label/aliases/options/description` 等元数据，不能只把完整业务文档塞给模型。现有字段引导的状态冻结、无表单澄清及说明路径按[动作规范](./specialized-agent-package/specs/actions.md)和[属性规范](./specialized-agent-package/specs/properties.md)执行，不因组件扩展绕过。某路径当前不支持不妨碍记录真实规则，但必须明确该请求的拒绝或澄清行为。
+新增属性的知识说明可复用规则 `label/aliases/options/description` 等元数据，不能只把完整业务文档塞给模型。现有字段引导的状态冻结、同名及结构澄清及说明路径按[动作规范](./specialized-agent-package/specs/actions.md)和[属性规范](./specialized-agent-package/specs/properties.md)执行，不因组件扩展绕过。某路径当前不支持不妨碍记录真实规则，但必须明确该请求的拒绝或澄清行为。
 
 ### 6.5 前置条件只绑定到实际需要的操作
 

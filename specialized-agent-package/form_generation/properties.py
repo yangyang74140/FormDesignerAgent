@@ -21,7 +21,7 @@ from .capability_profile import ResolvedCapabilities
 from .persistence import binding_state
 from .modes import canonical_canvas, require_flow, validate_scope
 from .drafts import set_action_draft
-from .contracts import CHANGE_CONTRACT, CHANGE_KIND, CHANGE_VERSION, change_enabled
+from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, change_confirmation_kind, change_enabled
 from .components import PROPERTY_COMPONENTS, get_component_rules, property_names
 from .components.common import ACCESS as _ACCESS, ACCESS_DEFAULTS as _ACCESS_DEFAULTS, ALIASES as _ALIASES, STORAGE as _STORAGE
 from .components.validation import Rejected as _Rejected, reject as _reject, validate_schema as _schema
@@ -467,8 +467,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
         if kind not in PROPERTY_RESULT_KINDS:
             _reject("UNSUPPORTED_RESULT_KIND", "不支持该属性结果类型。")
         if kind == "property_changes":
-            if not change_enabled(context):
-                _reject("CHANGE_CONTRACT_UNSUPPORTED", "宿主未声明统一变更协议、展示组件及动作版本。")
+            confirmation_kind = change_confirmation_kind(context, begin.get("request_intent"))
             if any(isinstance(item, dict) and item.get("capability") in {"form.property.rule", "form.property.linkage"} for item in items):
                 _reject("PROPERTY_PROTOCOL_UNSUPPORTED", "规则和联动尚无已约定的统一变更协议，暂不支持。")
         elif kind == "property_undo":
@@ -689,7 +688,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             _append_skipped_required(proposal, skipped_required)
             return proposal
         set_action_draft(proposal, actions, mode="append", action_version=CHANGE_VERSION,
-                         kind=CHANGE_KIND, title=begin.get("title", "组件属性修改建议"))
+                         kind=confirmation_kind, title=begin.get("title", "组件属性修改建议"))
         proposal["status"] = "ready"
         _append_skipped_required(proposal, skipped_required)
         return proposal

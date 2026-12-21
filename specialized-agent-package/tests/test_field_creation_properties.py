@@ -321,7 +321,7 @@ class CreationClarificationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "申请说明.*行数"):
             guidance.freeze_draft(draft, host)
 
-    async def test_no_form_requirements_preserve_properties_and_do_not_guess_optional_values(self):
+    async def test_empty_canvas_addition_preserves_properties_and_do_not_guess_optional_values(self):
         clarification = load_fixture_compiler_module("field_clarification")
         from_form = load_fixture_compiler_module("guidance")
         host = context()
@@ -334,7 +334,7 @@ class CreationClarificationTests(unittest.IsolatedAsyncioTestCase):
         state["status"] = "complete"
         result = clarification.compile_collected(state, host)
         self.assertEqual(result["status"], "ready", result)
-        self.assertEqual(result["actionVersion"], "1.1")
+        self.assertEqual(result["actionVersion"], "form_change_actions.v2")
         self.assertEqual(result["actions"][0]["payload"]["props"]["rows"], 5)
         self.assertNotIn("required", result["actions"][0]["payload"]["props"])
 

@@ -320,7 +320,7 @@ class CapabilityProfileTests(unittest.TestCase):
             *({"capability": "form.field.define", "slots": field} for field in fields),
         ]}
         before = deepcopy(context)
-        actions = self.ready(compile_proposal(context, ir, form_creation_confirmed=True))
+        actions = self.ready(compile_proposal(context, ir))
         self.assertEqual([action["action"] for action in actions], ["form.add_component"] * 3)
         self.assertEqual([action["payload"]["props"]["label"] for action in actions], ["姓名", "性别", "兴趣"])
         for action, field in zip(actions[1:], fields[1:]):
@@ -339,17 +339,17 @@ class CapabilityProfileTests(unittest.TestCase):
                 ir = field_ir(mode=mode)
                 ir["plan_items"][1]["slots"].update(
                     component_name="Input.TextArea", properties={"rows": 5, "description": "填写兴趣说明"})
-                result = compile_proposal(context, ir, form_creation_confirmed=True)
+                result = compile_proposal(context, ir)
                 actions = self.ready(result)
                 self.assertEqual(result["actionVersion"], version)
                 self.assertEqual(len(actions), 1)
                 self.assertEqual(actions[0]["payload"]["props"]["rows"], 5)
                 self.assertEqual(actions[0]["payload"]["props"]["description"], "填写兴趣说明")
                 disabled = restrict(deepcopy(context), {"componentCreation": {"atomic": False}})
-                self.refused(compile_proposal(disabled, ir, form_creation_confirmed=True))
+                self.refused(compile_proposal(disabled, ir))
                 old_versions = restrict(deepcopy(context), supportedActionVersions={
                     "form.add_component": ["1.0", "form_change_actions.v1"]})
-                self.refused(compile_proposal(old_versions, ir, form_creation_confirmed=True))
+                self.refused(compile_proposal(old_versions, ir))
 
     def test_real_profile_replacement_keeps_node_permission_and_persistence_gates(self):
         """快照同步授予转换协议，但不能替代节点许可或绕过已保存身份。"""
@@ -747,7 +747,7 @@ class CapabilityProfileTests(unittest.TestCase):
         context = host()
         context["currentSchema"] = {"fields": []}
         context["canvas"]["isBlank"] = True
-        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form"), form_creation_confirmed=True))
+        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form")))
 
     def test_sparse_omissions_and_empty_restrictions_inherit_without_erasing_grants(self):
         baseline = PROPOSAL.normalize_host_context(host())
@@ -923,7 +923,7 @@ class CapabilityProfileTests(unittest.TestCase):
         self.refused(compile_proposal(context, field_ir()), "ACTION_VERSION_UNSUPPORTED")
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
-        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form"), form_creation_confirmed=True))
+        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form")))
 
     def test_property_editing_false_denies_semantics_but_not_creation_or_raw_changes(self):
         context = restrict(host(), {"propertyEditing": {"enabled": False}})

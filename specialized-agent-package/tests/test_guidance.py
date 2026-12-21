@@ -105,7 +105,7 @@ class GuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("answer", result["output"])
 
     async def test_followup_preserves_specialized_waiting_and_pause_checkpoints(self):
-        for marker in ("formCreationConfirmation", "fieldSelection", "completionPending"):
+        for marker in ("fieldSelection", "completionPending"):
             context = self.context()
             context.inputs[marker] = {}
             before = deepcopy(context.inputs)

@@ -1,9 +1,7 @@
 """Source-derived AreaCascader/CustomProgress/PowerPoint public compiler behavior."""
-import base64
 from copy import deepcopy
 import hashlib
 import json
-import lzma
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
@@ -91,9 +89,14 @@ class RegionProgressPresentationTests(unittest.TestCase):
             self.rejected(compile_requests([change(prop, True)], fixture("PowerPoint")), "UNSUPPORTED_PROPERTY")
 
     def test_complete_static_catalog_integrity_and_leaf_paths(self):
-        raw = lzma.decompress(base64.b85decode(AREA._AREA_DATA_B85))
+        catalog, children = AREA._catalog()
+        rows = [(identity, parent, label) for identity, (parent, label) in catalog.items()]
+        raw = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
         self.assertEqual(hashlib.sha256(raw).hexdigest(), "d663133e81396aa0c0b1ef83398d39ee3fc301fe20732addcb361771cdda23b1")
-        rows = json.loads(raw)
+        expected_children = {}
+        for identity, parent, _ in rows:
+            expected_children.setdefault(parent, []).append(identity)
+        self.assertEqual(children, expected_children)
         self.assertEqual(len(rows), 47458)
         self.assertEqual(len({row[0] for row in rows}), 47458)
         records = {identity: parent for identity, parent, _ in rows}

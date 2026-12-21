@@ -30,7 +30,7 @@
 
 ## 2026-12-15 业务澄清触发修复
 
-Agent内部规划强制声明是否需要业务澄清，并校验问题与判断一致；含unsupported工作项仍先完成已结构化的业务问题。组件及续改片段的拒绝／无变更状态若带question，则转为原生澄清并按原题询问，不被属性补值问题替换；回答后原Run继续，保留原始要求、草稿基准及真实能力校验。纯能力缺失且没有业务歧义仍直接拒绝。无表单引导、转换确认和最终应用确认保持原条件，未新增宿主或ai-chat接口。平台外层计划文字不等同等待事件；本地模拟回归不能证明真实模型识别、interrupt.waiting装配、客户端渲染或部署已验收。既有1.3.17 ZIP未包含本次后续源码修改。
+Agent内部规划强制声明是否需要业务澄清，并校验问题与判断一致；含unsupported工作项仍先完成已结构化的业务问题。组件及续改片段的拒绝／无变更状态若带question，则转为原生澄清并按原题询问，不被属性补值问题替换；回答后原Run继续，保留原始要求、草稿基准及真实能力校验。纯能力缺失且没有业务歧义仍直接拒绝。同名澄清、转换确认和最终应用确认相互独立，未新增宿主或ai-chat接口。平台外层计划文字不等同等待事件；本地模拟回归不能证明真实模型识别、interrupt.waiting装配、客户端渲染或部署已验收。既有1.3.17 ZIP未包含本次后续源码修改。
 
 ## 2026-12-14 未应用提案续改与验收
 
@@ -129,7 +129,7 @@ Agent 将 CascaderSelect 隐藏配置 changeOnSelect 的展示名与真实宿主
 
 Agent 1.2.71 接入 PC Flow 的11项真实容器语义，范围及精确存储见[属性规范](../specialized-agent-package/specs/properties.md#表单容器配置1271)。设计器补简单背景、边框面板及渲染；属性与样式最终写根级 `schema.props`／`props.styles`，不改写字段局部配置或建立虚构容器节点。真实执行定义、默认值及 `formConfig` 原子授权通过正式四模式 profile 导出，只有 PC Flow 开放；不逐轮传全目录或第二份配置快照。
 
-复用 `form.update_form_config`，payload 只含 `changes` 的一项完整语义值，含该动作的提案使用 `form_change_proposal.v1`、`form_change_actions.v3`、真实 catalogVersion 和 `shared.form-change-confirm`。与字段／属性混批仍需相应独立授权。同项重复、未知属性、非法值、标题范围缺失／引用本批删除或替换节点时整批拒绝；pure config 可修改空字段的真实 Schema，不创建字段。
+复用 `form.update_form_config`，payload 只含 `changes` 的一项完整语义值，含该动作的提案使用 `form_change_proposal.v1`、`form_change_actions.v3`、真实 catalogVersion 和按业务意图选择的确认卡。与字段／属性混批仍需相应独立授权。同项重复、未知属性、非法值、标题范围缺失／引用本批删除或替换节点时整批拒绝；pure config 可修改空字段的真实 Schema，不创建字段。
 
 ai-chat 将这些动作投影到“表单容器”分组，每项独占一行，按“配置项／变更前／变更后”三列表格展示，只允许按 actionId 勾选，不提供容器值编辑控件。`display.properties` 使用已有 version=1.0 元数据，复合 `valueFormat={kind:"object",fields:[{key,label,valueType,options?,storageKey?}]}`；valueType 为 string／number／boolean／string-array。before 的 flat 样式对象按 storageKey 中文投影，缺项显示未设置；目标值按 key 投影，fieldIds 用真实字段中文名称展示，不让用户填写 JSON 或身份。元数据只用于中文差异，不承担执行校验或复制第二份变更值；容器动作按原值提交，混合批次其它动作保留各自确认规则。
 
@@ -149,7 +149,7 @@ ai-chat 将这些动作投影到“表单容器”分组，每项独占一行，
 
 ## 2026-12-03 新增组件属性与定位诊断
 
-本轮移除新增字段配置的固定七项上限：基础信息之外由 `form.field.define.properties` 表达语义配置，冻结草稿／无表单需求／候选／最终编译均保留。独立 `capabilities.componentCreation` 声明 `component_creation_properties.v1`、`atomic:true` 和 `{append:"form_change_actions.v2",replace_empty_form:"1.1"}`；每组件 `create.properties` 提供 set、真实值 schema 和匹配的已实现 handler。既有节点 properties 和旧 create.writableProps 不替代新授权，基础五键不在语义对象重复。完整规则见[新增语义属性](../specialized-agent-package/specs/actions.md#新增组件语义属性2026-12-03)。
+本轮移除新增字段配置的固定七项上限：基础信息之外由 `form.field.define.properties` 表达语义配置，冻结草稿／候选／最终编译均保留。独立 `capabilities.componentCreation` 声明 `component_creation_properties.v1`、`atomic:true` 和 `{append:"form_change_actions.v2",replace_empty_form:"1.1"}`；每组件 `create.properties` 提供 set、真实值 schema 和匹配的已实现 handler。既有节点 properties 和旧 create.writableProps 不替代新授权，基础五键不在语义对象重复。完整规则见[新增语义属性](../specialized-agent-package/specs/actions.md#新增组件语义属性2026-12-03)。
 
 Host 的 `AgentChatPanel` 显式透传唯一 `formDraftCapabilities.componentCreation/catalogVersion` 与 `components[].creationProperties`，后者深拷贝同轮 create.properties；不从 defaultProps 猜权限。ai-chat 接受1.1／v2新信封且要求catalogVersion，从唯一 add.payload.props 展示全部中文配置摘要；名称等基础编辑、跨类型切换与最终Apply逐项复验目标创建授权和schema，失败保留原草稿，不删除不兼容属性。缺新授权或无法识别的配置禁用Apply。中文条件说明不作代码执行，真实组件联动、基础意图冲突和最终候选由Host再次复验。
 
@@ -267,7 +267,7 @@ ai-chat 沿用现有通用投影，无需新增运行时翻译或改表格；测
 
 用户反馈分钟步长、秒步长、最早／最晚时间及默认值在确认卡显示内部英文。通过 ai-chat 真实 `confirmationGroups` 路径复现：四个专有属性名缺少映射，默认值标题已是中文，但默认值与范围对象仍落入通用 JSON 展示。已在指定本地 ai-chat `src/form/confirmation.ts` 为 TimePicker 补齐“分钟步长／秒步长／最早时间／最晚时间”，复用既有“默认值”名称；默认值模式显示“无／自定义：时间／系统时间”，范围按“关闭／固定值／字段值／动态值：填写时”解释。缺失与关闭分开，未知／非法结构保留原值，不把其他组件的同名属性套用为时间语义。
 
-这是消费端展示修复，原始 property/value、before、dependsOn、选择与桥提交保持不变，不计算系统时间，不修改 Agent、宿主授权或格式保存锁。已有组件属性变更使用 `shared.form-change-confirm`，新建 `shared.form-create-confirm` 仍只接受纯新增；不为显示问题更换协议。需使用更新后的 ai-chat 构建；本地修复不表示已替换宿主安装包或发布部署。
+这是消费端展示修复，原始 property/value、before、dependsOn、选择与桥提交保持不变，不计算系统时间，不修改 Agent、宿主授权或格式保存锁。局部属性变更使用 `shared.form-change-confirm`，整表增量可在 `shared.form-create-confirm` 展示已有字段属性；不为显示问题更换协议。需使用更新后的 ai-chat 构建；本地修复不表示已替换宿主安装包或发布部署。
 
 验证：ai-chat 时间、数字、文本确认投影、真实组件静态渲染、属性桥及展示 kind 六组42项全部通过，新增时间回归3项；`typecheck:form`、`build:all`、改动文件定向格式检查及 UI 检测通过。全仓 `format:check` 仍报两份未修改 JSON（blank-canvas-context.json、component-list-test.json）的既有问题，本次不顺带修复。未进行浏览器、真实模型或宿主安装／应用验收。
 
@@ -321,9 +321,9 @@ ai-chat `src/form/confirmation.ts` 补齐“禁止手工编辑、隐藏标题、
 
 ## 2026-11-25 PC 双确认接入补充
 
-本节规定当前唯一可写契约。能力协商后的新建输出 `form_agent_proposal.v1` / `1.0` / `replace_empty_form` / `shared.form-create-confirm`，只接受纯新增。已有表单变更输出 `form_change_proposal.v1` / `form_change_actions.v1` / `append` / `shared.form-change-confirm`，支持既有字段动作和 form.apply_property_change；属性动作只定位已有节点。新节点属性由合法新增 props 表达。
+本节规定当前唯一可写契约。空表整表纯字段新增使用 `form_agent_proposal.v1` / `1.0` 或 `1.1` / `replace_empty_form` / `shared.form-create-confirm`，只接受纯新增。增量使用 `form_change_proposal.v1` / `form_change_actions.v1`（语义新增 v2，含容器 v3）/ `append`，整表推荐展示 `shared.form-create-confirm`，局部操作展示 `shared.form-change-confirm`，支持既有字段动作和 form.apply_property_change；属性动作只定位已有节点。新节点属性由合法新增 props 表达。
 
-统一变更仍须同时具备 form_change_proposal.v1、shared.form-change-confirm 与 form_change_actions.v1；新建仍须 shared.form-create-confirm 与新增动作 1.0。form_context.v2 从 profileRef 对应的已核验基线恢复这些静态声明，并受本轮 restrictions 收窄；请求不再逐轮传协议列表或顶层动作版本。缺少或收窄必需能力时所有可写路径明确拒绝，不回退旧纯路径与旧注册组件。target.schemaId/baseRevision 必需，formId 适用时保留；仅含属性时要求 catalogVersion。query/undo 继续走独立专用路径；属性 rule/linkage 尚无新协议，明确拒绝。
+统一变更仍须同时具备 form_change_proposal.v1、shared.form-change-confirm 与 form_change_actions.v1；整表增量额外要求 shared.form-create-confirm；空表替换须该 kind 与新增动作 1.0，扩展版本另行授权。form_context.v2 从 profileRef 对应的已核验基线恢复这些静态声明，并受本轮 restrictions 收窄；请求不再逐轮传协议列表或顶层动作版本。缺少或收窄必需能力时所有可写路径明确拒绝，不回退旧纯路径与旧注册组件。target.schemaId/baseRevision 必需，formId 适用时保留；含属性、语义新增或容器动作时要求 catalogVersion。query/undo 继续走独立专用路径；属性 rule/linkage 尚无新协议，明确拒绝。
 
 UI 按同一节点聚合多个 actionId，分组按需显示；编辑、选择和删除建议始终作用于唯一 actions 草稿，展示次序不改变执行次序。一次提交 `{proposal}`，独立 applyRequestId，一次原子应用和撤销帧；不能拆成两次 bridge.apply。SDK/宿主需要识别新增契约与版本并对完整批次复验，Agent 本地测试不代表外仓已接通。
 
@@ -431,7 +431,7 @@ flowchart TD
 | 位置 | 约束 |
 | --- | --- |
 | proposal 顶层 | mode、actionVersion、actions；保留 proposalId、requestId、target、summary 等元数据，schemaVersion 可选 |
-| 普通修改 presentation | 仅 kind/title；新建使用 shared.form-create-confirm，已有表单变更使用 shared.form-change-confirm |
+| 普通修改 presentation | 仅 kind/title；整表推荐使用 shared.form-create-confirm，局部操作使用 shared.form-change-confirm |
 | 每条 action | actionId、action、payload、dependsOn: actionId[]、display.selectedByDefault: boolean |
 | 属性变更前置条件 | preconditions.before={exists,value?}，从生成快照读取；exists=false 不带 value |
 | 派生说明 | 可选 display.effects: string[]；仅解释处理器派生影响，不携带新值副本或执行表达式 |
@@ -455,13 +455,17 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 没有 SDK 澄清入口时 Agent 保留非执行 question/choices 或 clarificationOptions，客户端可以展示但不能编造 interrupt_id。首次回答后仍有关键歧义时本次实现返回 needs_clarification，不自动无限追问。客户端布局、推荐标记及四项卡片渲染仍须 ai-chat 实施核验；本仓库未修改该项目。接口标记 resolve 为“部分可用”，发布前必须联调真实等待、其他文本、取消、重连恢复和过期 revision。
 
-### 无表单实例时先确认生成
+### 空表单与同名字段
 
-当前宿主已约定 `currentSchema.fields=[]` 且 `canvas.isBlank=true` 表示无表单实例；已有字段时保留原增删改路径。无表单而请求新增/修改/删除字段，Agent 先通过原生等待输出“先准备空白表单，再添加字段 / 取消”，不立即返回应用卡。2026-11-27 用户修订：确认只准备非执行空白草稿，不立即创建真实表单。随后一题一轮补齐名称→具体组件类型→当前可新增属性；缺失或模糊继续追问，不猜 Input/required=false，不重跑模型。信息充足才返回已有新建确认卡。取消以 no_change 结束；暂停保留 fieldClarification；选“剩下稍后编辑”只省略可选值，核心名称/类型及真实选项缺失仍不生成。未开放到新增七槽位的上传、数字范围/单位、长度、日期时间等要求明确拒绝，不因属性编辑支持便假设可用于新增。
+进入设计器即已有表单，`currentSchema.fields=[]` 表示空表单。空表局部新增直接走 append + change；整表推荐用 create，非空画布也只做 append。即使处理同名后只剩属性修改，整表意图不变。续改继承原模式和卡片。详见[动作规范](../specialized-agent-package/specs/actions.md#空表单与同名字段)。
 
-业务输出标识为 `clarificationKind=form_creation_required`，等待 key 为 `form_creation_confirmation`。ai-chat 仍只根据真实 interrupt 的 ID、轮次、actions 和 input_enabled 提交原生 selected 答案：create-form 或 cancel；自由文本不授权创建。后续 SDK 单题 request 使用 max_rounds=128 和确定性轮次 key，每次只提交当前题答案；不可在点击第一道确认后关闭原 Run 订阅，也不可把新 interrupt 当成最终输出。没有 SDK 时保留非执行引导，确认或收集期间宿主快照变化则拒绝旧确认。最终提案仍需通过现有 shared.form-create-confirm 和宿主复验；本仓库实现不代表 ai-chat、平台或设计器已部署。
+两类新增遇到真实同名字段都先走平台原生 `interrupt.waiting`。Agent 请求普通 `request_group`，稳定组键不带 `:inline`。接入时核对外层 `actions:["answer","cancel"]`、`clarification.input_enabled:true` 和 `clarification.group={key,questions}`。每题含 `id`、`question`、`options:[{id,label,description?}]`，`options_mode:"flat"`、`selection_mode:"single"`、`allow_free_text:true`、`input_enabled:true`。候选为保留已有、更新已有、新增同名；输入框不是第四个选项。只在 `current_round < max_rounds` 时允许文字，末轮禁止文字。
 
-暂停或轮次耗尽输出 `clarificationKind=field_metadata`、`fieldClarification`，消费端需保留整份非执行 proposal 供恢复，并明确没有创建真实表单。可在新请求业务输入使用 `{resume_field_clarification: 上次proposal}`；Agent 校验除 requestId 外的宿主快照并重新原生确认，再继续已知值之后的问题。这不是新增平台 invoke 参数、事件或 SDK 方法；调用者仍通过既有用户输入通道传递业务对象，消费端编辑器/UI 接入需单独实施。中途新需求先提示完成还是暂停，queuedRequests 仅待处理，当前仓库不自动替消费端发新 Run 或执行它们。最终 ready 不携带字段半成品副本。
+沿原中断回复 `{kind:"group",group_key,round,answers:[...]}`。每条含 `question_id`，并按 `kind:"selected"` 提供 `selected_option_id` 或按 `kind:"text"` 提供 `text`。按题号而非数组顺序关联；核验组键、轮次、题号完整性和候选。更新多个同名目标之一时须再选择具体字段。改名后重新检查同名，不能以回答代替应用确认。保持原 Run 订阅，字段结构缺口继续补齐，未完成时不交付部分提案。
+
+ai-chat 与设计器已在本地源码适配 append 双卡，共用原提交桥接与原子复验。整表推荐及局部新增均须点击应用；非空画布不得替换。设计器安装的 `@react/ai-chat 0.1.26` 尚缺草稿事件及回调类型，须更新构建产物后验证真实等待事件、恢复、应用与撤销，不能据源码推定已部署。
+
+暂停或轮次耗尽输出 `clarificationKind=field_metadata`、`fieldClarification`，消费端需保留整份非执行 proposal 供恢复，并明确尚未应用变更。可在新请求业务输入使用 `{resume_field_clarification: 上次proposal}`；Agent 校验除 requestId 外的宿主快照，再继续已知值之后的问题。这不是新增平台 invoke 参数、事件或 SDK 方法；调用者仍通过既有用户输入通道传递业务对象，消费端编辑器/UI 接入需单独实施。中途新需求先提示完成还是暂停，queuedRequests 仅待处理，当前仓库不自动替消费端发新 Run 或执行它们。最终 ready 不携带字段半成品副本。
 
 ### 默认表单业务域与前置澄清（Agent 1.2.35）
 
@@ -469,7 +473,7 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 先前 append 仍保留公共意图集合，未命中 form_design 时可能进入公共表格生成及其前置问题。1.2.35 改用 SDK replace 声明只提供表单主意图集合，并将领域规则传入人设、委派、family、intent、Plan 和 Native Capability。仅凭 UI 中“需求分析／问题澄清”标题不能证明具体由哪一层产生问题；应核对本次 Run 的实际意图、输出策略和 PREPARE_STEP 是否已开始。`pipeline.step.aborted` 是另一路编译失败，不能将两者混为同一原因。
 
-开发指南仅说明 replace 的注册／builder-local 支持，未承诺真实平台 Run E2E；本仓库使用 SDK 替身验证注册和业务等待链路，不能替代真实模型及消费端验收。上线检查三种动词都落在 form_design/design_form 和原表单 Pipeline，字段澄清进入原生 interrupt、回答后产生唯一提案；已明确字段不重复问、无表单字段操作仍需原确认。若 Pipeline 前已出现域外问题，需平台修正其意图／Plan 澄清行为，不在 ai-chat 隐藏问题冒充修复，也不新增 SDK 参数。完整范围见 [Agent README](../specialized-agent-package/README.md#默认表单业务域1235)。
+开发指南仅说明 replace 的注册／builder-local 支持，未承诺真实平台 Run E2E；本仓库使用 SDK 替身验证注册和业务等待链路，不能替代真实模型及消费端验收。上线检查三种动词都落在 form_design/design_form 和原表单 Pipeline，字段澄清进入原生 interrupt、回答后产生唯一提案；已明确字段不重复问、空表新增不要求创建实例、同名先澄清。若 Pipeline 前已出现域外问题，需平台修正其意图／Plan 澄清行为，不在 ai-chat 隐藏问题冒充修复，也不新增 SDK 参数。完整范围见 [Agent README](../specialized-agent-package/README.md#默认表单业务域1235)。
 
 ### 生成提案前补齐结构（Agent 1.2.36）
 
@@ -489,7 +493,7 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 1.2.17 增加前置分类与一次修复：普通未分类澄清须先判定真实意图，字段新增缺草稿时修复成完整候选；上下文缺失或修复仍无效则失败，不发空选项字段问题。语义未定的候选可同时修改名称、控件及有依据属性，独立属性组保留；显式 unset 及整批复验防止跨控件残留被静默丢弃。修复在等待前完成，SDK 参数和平台事件均不变。
 
-本仓库已实现：已有表单新增字段组合的冻结草稿、仅歧义槽位分组、候选 ID 到结构化 patch 的映射、整组原子合并和复验、直接字段编译、版本防旧答案、保留确认值与本轮回退。1.2.41 增加字段标题与类型的同组自定义表单；消费端渲染需要 ai-chat 配套实现，并非仅上传插件即可改变控件。完整业务结构及允许的槽位键见[字段槽位草稿](../specialized-agent-package/specs/actions.md#字段槽位草稿)。
+本仓库已实现：新增字段组合的冻结草稿、仅歧义槽位分组、候选 ID 到结构化 patch 的映射、整组原子合并和复验、直接字段编译、版本防旧答案、保留确认值与本轮回退。1.2.41 增加字段标题与类型的同组自定义表单；消费端渲染需要 ai-chat 配套实现，并非仅上传插件即可改变控件。完整业务结构及允许的槽位键见[字段槽位草稿](../specialized-agent-package/specs/actions.md#字段槽位草稿)。
 
 真实平台 SDK 使用 `clarification.request/request_group`，支持 id/label/description 及 options_mode=tree 的 children/selectable；不支持自定义 payload/slot_key、条件表单、按钮布局、更新草稿事件或原生回退参数。本实现不向 SDK 增加参数：每题对应一个歧义槽位，Agent 内部检查点保存 patch。必须整组显式提交，不能仅提交第一题或把点击一个选项当作整组回答。用户题面不拼接 prefill/reason、内部槽位键或字段 JSON；外层流程大标题始终保留“问题澄清”。
 
@@ -668,7 +672,7 @@ clear/unset/reset 不携带 value。标题不能清空；已有字段 name 不�
 
 ### 7.1 字段新增
 
-在当前根列表第 2 个下标插入“监护人”，保留已有组件。已有表单变更必须协商 form_change_actions.v1；schemaVersion 仍仅是画布元数据。
+在当前根列表第 2 个下标插入“监护人”，保留已有组件。本例协商 form_change_actions.v1；schemaVersion 仍仅是画布元数据。
 
 ```json
 {
@@ -949,7 +953,7 @@ Agent、ai-chat、宿主分别升级，不能用 Agent 包版本替代能力协�
 
 ### 动作版本隔离
 
-新建固定使用已授权的 1.0；已有表单变更固定使用三项能力协商后的 form_change_actions.v1。撤销保留独立 form_property_actions.v1 授权。capabilities 的版本键存在时优先且空值不回退，缺省才读 context 顶层。schemaVersion 仅是可选画布元数据。
+空表替换使用 1.0／1.1；增量按动作协商 form_change_actions.v1／v2／v3。撤销保留独立 form_property_actions.v1 授权。版本来自本轮 profile 及收窄限制，不回退网络顶层。schemaVersion 仅是可选画布元数据。
 
 ## 端与布局模式（2026-11-27）
 

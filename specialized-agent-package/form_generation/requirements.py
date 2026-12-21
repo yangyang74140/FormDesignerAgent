@@ -171,7 +171,7 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             "自然语言新增选项字段未指定具体组件时，范围须包含按数量推荐的组件；候选数量尚待生成时同时加载Radio.Group和SelectSingle。明确多选只加载对应多选组件候选。已有字段修改仍使用真实节点类型，不按数量转换组件。",
             "先结合原始需求、当前问题和回答判断资料来源。普通自然语言生成审批表、追加审批字段或回答全部，不表示引用Excel；表、表单、字段、全部及上传附件组件都不是已上传Excel的证据。未引用Excel资料且无冻结excel_source时省略整个excel_source，继续分析业务需求，不索要文件、工作表、表头行或字段范围。用途不明确交由后续场景澄清，不能改成附件问题。clarification_answer中的全部只指当前问题已列出的业务候选；所指不明继续业务澄清，不扩展为全部工作表。",
             "仅当用户明确要求根据Excel资料生成／新增字段、当前需求明确引用平台实际装配的Excel材料，或original_request中已有冻结的excel_source时，才提供excel_source。“根据表格中的数据追加字段”在实际引用本轮XLSX附件时同样适用，不要求用户重复说Excel或文件名。只使用本轮实际装配的附件原文／表格或冻结材料，不虚构文件、工作表、单元格或SDK读取方法。仅在此附件需求成立后，只有摘要、看不到表格、来源位置缺失、未提供所引用的文件或解析失败才使用status=unavailable，并用question说明具体原因；不能忽略已引用资料后按普通需求生成。",
-            "excel_source是本次内部能力的槽位，不是平台附件接口。request_intent按用户语义取form_creation或field_change，不因画布为空自动改成新建。首期只从选定表格新增字段；用户另有当前无法表达的修改、属性覆盖、复杂布局等要求时status=unsupported，具体说明，不静默遗漏。",
+            "设计器始终有表单，空画布就是空表单。整表推荐（如新建学生表）是form_creation，局部新增或修改是field_change，不能按画布是否为空判断。保留同名新增项交原生冲突澄清，不自行跳过、替换或改名。excel_source是本次内部能力的槽位，不是平台附件接口。首期只从选定表格新增字段；用户另有当前无法表达的修改、属性覆盖、复杂布局等要求时status=unsupported，具体说明，不静默遗漏。",
             "只支持字段说明表field_spec和首行为字段标题的数据表data_table。file_name和sheet_name来自真实材料，header_row为1起始Excel行号，start_column为1起始列号（A=1），从A列开始可省略。字段说明表前的注意事项不是表头，须定位真实标题行；原生展示的index/Unnamed不冒充工作表真实列。columns逐列复制完整表头；rows保留原始单元格、空格位和空行位置，不以推测值替换原文，不提前把说明、选项、必填转换为配置。公式、宏和外部链接不执行，嵌套结构和填写模板不伪装为数据表。",
             "字段说明表须读取全部选定字段行；工作表末尾仅有格式的纯空白行不属于字段定义范围，不把它们复制成数百行材料，但字段范围内的空行位置仍保留。数据表须读取完整表头，rows最多提供5条原始样本，只用于辅助判断类型。complete只表示完整表头及全部字段定义已读完，数据记录可采样；范围已确定但实际内容未读全时complete=false，交由代码阻断，不以needs_clarification让用户再次确认已知范围；没有足够结构填写材料则status=unavailable，question说明缺失内容。不取前20个字段假装完整。",
             "多工作表或多个表格且用户未明确范围时status=needs_clarification，用question询问要使用哪个工作表／表格；不默认第一张，不擅自合并或去重。明确选定多个表格时excel_source使用file_name、complete和tables，tables按选定工作表及区域原顺序逐项保留sheet_name/table_kind/header_row/complete/columns/rows及可选start_column/type_hints，不同时填写顶层单表范围，所有选定表格按实际字段数量完整提取，不因旧Pipeline槽位截断。任一表格有缺口都不能输出部分ready。",
@@ -187,7 +187,7 @@ async def analyze_requirements(step_context: Any, host: Mapping[str, Any], user_
             "保留所有明确要求，未知组件或属性也原样列入范围供后续拒绝，不因未支持而省略。不要把规则范围选择当作属性授权或用户确认。",
             "properties是本轮需要读取的组件语义规则，不是用户原文提到的所有名词或写入清单。明确保持不变的配置不因被提及就成为修改要求；只有本次操作确需读取的依赖才加载其规则。保存状态、入库状态、已有真实来源、没有默认值公式等属于目标前置条件，从完整快照及节点策略核验，不伪造同名可写属性。面板开启单选须按该真实组件索引归一，AssociateProcess使用multiple，不同时编造single；原始需求与保留约束仍完整交给后续生成和编译。",
             "新建选择需求涉及的实际组件；存在组件歧义时包含合理候选，不默认给所有请求加载全部组件。已有修改根据真实节点类型选择，不按标题猜类型。",
-            "已有画布上只要求新增字段但未说明标题和类型时，可以留空组件范围。后续仅在字段澄清草稿中使用本轮可新增的基础组件作为候选，不能直接生成新增动作。",
+            "只要求新增字段但未说明标题和类型时，可以留空组件范围。后续仅在字段澄清草稿中使用本轮可新增的基础组件作为候选，不能直接生成新增动作。",
             "现有字段标题/必填/选项等也列入properties。复制源的组件与来源属性也列入properties。复制源、关联父字段、时间/编号引用源、相对位置锚点、待删除/移动/转换节点均列入node_ids；不要只保留当前选中节点。",
             "proposal_kinds 按原始完整需求选择：新增字段为form_fields；删除、移动、转换、原始动作及表单容器配置为form_actions；已有节点语义属性修改或复制为property_changes；当前值查询为property_query；撤销为property_undo；规则说明为component_description。混合请求列出全部种类或用form_changes，不确定时省略该项。只有完整需求仅修改已有节点语义属性时才单独填写[property_changes]，不能根据properties非空、节点数量或选中组件推断，也不能把新增属性、转换、独立校验规则或联动归为纯属性修改。该范围只减载，不授予任何宿主能力。",
             "仅询问有哪些组件或属性的规则、含义时使用 knowledge_only=true；说明范围不授权读取当前值。",
@@ -292,14 +292,14 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
                                    "proposal.no_change", "form.property.change"}
                     or (capability == "proposal.begin" and isinstance(slots, dict)
                         and slots.get("result_kind") != "property_changes")
-                    or (isinstance(slots, dict) and set(slots) & {"field_draft", "field_requirements", "scenario_options"})):
+                    or (isinstance(slots, dict) and set(slots) & {"field_draft", "scenario_options"})):
                 raise ValueError("本轮仅加载已有组件属性修改规则，不能生成其他操作或丢弃混合需求。")
     if scope.get("knowledge_only"):
         if any(item.get("capability") not in {"proposal.begin", "proposal.unsupported", "proposal.no_change", "proposal.needs_clarification", "form.component.describe"} for item in items if isinstance(item, dict)):
             raise KnowledgeScopeMismatch("知识说明范围不能生成画布操作或当前值查询。")
         if any(item.get("capability") == "proposal.begin" and item.get("slots", {}).get("result_kind") != "component_description" for item in items if isinstance(item, dict)):
             raise KnowledgeScopeMismatch("知识说明范围只能编译component_description。")
-        if any(set(item.get("slots", {})) & {"field_draft", "field_requirements"} for item in items if isinstance(item, dict)):
+        if any("field_draft" in item.get("slots", {}) for item in items if isinstance(item, dict)):
             raise KnowledgeScopeMismatch("知识说明范围不能冻结可写字段草稿。")
     nodes = node_index(context.get("currentSchema", {}))
     allowed_nodes = set(scope["node_ids"])
@@ -389,11 +389,6 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
                     if isinstance(option, dict) and isinstance(option.get("patch"), dict):
                         index = group.get("field")
                         require_draft_component(option["patch"], index if group.get("slot") == "semantics" and type(index) is int else None)
-        requirements = slots.get("field_requirements", {})
-        if isinstance(requirements, dict):
-            for field in requirements.get("fields", []):
-                if isinstance(field, dict):
-                    require_component(field.get("component_name") or default_choice_component(field))
         if capability not in {"form.property.change", "form.property.query"}:
             continue
         from .properties import _target
