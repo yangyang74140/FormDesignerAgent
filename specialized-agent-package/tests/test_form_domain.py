@@ -21,6 +21,8 @@ class FormDomainTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())
         builder.use_replace_intent.assert_called_once_with(families=[builder.intent_family.return_value])
+        builder.use_plan.assert_called_once_with(
+            plan_template_key="standard_generation", strategy="intent_family", enabled=False)
         builder.use_append_intent.assert_not_called()
         builder.use_generic_intent.assert_not_called()
         family = builder.intent_family.call_args.kwargs

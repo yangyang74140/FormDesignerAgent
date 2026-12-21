@@ -88,6 +88,12 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         steps = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
         self.assertEqual(next(iter(steps)), "form_work_plan")
         self.assertEqual(list(steps)[-1], self.agent.FORM_PROPOSAL_STEP)
+        self.assertEqual(steps["form_work_plan"]["title"], "梳理本次表单需求")
+        self.assertEqual(steps["form_work_process"]["title"], "整理字段配置")
+        self.assertEqual(steps["form_work_assemble"]["title"], "检查整份方案")
+        self.assertEqual(steps[self.agent.FORM_PROPOSAL_STEP]["title"], "整理方案结果")
+        self.assertEqual(steps["form_work_plan"]["running_title"], "正在梳理本次表单需求")
+        self.assertEqual(steps["form_work_assemble"]["completed_title"], "方案检查完成")
         self.assertEqual(steps["form_work_plan"]["input_from"], "original_input")
         self.assertIn("form_work_assemble", steps)
         self.assertNotIn(self.agent.PREPARE_STEP, steps)
@@ -223,7 +229,11 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         properties = kwargs["input_data"]["host_context"]["capabilities"]["components"]["Input"]["properties"]
         self.assertEqual(properties["size"]["label"], "组件尺寸")
         self.assertEqual(properties["textLengthLimit"]["label"], "显示计数器")
-        self.assertIn("标准中文名", " ".join(kwargs["prompt_rules"]))
+        prompt_rules = " ".join(kwargs["prompt_rules"])
+        self.assertIn("标准中文名", prompt_rules)
+        self.assertIn("收到 applied 回执后按真实结果简洁回答", prompt_rules)
+        self.assertIn("纯移动ready提案只简洁说明字段和目标，不附加等待应用、尚未生效或要求点击确认的状态", prompt_rules)
+        self.assertIn("不提前声称移动已完成；实时消费端仅在符合门禁时自动应用", prompt_rules)
         self.assertNotIn("# 属性规则与宿主授权", str(kwargs))
         self.assertNotIn("## Input 全量属性映射", str(kwargs))
 

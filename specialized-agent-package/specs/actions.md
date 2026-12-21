@@ -177,6 +177,8 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 目标身份的既有输入接受 nodeId/fieldId/useSelection；编译器须将选择解析并固定到真实节点，应用不能改绑到当前 selection。读取 containerId 的既有辅助逻辑不表示开放容器操作。`changes` 是既有 update 动作 payload 内的属性映射，不是第二份执行动作数组。
 
+逐组件工作流中，明确为 `form_actions` / `form.remove_component` 且无属性、无引用的工作项，在前置目标解析后直接以冻结的字符串 `node_id` 构造 `slots.payload.nodeId`，不再调用片段模型。节点不存在或规划提供的原始字段标题与节点不符时阻断，不回退到当前选中项。此路径复用片段范围检查、检查点和整批编译；同批其他工作项照常处理。删除未应用建议仍走草稿续改。
+
 新增不分配持久化 ID。clientRef 以小写字母开头，后续只允许小写字母、数字、下划线或连字符，必须唯一并原样保留；它是新节点身份，不是复选框 ID。字段定义路径进一步校验 label、业务 name、唯一 name/clientRef、选项 label/value、数量和总字段数；通用原始新增路径的既有校验深度不同，不能据此宣称已完成全部语义检查。
 
 字段生成、原始新增和转换要求组件在本轮已解析能力目录中。网络仅接受 `form_context.v2` 的 `profileRef` 与可选稀疏restrictions，不再传components、处理器或动作版本表；编译器按当前canvas选择包内真实设计器profile并应用仅收窄限制，未知引用或扩权拒绝。详见属性规范；普通规则登记不等于已核验profile授权。生成、原始新增、属性/选项更新要求profile中明确且非空writableProps，不接受editableProps别名。新增独立读取create及create.writableProps，缺失／本轮删除不回退根目录；属性/选项更新只读取原始writableProps。每轮必须完整最新画布及未保存改动，profile不缓存画布事实。
@@ -207,9 +209,11 @@ root若显式带index，使用**先移除源后的列表**下标，范围0至原
 
 组件片段才在 `form.move_component` 的 `slots.payload` 中提供 `nodeId` 和 `target`，另用 `form.property.change` 表达互不冲突的语义属性修改。Python 推导混合类型 `form_changes` 并整批编译；重复move、同属性重复写、删除锚点、其他生命周期重叠或无法证明位置安全的混合结构均整批拒绝。move和属性混合不得抽出move提前执行。
 
-**消费端执行例外**：当前实时invocation完整成功后，若提案是完整纯move、diagnostics空、默认全选且未取消选择、非baseProposalId续改，所有身份真实唯一，并且宿主本地 `formDraftCapabilities.autoApplyMoves=true`，ai-chat沿现有Apply回调提交唯一整份proposal一次，无需再次点击。该标记缺省false，不是Agent网络静态授权。历史／刷新／旧Run／重复事件／失败／不明完成状态／同轮多份提案均不自动执行；新增、混合或实质未纳入诊断仍确认应用。自动与手动均使用原revision／权限／引用／依赖／候选复验、幂等、原子提交及一步撤销，保存独立。
+**消费端执行例外**：当前实时invocation完整成功后，若提案是完整纯move、diagnostics空、默认全选且未取消选择、非baseProposalId续改，所有身份真实唯一，并且宿主本地 `formDraftCapabilities.autoApplyMoves=true`，ai-chat沿现有Apply回调提交唯一整份proposal一次，无需再次点击，也不调用`shared.form-change-confirm`提案渲染器。流式阶段不闪现确认卡，执行中与回执后直接展示同一会话模型的状态／真实结果，不改Agent的presentation、唯一actions或Apply协议。该标记缺省false，不是Agent网络静态授权。历史／刷新／旧Run／重复事件／失败／不明完成状态／同轮多份提案均不自动执行；新增、混合或实质未纳入诊断仍确认应用。自动与手动均使用原revision／权限／引用／依赖／候选复验、幂等、原子提交及一步撤销，保存独立。
 
-Agent生成阶段摘要仅说明已准备、尚未移动或创建，不伪造成功。纯移动最终顺序已满足时返回无actions的no_change；宿主竞态复验发现无变化返回rejected、code=NO_CHANGE且不写事务，聊天中性展示无需移动。真实成功才透传receipt.message/appliedActionIds，按最终顺序总结“已将姓名移动到……之后／表单最后”，并说明未保存；失败保持真实原因，不能用模型summary覆盖失败回执。具体三端接入与证据见[接入说明](../../doc/ai-chat-property-edit-integration.md#字段位置移动接入与验收)。
+Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期位置，不预报成功，也不要求再次点击确认。按节点身份匹配，仅合并目标相同且最终相邻的字段；按最终顺序列名，不改写 `actions` 的执行顺序。例：依次把姓名、电话插到同一个“部门”之后，第二次插入更靠近锚点，摘要为 `将“电话”、“姓名”依次移动到“部门”之后。` 不同去向分别说明，例如 `将“姓名”移动到“班级”之前，“电话”移动到表单最后。` 相对位置须与整组紧邻，末尾须在物理根列表末端；若后续动作改变了位置关系，或目标是显式下标，按最终位置或范围说明。
+
+符合自动执行门禁的移动成功后，聊天以真实宿主回执为准，只显示一次实际结果，不再并列展示提案、等待确认或保存提醒。纯移动最终顺序已满足时返回无 actions 的 `no_change`；宿主竞态复验发现无变化返回 `rejected`、`code=NO_CHANGE` 且不写事务，聊天中性展示无需移动。失败保持真实原因，不能用模型 summary 覆盖失败回执。具体三端接入与证据见[接入说明](../../doc/ai-chat-property-edit-integration.md#字段位置移动接入与验收)。
 
 ### 新增组件语义属性（2026-12-03）
 

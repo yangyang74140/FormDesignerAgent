@@ -583,7 +583,8 @@ async def _generate_scoped_proposal(step_context: Any, host_context: Mapping[str
             "首期不生成容器、槽位或 Grid 目标；最终只返回 actions 草稿，presentation 只声明注册 kind 和标题。新增或混合修改确认后才由宿主应用；已有字段完整纯移动按本地实时消费门禁交宿主复验执行，Agent不直接替换画布或保存、不提前报成功。",
             "字段类型转换使用单条 form.convert_component，payload={nodeId,componentName,props}；props 使用目标组件语义属性名，不能写 name、ID、sourceFieldId 或复制旧 props。入库状态仅以宿主真实字段props.sourceFieldId为准，有效值时禁止转换，也禁止用删除加新增绕过；缺失或空值表示未入库，非法绑定值拒绝。仅 componentConversion 明确声明 component_replacement.v1、atomic=true 且节点 canConvert=true 时生成替换。除数据库字段名称name和受保护身份外，同名语义属性由Python读取真实快照并按目标规则迁移，包括兼容的静态默认值；不猜值、不把完整旧props传入模型IR。选项为真实label/value，单选和多选类转换必须经原生问题澄清确认，模型不得自行声明已确认或跳过引导。转多行文本未定行数时由Python询问3、4、6及稍后手动更新；其他迁移歧义继续业务补齐，仅可选配置可明确延期，核心标题、类型及真实选项不能跳过。全部目标属性通过整批校验后交付不可拆分的替换提案，仍须用户另行确认应用；类型不变走普通属性修改。",
             "规则和公式只能引用真实字段或本批 clientRef，不得生成 SQL、eval、JavaScript 或未注册函数。",
-            "executionResult 为 applied 前只能说已生成提案；applied 也不能声称已保存。conflict 时必须刷新上下文。",
+            "executionResult 未确认 applied 前不能声称画布已改变。收到 applied 回执后按真实结果简洁回答；纯字段移动可直接确认移动完成，避免重复提案准备、执行步骤、版本或与当前结果无关的状态。applied 不代表已保存；conflict 时必须刷新上下文。",
+            "最终回复以本轮 form_proposal 的 status、summary、question 和 diagnostics 为准；ready 提案中的字段名称和目标已由本轮完整快照校验，不得再说缺少名称、无法确认目标或要求用户重复确认。纯移动ready提案只简洁说明字段和目标，不附加等待应用、尚未生效或要求点击确认的状态，也不提前声称移动已完成；实时消费端仅在符合门禁时自动应用，成功后按真实回执简洁确认。新增字段和其他ready提案仍按实际应用状态说明下一步。",
             "不要虚构组件、属性、事件、函数、接口、人员 ID、地区编码或数据库字段。",
         ],
         examples=property_request["examples"] if property_request else [
@@ -999,7 +1000,7 @@ def register_agent(context: Any) -> None:
         intents=[design_intent],
     )
     builder.use_replace_intent(families=[form_family])
-    builder.use_plan(plan_template_key="standard_generation", strategy="intent_family", enabled=True)
+    builder.use_plan(plan_template_key="standard_generation", strategy="intent_family", enabled=False)
     builder.output_structured(kind="form_proposal", schema=FORM_PROPOSAL_CONTRACT, schema_version="1")
     steps = register_component_workflow(builder, domain_rule=FORM_DOMAIN_RULE, deliver=_deliver_proposal)
     builder.output_pipeline(

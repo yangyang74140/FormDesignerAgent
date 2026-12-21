@@ -104,6 +104,135 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 return result
         return result
 
+    def test_pipeline_progress_copy_uses_business_language(self):
+        builder = MagicMock()
+        builder.pipeline_step.return_value = builder
+        workflow.register_component_workflow(builder, domain_rule="仅处理表单业务。", deliver=AsyncMock())
+        registrations = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
+
+        self.assertEqual(registrations[workflow.WORK_PLAN_STEP]["title"], "梳理本次表单需求")
+        self.assertEqual(registrations[workflow.PROCESS_STEP]["title"], "整理字段配置")
+        self.assertEqual(registrations[workflow.ASSEMBLE_STEP]["title"], "检查整份方案")
+        self.assertEqual(registrations[workflow.FORM_PROPOSAL_STEP]["title"], "整理方案结果")
+        self.assertEqual(registrations[workflow.PROCESS_STEP]["running_title"], "正在整理字段配置")
+        self.assertEqual(registrations[workflow.ASSEMBLE_STEP]["completed_title"], "方案检查完成")
+        self.assertTrue(all("骨架" not in entry["title"] and "子编排" not in entry["title"]
+                            for entry in registrations.values()))
+
+    def test_progress_summaries_name_real_business_operation_and_status(self):
+        previous = {"items": [{"itemId": "move-name", "operation": "form_actions", "label": "姓名",
+                               "capability": "form.move_component", "completedGroups": 0, "status": "pending"}]}
+        updated = {"items": [{"itemId": "move-name", "operation": "form_actions", "label": "姓名",
+                              "capability": "form.move_component", "completedGroups": 1, "status": "complete"}]}
+        self.assertEqual(workflow._work_summary(previous, updated), "正在处理“姓名”字段的位置调整。")
+        for operation, capability, expected in (
+            ("create", None, "已整理“学生姓名”字段配置；尚未创建。"),
+            ("form_actions", "form.remove_component", "已整理“学生姓名”字段的删除方案；尚未删除。"),
+            ("property_query", None, "已读取“姓名”字段的当前配置。"),
+            ("no_change", None, "当前无需修改表单。"),
+        ):
+            changed_item = {"itemId": "task", "operation": operation, "label": "学生姓名" if operation != "property_query" else "姓名",
+                            "completedGroups": 1, "status": "complete"}
+            if capability:
+                changed_item["capability"] = capability
+            self.assertEqual(workflow._work_summary({"items": [{"itemId": "task", "operation": "pending"}]},
+                {"items": [changed_item]}), expected)
+        self.assertEqual(workflow._proposal_progress_summary({"status": "ready", "summary": "将“姓名”移动到表单最后。",
+            "actions": [{"action": "form.move_component"}]}),
+            "将“姓名”移动到表单最后。")
+        self.assertEqual(workflow._proposal_progress_summary({"status": "ready", "summary": "将“姓名”改为“学生姓名”。",
+            "actions": [{"action": "form.apply_property_change"}]}),
+            "方案已通过检查，等待确认应用：将“姓名”改为“学生姓名”。")
+        self.assertEqual(workflow._proposal_progress_summary({"status": "needs_clarification",
+            "summary": "还需要补充信息。", "question": "姓名字段要使用哪种类型？"}),
+            "还需要补充信息：姓名字段要使用哪种类型？ 画布未修改。")
+        self.assertEqual(workflow._proposal_progress_summary({"status": "unsupported", "summary": "暂不支持移动字段。"}),
+                         "暂不支持移动字段。 画布未修改。")
+        self.assertEqual(workflow._proposal_progress_summary({"status": "no_change", "summary": "字段已在最后。"}),
+                         "字段已在最后。")
+
+    async def test_remove_uses_frozen_string_id_without_regenerating_or_rebinding_selection(self):
+        node_id = "2127279368400142336"
+        capability = "form.remove_component"
+        for selection in ({}, {"nodeId": "existing"}):
+            with self.subTest(selection=selection):
+                context = host()
+                context["selection"] = selection
+                context["currentSchema"]["fields"].append({"id": node_id, "componentName": "Input",
+                    "props": {"label": "学生姓名", "name": "student_name"}})
+                context["nodePolicies"][node_id] = policy("Input")
+                run = self.runner(plan(item("form_actions", "学生姓名", "Input", node_id,
+                    capability=capability, requirements="删除学生姓名，不改其他字段。")),
+                    [fragment(capability, payload={"node_id": node_id})], context=context)
+                run.step.inputs = "删除学生姓名"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["presentation"]["kind"], "shared.form-change-confirm")
+                self.assertEqual([a["action"] for a in proposal["actions"]], [capability])
+                self.assertEqual(proposal["actions"][0]["payload"], {"nodeId": node_id})
+                self.assertTrue(proposal["actions"][0]["display"]["selectedByDefault"])
+                self.assertEqual(len(run.calls), 1)
+                run.step.clarification.request.assert_not_awaited()
+                self.assertEqual(run.step.context, context)
+
+    async def test_remove_ambiguous_label_uses_answer_and_keeps_other_work(self):
+        context = host()
+        context["currentSchema"]["fields"].append({"id": "second", "componentName": "Input",
+            "props": {"label": "原姓名", "name": "second_name"}})
+        context["nodePolicies"]["second"] = policy("Input")
+        run = self.runner(plan(item("form_actions", "原姓名", capability="form.remove_component"),
+            item("property_changes", "原姓名", "Input", "existing", ["label"])),
+            [fragment("form.property.change", node_id="existing", operation="set", property="label", value="姓名")],
+            context=context, answers=[{"kind": "selected", "selected_option_id": "second"}])
+        run.step.inputs = "删除原姓名，把第一个原姓名改为姓名"
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([(a["action"], a["payload"]["nodeId"]) for a in proposal["actions"]],
+            [("form.remove_component", "second"), ("form.apply_property_change", "existing")])
+        run.step.clarification.request.assert_awaited_once()
+        self.assertEqual(len(run.calls), 2)
+        self.assertEqual(len(run.delivered), 1)
+
+    async def test_remove_rejects_missing_or_inconsistent_target_without_using_selection(self):
+        for node_id in ("absent", "existing"):
+            with self.subTest(node_id=node_id):
+                run = self.runner(plan(item("form_actions", "学生姓名", "Input", node_id,
+                    capability="form.remove_component")), [fragment("form.remove_component", payload={"nodeId": "existing"})])
+                run.step.inputs = "删除学生姓名"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertFalse(run.delivered)
+                self.assertEqual(len(run.calls), 1)
+
+    async def test_generic_lifecycle_does_not_retarget_model_deletion(self):
+        context = host()
+        context["currentSchema"]["fields"].append({"id": "second", "componentName": "Input",
+            "props": {"label": "学生姓名", "name": "student_name"}})
+        context["nodePolicies"]["second"] = policy("Input")
+        run = self.runner(plan(item("form_actions", "学生姓名", "Input", "second")),
+            [fragment("form.remove_component", payload={"nodeId": "existing"})], context=context)
+        run.step.inputs = "删除学生姓名"
+        result = await self.finish(run)
+        self.assertEqual(result["error_code"], "component_fragment_scope_mismatch", result)
+        self.assertFalse(run.delivered)
+        self.assertEqual(len(run.calls), 2)
+
+    async def test_remove_still_requires_host_component_authorization(self):
+        run = self.runner(plan(item("form_actions", "原姓名", "Input", "existing", capability="form.remove_component")),
+            [fragment("form.remove_component", payload={"nodeId": "existing"})],
+            context=restrict(host(), {"components": {"Input": None}}))
+        run.step.inputs = "删除原姓名"
+        result = await self.finish(run)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertEqual(proposal["diagnostics"][0]["code"], "UNSUPPORTED_COMPONENT")
+        self.assertNotIn("actions", proposal)
+        self.assertEqual(len(run.calls), 1)
+
     async def test_missing_move_source_asks_before_preparing_a_new_field_at_form_end(self):
         run = self.runner(plan(item("form_actions", "姓名", "Input", capability="form.move_component"), target={"kind": "root"}),
             [creation("姓名", required=False)], answers=[{"kind": "selected", "selected_option_id": "create"}])
@@ -241,9 +370,39 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["target"]["anchorNodeId"], "note")
-        self.assertIn("尚未移动", proposal["summary"])
+        self.assertEqual(proposal["summary"], "将“原姓名”移动到“备注”之前。")
         self.assertEqual(context, original)
         run.step.clarification.request.assert_not_awaited()
+
+    async def test_multiple_moves_deliver_one_summary_with_each_fields_own_target(self):
+        context = host()
+        context["currentSchema"]["fields"].extend([
+            {"id": key, "componentName": "Input", "props": {"label": label, "name": key}}
+            for key, label in (("phone", "电话"), ("dept", "部门"), ("note", "备注"))])
+        context["nodePolicies"]["existing"]["canMove"] = True
+        context["nodePolicies"]["phone"] = {**policy("Input"), "canMove": True}
+        after = {"kind": "relative", "anchorNodeId": "dept", "position": "after"}
+        for target, destination, expected in (
+            (after, "部门之后", "将“电话”、“原姓名”依次移动到“部门”之后。"),
+            ({"kind": "root"}, "表单最后", "将“原姓名”移动到“部门”之后，“电话”移动到表单最后。"),
+        ):
+            with self.subTest(destination=destination):
+                work = plan(item("form_actions", "原姓名", "Input", "existing", capability="form.move_component",
+                                 requirements="原姓名移到部门之后"),
+                            item("form_actions", "电话", "Input", "phone", capability="form.move_component",
+                                 requirements=f"电话移到{destination}"))
+                if target == after:
+                    work["slots"]["target"] = after
+                moves = [{"nodeId": "existing", "target": after}, {"nodeId": "phone", "target": target}]
+                run = self.runner(work, [fragment("form.move_component", payload=move) for move in moves], context=context)
+                run.step.inputs = f"先将原姓名移到部门之后，再将电话移到{destination}。"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal, = run.delivered
+                self.assertEqual([action["payload"] for action in proposal["actions"]], moves)
+                self.assertEqual(proposal["summary"], expected)
+                run.step.event_publisher.assert_awaited_once()
+                run.step.clarification.request.assert_not_awaited()
 
     async def test_same_name_move_sources_require_native_selection_without_guessing_component(self):
         context = host()

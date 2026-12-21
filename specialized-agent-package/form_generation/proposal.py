@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from copy import deepcopy
+from itertools import groupby
 from typing import Any, Mapping
 
 from .action_rules import ACTION_KINDS, CLIENT_REF_PATTERN, action_capabilities, validate_action
@@ -327,6 +328,41 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     }
 
 
+def _move_destination(fields: list, start: int, stop: int, target: Mapping[str, Any]) -> str:
+    if target["kind"] == "relative":
+        before = target["position"] == "before"
+        anchor = stop if before else start - 1
+        if 0 <= anchor < len(fields) and fields[anchor].get("id") == target["anchorNodeId"]:
+            label = _move_label(fields[anchor])
+            if label:
+                return f"“{label}”{'之前' if before else '之后'}"
+    elif "index" not in target and stop == len(fields):
+        return "表单最后"
+    if stop == start + 1:
+        return f"表单第{stop}个位置"
+    return f"表单第{start + 1}至第{stop}位"
+
+
+def _move_label(node: Mapping[str, Any]) -> str:
+    props = node.get("props") if isinstance(node.get("props"), Mapping) else {}
+    return _text(props.get("label") or node.get("fieldTitle"))
+
+
+def _move_proposal_summary(actions: list[Mapping[str, Any]], context: Mapping[str, Any], fields: list) -> str:
+    targets = {target_node_id(action["payload"], context): action["payload"]["target"] for action in actions}
+    summaries = []
+    # Only adjacent fields in the final candidate can share one destination.
+    for target, group in groupby(enumerate(fields), key=lambda entry: targets.get(entry[1].get("id"))):
+        if target is None:
+            continue
+        batch = list(group)
+        start, stop = batch[0][0], batch[-1][0] + 1
+        names = "、".join(f'“{_move_label(node) or "字段"}”' for _, node in batch)
+        destination = _move_destination(fields, start, stop, target)
+        summaries.append(f"{names}{'依次' if len(batch) > 1 else ''}移动到{destination}")
+    return "将" + "，".join(summaries) + "。"
+
+
 def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_confirmed: bool = False,
                           preserve_unspecified_properties: bool = False, _conversion_decisions=None) -> dict[str, Any]:
     """Compile IR, explaining unavailable capabilities without executable actions."""
@@ -345,7 +381,7 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
                 for key in ("actions", "presentation", "mode", "actionVersion"):
                     proposal.pop(key, None)
             else:
-                proposal["summary"] = "已准备字段位置调整，等待设计器校验执行；尚未移动或保存。"
+                proposal["summary"] = _move_proposal_summary(proposal["actions"], context, candidate)
             result["summary"] = proposal["summary"]
         if result.get("output", {}).get("form_proposal", {}).get("status") == "ready":
             from .proposal_revision import snapshot_fingerprint

@@ -52,7 +52,8 @@ _MOVEMENT_RULE = (
     "新增并定位只新增到目标位置，不移动尚不存在的节点；新增名称或类型不全先业务补齐，最终仍须点击应用，未创建。"
     "仅要求移动但画布找不到字段时，先问是否新增及补齐，不改选其他字段、不声称已创建；未应用草稿新增字段改位置仍续改原add.target并待应用。"
     "已有字段纯移动由实时消费端在真实宿主复验后直接执行；混合新增或其他修改仍整批确认。"
-    "Agent只说明已准备或无需移动，不能提前说已经移动/创建/保存，成功由真实宿主回执总结。"
+    "生成阶段只简洁表达待移动意图，不提前声称已移动；收到真实applied回执后，简洁准确地说明实际完成结果，避免重复解释提案准备、执行过程和无关状态，不能声称已保存。"
+    "多字段按最终位置而非动作顺序说明，去向相同且相邻的合并，去向不同的分别说明。"
 )
 _MOVE_PLAN_RULE = (
     "规划只用本轮host_index的真实节点，示例不提供身份或授权。已有字段移动用operation=form_actions、capability=form.move_component，"
@@ -204,6 +205,69 @@ def _budget(value):
 
 def _completed(data, summary="已保存内部组件工作检查点。"):
     return {"status": "completed", "output": _budget(data), "summary": summary}
+
+
+def _work_summary(previous, updated):
+    previous_items = {item["itemId"]: item for item in previous.get("items", [])}
+    changed = None
+    for item in updated.get("items", []):
+        before = previous_items.get(item["itemId"])
+        if before is not None and any(item.get(key) != before.get(key)
+                                      for key in ("completedGroups", "status", "operation")):
+            changed = item
+            break
+    pending = updated.get("pending")
+    if changed is None and isinstance(pending, Mapping):
+        index = pending.get("component")
+        items = updated.get("items", [])
+        changed = items[index] if isinstance(index, int) and 0 <= index < len(items) else None
+    label = changed.get("label") if isinstance(changed, Mapping) else None
+    operation = changed.get("operation") if isinstance(changed, Mapping) else None
+    if operation == "form_config":
+        return "已整理表单整体设置；尚未修改画布。"
+    if not label:
+        return "已整理本次表单变更；尚未修改画布。"
+    if operation == "create":
+        return f'已整理“{label}”字段配置；尚未创建。'
+    if operation == "form_actions" and changed.get("capability") == "form.move_component":
+        return f'正在处理“{label}”字段的位置调整。'
+    if operation == "form_actions" and changed.get("capability") == "form.remove_component":
+        return f'已整理“{label}”字段的删除方案；尚未删除。'
+    if operation == "form_actions" and changed.get("capability") == "form.convert_component":
+        return f'已整理“{label}”字段的类型调整；尚未修改画布。'
+    if operation == "property_undo":
+        return f'已整理“{label}”字段的撤销请求；尚未执行。'
+    if operation == "no_change":
+        return "当前无需修改表单。"
+    if operation == "unsupported":
+        return f'“{label}”字段的部分要求暂不支持；画布未修改。'
+    if operation == "property_query":
+        return f'已读取“{label}”字段的当前配置。'
+    if operation == "component_description":
+        return f'已整理“{label}”组件的配置说明。'
+    return f'已整理“{label}”字段的本次配置；尚未修改画布。'
+
+
+def _proposal_progress_summary(proposal):
+    status = proposal.get("status")
+    summary = proposal.get("summary") or ""
+    actions = proposal.get("actions") if isinstance(proposal.get("actions"), list) else []
+    if status == "ready":
+        if actions and all(isinstance(action, Mapping) and action.get("action") == "form.move_component"
+                           for action in actions):
+            return summary.strip()
+        if actions:
+            return f"方案已通过检查，等待确认应用：{summary}"
+        return f"结果已准备：{summary}".strip()
+    if status == "needs_clarification":
+        question = proposal.get("question")
+        detail = question if isinstance(question, str) and question else summary
+        return f"还需要补充信息：{detail} 画布未修改。".strip()
+    if status == "unsupported":
+        return f"{summary} 画布未修改。".strip()
+    if status == "no_change":
+        return summary or "当前无需修改表单。"
+    return "方案检查未完成；尚未修改画布或保存。"
 
 
 class _RoundLimit(ValueError):
@@ -1072,7 +1136,9 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
                 frozen["terminalIR"] = _document_terminal_ir(diagnostic[1], diagnostic[0])
             frozen["hostFingerprint"] = fingerprint
             frozen["snapshotBinding"] = _fingerprint(context, binding=True)
-            return _completed(frozen, "已规划组件顺序及稳定工作标识，尚未写入画布。")
+            summary = ("已整理本次表单需求；尚未修改画布。" if not frozen.get("question")
+                       else "已发现需要补充确认的信息；尚未修改画布。")
+            return _completed(frozen, summary)
         except (Rejected, CapabilityUnavailable, ValueError, KeyError, TypeError) as error:
             return _failed(error, "component_work_plan_invalid")
 
@@ -1127,6 +1193,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
             "例如“会话”是否原意为“绘画”不能擅自纠正，应原生询问，即使同批选项增删暂不支持。"
             "已知答案不重复询问，不把正常最终确认应用当作业务缺口；仅场景推荐使用scenario_options。",
             "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；已明确的语义属性值记入该项confirmed，不拼装最终字段。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，同一组件的可执行要求仍放一项；可独立排除的未支持需求另列unsupported且independent=true，可引用同一node_id，但不能重复可执行节点。",
+            "删除已有画布字段用operation=form_actions、capability=form.remove_component，保留索引中的原始label和component_name。纯删除的properties和confirmed均为空数组；目标有歧义时node_id填null，不能按选中项猜测。移除未应用建议只续改草稿。",
             "用户明确要求对多个已有字段统一设置必填时，每个目标字段都规划为property_changes并列出required，包括尚未确认支持性的目标；Python解析真实节点后逐字段检查。不得因单个字段不支持、被锁定或缺少本轮授权而把整批标为unsupported，也不得为这些字段绕过授权生成动作。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
             "用户承接、修改或移除未应用提案建议时，base_proposal_id选择host_index.proposalDraft的真实proposalId；items只列本次相关要求和需要读取的规则，未修改动作由Python保留。若真实画布为空、存在有效pending的replace_empty_form草稿，且用户按field_change继续新增字段，必须按该完整草稿追加，不再询问是否准备空白表单；Python会在此严格条件下补绑基准，确保最终保留原动作并合入新增动作。明确新建另一张表单时request_intent=form_creation，不消费无关草稿。仅问这份提案有哪些字段、拟配置或选择理由时，同样选择该基准，items仅用no_change，request_intent=other，由后续只读步骤结合完整草稿回答，requirements保留用户问题而不是猜测答案；不是component_description或property_query。泛问组件规则仍用component_description且不选基准；问当前画布值仍用property_query，不把未应用值当作当前值。草稿新增节点仍不是画布已有节点，node_id填null，不把clientRef或actionId放入node_id；模式继承完整草稿。新需求、纯规则说明或修改已应用画布时省略base_proposal_id，不消费无关草稿。",
@@ -1672,6 +1739,9 @@ def _menu(item, group, host, group_index):
                 and rules.canonical_property(key) not in BASIC_PROPERTIES | set(semantic)}
             if group_index:
                 schema["properties"] = {"properties": schema["properties"]["properties"]}
+        elif entry["capability"] == "form.remove_component":
+            schema["properties"]["payload"]["description"] = (
+                "删除已有字段只写payload.nodeId，原样使用component_work.node_id字符串，不能转成数字或改用选中项。")
         elif entry["capability"] in {"form.property.change", "form.property.query"}:
             for key in ("node_label", "node_name", "use_selection"):
                 schema["properties"].pop(key, None)
@@ -2250,11 +2320,6 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                                "entries": [{"capability": "form.field.define", "slots": seed}]}
             return _completed(data, "已从冻结的真实XLSX需求读取当前组件配置。")
         menu, scope = _menu(item, group, host, group_index)
-        visible = _visible_host(host, scope, item)
-        from .property_generation import property_generation_request
-        property_scope = {**scope, "proposal_kinds": ["property_changes"]}
-        property_request = property_generation_request(host, property_scope, data["original_input"], domain_rule,
-            component_group=True) if item["operation"] == "property_changes" else None
 
         def compiler(ir, _context):
             try:
@@ -2295,6 +2360,20 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                                             groupIndex=group_index)
                 return _failed(error, "component_fragment_scope_mismatch")
 
+        if (item["operation"] == "form_actions" and item.get("capability") == "form.remove_component"
+                and not group and not item.get("references")):
+            node_id = item["node_id"]
+            node = node_index(host["currentSchema"]).get(node_id)
+            if not node or (item["label"] and item["label"] != node.get("props", {}).get("label")):
+                raise ValueError("删除目标与当前画布字段不一致，不能改删其他字段。")
+            return compiler({"plan_items": [{"capability": item["capability"],
+                "slots": {"payload": {"nodeId": node_id}}}]}, None)
+
+        visible = _visible_host(host, scope, item)
+        from .property_generation import property_generation_request
+        property_scope = {**scope, "proposal_kinds": ["property_changes"]}
+        property_request = property_generation_request(host, property_scope, data["original_input"], domain_rule,
+            component_group=True) if item["operation"] == "property_changes" else None
         request = dict(purpose="component_generation", request_profile="existing_properties" if property_request else "general",
             include_conversation_context=True,
             task=domain_rule + "仅生成当前组件当前配置组的内部IR；每次独立处理一个组件，不重新生成整个表单。",
@@ -3017,7 +3096,17 @@ async def _accept_group(context, component_index, group_index, domain_rule):
         item["completedGroups"] += 1
         item["status"] = "complete" if item["completedGroups"] == len(item["groups"]) else "pending"
         data.pop("pending")
-        return _completed(data, f"第{component_index + 1}个组件的第{group_index + 1}组已填回内部骨架；尚未应用。")
+        label = item.get("label")
+        task = item.get("requirements", "").strip()
+        if label and task:
+            summary = f'已整理“{label}”的本次配置；尚未修改画布。'
+        elif label:
+            summary = f'已整理“{label}”字段；尚未修改画布。'
+        elif task:
+            summary = "已整理本次表单变更；尚未修改画布。"
+        else:
+            summary = "已完成一项字段配置；尚未修改画布。"
+        return _completed(data, summary)
     except (Rejected, ValueError, TypeError, KeyError) as error:
         return _failed(error)
 
@@ -3584,7 +3673,10 @@ async def _assemble(context):
             data = {"version": _VERSION, "original_input": "内部已完成的可恢复草稿交付", "items": [
                 {"itemId": item["itemId"], "operation": item["operation"]} for item in data["items"]],
                 "hostFingerprint": data["hostFingerprint"], "proposalChunks": data["proposalChunks"]}
-        return _completed(data, "全部片段已按原顺序整批校验；尚未应用或保存。")
+        summary = _proposal_progress_summary(proposal)
+        if omitted:
+            summary += "\n仍有未纳入方案的需求，详情见下方说明。"
+        return _completed(data, summary)
     except _Stop as stop:
         data["halt"] = stop.kind
         return await _assemble(_PlanContext(context, data))
@@ -3633,6 +3725,8 @@ async def _serial_tasks(context, domain_rule, *, assemble=False):
             if result.get("status") != "completed":
                 return result
             updated = result["output"]
+            if stage == "work" and isinstance(updated, Mapping):
+                result = {**result, "summary": _work_summary(data, updated)}
             runtime.begin(next_stage, updated)
             await runtime.save()
             if assemble or next_stage == "done" or updated.get("halt") or updated.get("terminalIR"):
@@ -3650,8 +3744,17 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
     """Register static serial stages, independent of the number of tasks."""
     keys = []
 
+    stage_copy = {
+        WORK_PLAN_STEP: ("正在梳理本次表单需求", "本次表单需求已梳理"),
+        PROCESS_STEP: ("正在整理字段配置", "字段配置已整理"),
+        ASSEMBLE_STEP: ("正在检查整份方案", "方案检查完成"),
+        FORM_PROPOSAL_STEP: ("正在整理方案结果", "方案结果已整理"),
+    }
+
     def register(key, title, handler, *, original=False, final=False):
-        options = {"key": key, "title": title, "handler": traced_step(key)(handler),
+        running_title, completed_title = stage_copy[key]
+        options = {"key": key, "title": title, "running_title": running_title,
+                   "completed_title": completed_title, "handler": traced_step(key)(handler),
                    "input_from": "original_input" if original else "previous_step",
                    "output_type": "json" if final else "internal",
                    "output_visibility": "final_artifact" if final else "internal",
@@ -3681,8 +3784,8 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
     async def assemble(context):
         return await _serial_tasks(context, domain_rule, assemble=True)
 
-    register(WORK_PLAN_STEP, "规划组件骨架", plan, original=True)
-    register(PROCESS_STEP, "逐项完成本次组件配置", process)
-    register(ASSEMBLE_STEP, "统一校验整批草稿", assemble)
-    register(FORM_PROPOSAL_STEP, "生成表单设计提案", finish, final=True)
+    register(WORK_PLAN_STEP, "梳理本次表单需求", plan, original=True)
+    register(PROCESS_STEP, "整理字段配置", process)
+    register(ASSEMBLE_STEP, "检查整份方案", assemble)
+    register(FORM_PROPOSAL_STEP, "整理方案结果", finish, final=True)
     return keys

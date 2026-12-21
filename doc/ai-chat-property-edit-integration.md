@@ -7,9 +7,15 @@
 - Agent复用 `form.move_component`，payload固定真实 `nodeId` 与 `target`：末尾为 `{kind:"root"}`，前后为 `{kind:"relative",anchorNodeId,position:"before"|"after"}`。动态canMove显式授权，PC Flow顶层普通字段，不因保存／入库限制只改顺序；不删除重建。源或锚点歧义原生澄清，源缺失须确认准备新增后补齐。新增直接一条add到目标位置，未应用草稿明确改位置时续改原add.target，身份、类型和其余配置保持。
 - 设计器用同一个移动资格函数投影 `nodePolicies.canMove` 并在Apply最终复验。仅PC Flow提供本地 `formDraftCapabilities.autoApplyMoves=true`；该开关不是Agent静态授权，不写入网络profile。本轮正式四模式profile已导出同步，动态canMove每轮从真实节点提供。
 - ai-chat只在**当前实时invocation完整返回成功**后自动提交整份纯move，不能在message.completed的瞬时成功状态触发。要求唯一完整提案、真实唯一源／锚点、diagnostics为空、全动作默认选中且未取消选择、无baseProposalId，并满足本地开关；失败、未终结、旧Run、历史／刷新、重复事件、同轮多份提案、pending续改、混合或新增均不自动。共享提案模型防止多renderer挂载重复Apply；宿主仍有独立幂等兜底。
-- 宿主复验固定target/revision、动作／节点权限、引用、依赖、合法位置及整批候选，副本执行后一次提交，保持全部节点身份／props／绑定。纯移动最终无变化返回rejected、code=NO_CHANGE，不写事务；ai-chat中性提示位置已满足，不伪装applied。成功才透传 `message`、`appliedActionIds`、revision等真实回执，并按最终顺序总结已移动及未保存。新增卡片在点击前说明尚未创建，点击成功后才总结真实创建及位置；保存与一步撤销独立。
+- 2026-12-21 展示分流修复：自动移动不再挂载 `shared.form-change-confirm`，包括流式提案阶段不闪现卡片；调用原Apply后直接订阅会话模型，以正文显示正在移动、真实成功总结、无需移动或失败原因，不展示差异表及应用按钮。新增与不符合自动移动门禁的提案仍使用原确认卡；新增点击前不创建，点击成功才落在目标位置。Agent的presentation与唯一actions、宿主事务及保存语义不变，需更新ai-chat产物才生效。
+- 宿主复验固定target/revision、动作／节点权限、引用、依赖、合法位置及整批候选，副本执行后一次提交，保持全部节点身份／props／绑定。纯移动最终无变化返回rejected、code=NO_CHANGE，不写事务；ai-chat中性提示位置已满足，不伪装applied。新增卡片在点击前说明尚未创建，点击成功后才总结真实创建及位置；保存与一步撤销独立。
+- **自动移动的最终回复**：Agent 按整批候选生成预期位置摘要；ai-chat 收到真实 `applied` 后，从宿主 `actualChanges` 中 `operation="set"` 且 `path=["fields"]` 的根列表提取最终节点顺序与标题。按身份匹配，去向相同且连续的合并，不同去向分别说明；原相对关系失效时改用最终位置。不按动作顺序猜测；旧宿主未返回最终顺序时，多字段成功仅显示 `已调整字段位置。` 不把完整 Schema 写入聊天正文。最终结果取代同条消息中的方案和预应用正文，不在结果后拼接宿主保存提醒或重复句号。
 
-本轮本地验证（不是线上平台验收）：
+2026-12-21 整条消息回归：ai-chat 公开入口与桥接 42 项通过，覆盖不同去向、锚点后移、相同下标及失败分流。全量 form 10 项、chat 1 项失败均在隔离 HEAD 复现。设计器本地 `executes live` 3 项通过（真实 Python 编译器、已构建 ai-chat、设计器 Store，模拟平台 SSE）。注入冗余的等待确认正文后，校验整个 `.conversation-message.assistant-message`，单移仅为 `已将“姓名”移动到表单最后。`，同锚点多移仅为 `已将“电话”、“姓名”依次移动到“部门”之后。`，与实际 Store 顺序一致。两例无确认卡，保存快照不变、一步撤销；新增仍需点击。另核实本地 5556 返回的设计器模块实际导入同级 `ai-chat/dist/lib/index.js` 且包含回执处理逻辑；这不等于已打开的页面已刷新或线上已部署。
+
+2026-12-21 展示分流验证：ai-chat公开会话／桥接／字段位置40项通过，含流式不挂载、异步执行状态、宿主message、NO_CHANGE、冲突与不明回执、未满足门禁和新增手动提交；`typecheck`、`typecheck:form`、`build:all`及改动文件格式检查通过。真实Python编译器→已构建本地SDK→宿主Store的move/add两例通过，断言移动全过程无确认卡、新增点击前不落地且点击后位置正确、savedSchema不变及一步undo。附带确认卡测试共54项中53项通过，既有“修改配置数”中文括号断言在隔离HEAD副本同样失败；全仓`format:check`仅2个未修改文件告警。本地验证未发包、未部署，不证明在线Run已更新。
+
+本轮原移动接入的本地验证（不是线上平台验收）：
 
 | 层次 | 证据 |
 | --- | --- |
@@ -20,7 +26,7 @@
 | 宿主类型／构建 | 使用已构建本地SDK dist及临时类型paths映射，designer tsc --noEmit与tsc build通过；未改依赖声明 |
 | 基线／未验收 | ai-chat完整test:form为203/213，其10项失败已在git archive HEAD逐项复现；format:check仅未修改的component-list-test.json失败。真实模型、在线Run、浏览器操作、发包和部署未验收 |
 
-本地联调使用 `AI_CHAT_LOCAL=true AI_CHAT_LOCAL_PATH=/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ai-chat`，消费该工程稳定dist；未修改发布依赖、未发包。设计器持久化集成测试复用仓库既有 `helpers/property-agent.ts`，通过 `FORM_DESIGNER_AGENT_PATH` 指向本轮Agent源码，直接调用生产编译器生成提案，不依赖会话脚本。可复现命令为 `FORM_DESIGNER_AGENT_PATH=/Users/mac1/company/ai底座/specialized-agent-package AI_CHAT_LOCAL=true AI_CHAT_LOCAL_PATH=/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ai-chat pnpm --filter @ai-form/designer test tests/ai/form-proposal.integration.test.tsx -t 'executes live'`，结果2项通过／33项未选择。正式发布时必须分别构建并安装匹配的Agent、ai-chat和设计器，不能用本地link结果宣称已部署。
+本地联调使用 `AI_CHAT_LOCAL=true AI_CHAT_LOCAL_PATH=/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ai-chat`，消费该工程稳定dist；未修改发布依赖、未发包。设计器持久化集成测试复用仓库既有 `helpers/property-agent.ts`，通过 `FORM_DESIGNER_AGENT_PATH` 指向本轮Agent源码，直接调用生产编译器生成提案，不依赖会话脚本。可复现命令为 `FORM_DESIGNER_AGENT_PATH=/Users/mac1/company/ai底座/specialized-agent-package AI_CHAT_LOCAL=true AI_CHAT_LOCAL_PATH=/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ai-chat pnpm --filter @ai-form/designer test tests/ai/form-proposal.integration.test.tsx -t 'executes live'`，新增同锚点多移回归后覆盖上述 3 项。正式发布时必须分别构建并安装匹配的Agent、ai-chat和设计器，不能用本地link结果宣称已部署。
 
 ## 2026-12-15 业务澄清触发修复
 
