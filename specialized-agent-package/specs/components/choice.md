@@ -16,7 +16,7 @@ Python在新增字段已有非空options而component_name缺失时按同一边�
 
 2026-12-09 用户确认所有选项的最终 value 均为字段内不重复的 ASCII 数字字符串，覆盖历史性别同名中文值与非数字编码原样写入规则。保留真实名称及唯一数字原串（含0、前导零），非数字值按原顺序从 `max(1,有效nextValueSeed,已有数字最大值+1)` 分配。原值重复时拒绝，不靠改码消除默认项／引用歧义；编码及后继种子须在安全整数范围内。新增性别可采用男、女两项，默认编码1、2；2026-12-10起其他自然语言生成字段也可按上述场景建议选项，不能冒充真实字典。问题澄清可填写选项名称或“选项名称=数字编码”；最终默认值按同一映射同步。XLSX原始编码保留在来源，提案同样规范化。
 
-已有属性 `options` 的真实宿主处理器 `option-patches.v1` 接收非空数组，每项 `{primaryKey,label?,disabled?,color?}`，必须至少修改一个字段；不重复 primaryKey、不以标签或下标猜身份。补丁只引用已有选项，保留原 options 数组或 dataSource 对象形态、业务 value、顺序、未知配置、关联目录、父关系及 nextValueSeed。不能通过该补丁增加或删除选项、改变 value、设置 activeKey 或透传关联配置。完整 dataSource 对象仅在宿主另行明确声明相应 schema/handler 时接受，仍禁止增删、改身份、修改／遗漏关联和未知键。
+已有属性 `options` 的真实宿主处理器 `option-patches.v1` 接收非空数组，每项 `{primaryKey,label?,disabled?,color?}`，必须至少修改一个字段；不重复 primaryKey、不以标签或下标猜身份。补丁只引用已有选项，保留原 options 数组或 dataSource 对象形态、业务 value、顺序、未知配置、关联目录、父关系及 nextValueSeed。不能通过该补丁增加或删除选项、改变 value、设置 activeKey 或透传关联配置。当前四组件只接受上述有界补丁数组，不提供旧完整 dataSource 对象修改分支。真实 Schema 的数组或 dataSource 对象仍按原形态读取和保留，不把存储形态误当作可写载荷授权。
 
 `option-patches.v2` 沿用同一 `form.apply_property_change` 和非空 set 补丁，新增可选数字 `value`，只能是当前完整快照算法的确定结果。Agent展开同字段所有需改码选项，宿主独立计算并复验；普通文案／状态／颜色补丁也会触发该字段必要改码。原子同步 `defaultValue/activeKey/nextValueSeed` 以及本表静态 `options.relatedParentField.relations` 的 parentOptionValue／childOptionValues，保留 primaryKey、顺序和未知配置。目标和实际受影响关联字段须明确未入库且各自配置获授权；已入库／未知状态需改码、公式或无法识别的引用拒绝，不扫写无关字段、不修改生产数据、不增加或删除选项。数字值已规范化的保存字段仍可修改文案等原有属性。v2来自真实设计器正式导出，v1不获得此能力。
 

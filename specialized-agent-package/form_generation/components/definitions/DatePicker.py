@@ -52,7 +52,8 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
                 continue
             if condition.get("source") == "dynamic" and condition.get("dynamicMode") in ("before", "after"):
                 validate_schema(condition.get("offsetValue"), {"type": "integer", "minimum": 0, "maximum": 10000})
-            temporal.validate_compound(node, bound, condition, original, candidate)
+            if prop in {"minTimeCondition", "maxTimeCondition"} and bound != prop:
+                temporal.validate_compound(node, bound, condition, original, candidate)
     temporal.validate_compound(node, prop, value, original, candidate)
 
 

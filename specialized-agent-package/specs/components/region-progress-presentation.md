@@ -65,6 +65,6 @@ PC／移动组件内部标题直接读 label，自定义标题配置保留面板
 
 共享 runtime 已收集显式默认值、权限和必填，公式／关联仍按执行资料与专用入口判断；进度0非空，幻灯片不采集输入。Mobile/Grid事实来自当前源码静态核验，本轮未执行外部测试或浏览器验收。当前宿主没有三组件属性目录、默认地区／幻灯片专用handler及确认卡名称接入，本轮未修改外部项目或打包部署。
 
-三模块以 `DEFERRED_EXTENSION_ACTIONS` 声明通用 `form.set_formula`／`form.upsert_linkage` 的局部中文拒绝原因，统一扩展校验按真实目标调用，不能以 nodeId、fieldId、useSelection、targetFieldId、fieldRef 别名绕过；旧组件入口不因本组声明改变。
+当前通用 `form.set_formula/form.upsert_linkage` 未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知动作明确未支持。组件自身的公式／远程配置拒绝仍保留，不能借身份别名或其他动作绕过暂缓。
 
 验证入口：`PYTHONPATH=specialized-agent-package/tests python3 -B -m unittest test_region_progress_presentation_conversion -q`。覆盖完整来源标签、静态目录摘要／可达性、公开编译、模型目录及模拟Pipeline、全部暂缓操作、before与无突变、复制／查询、条件／依赖／最终候选、权限、身份保护和四模式拒绝。真实自然语言模型和宿主编辑后应用仍须外部接入验证。

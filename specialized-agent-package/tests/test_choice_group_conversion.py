@@ -261,45 +261,19 @@ class ChoiceGroupConversionTests(unittest.TestCase):
                                 [{"primaryKey": "pk-a", "associateDirectory": "invented"}]):
                     self.rejected(compile_changes([change("options", invalid)], context))
 
-    def test_explicit_full_option_object_authorization_preserves_identity_and_relations(self):
-        marker = {"type": "object", "properties": {"keep": {"type": "boolean"}}, "required": ["keep"], "additionalProperties": False}
-        item_schema = {"type": "object", "properties": {
-            "primaryKey": {"type": "string"}, "value": {"type": "string"}, "label": {"type": "string"},
-            "disabled": {"type": "boolean"}, "activeKey": {"type": "boolean"},
-            "color": {"type": ["string", "null"]}, "persistedExtra": marker,
-        }, "required": ["primaryKey", "value", "label", "disabled", "activeKey"], "additionalProperties": False}
-        full_schema = {"type": "object", "properties": {
-            "dataSource": {"type": "array", "minItems": 1, "items": item_schema},
-            "isColor": {"type": "boolean"}, "nextValueSeed": {"type": "number"},
-            "relatedParentField": {"type": "object", "properties": {
-                "parentFieldName": {"type": "string"}, "relations": {"type": "array", "items": {"type": "string"}},
-            }, "required": ["parentFieldName", "relations"], "additionalProperties": False},
-            "persistedContainerExtra": marker,
-        }, "required": ["dataSource", "isColor"], "additionalProperties": False}
+    def test_full_option_object_is_not_a_patch_even_with_a_matching_host_schema(self):
         for component in GROUPS:
-            context = group_host(component)
-            context["capabilities"]["components"][component]["properties"]["options"]["valueSchema"] = full_schema
-            value = deepcopy(context["currentSchema"]["fields"][0]["props"]["options"])
-            value["dataSource"][0].update(label="新红色", activeKey=True)
-            if component == "CheckboxGroup":
-                value["dataSource"][1]["activeKey"] = True
-            candidate = self.apply(context, compile_changes([change("自定义选项", value)], context))
-            self.assertEqual(candidate["props"]["defaultValue"], "red" if component == "Radio.Group" else ["red", "blue"])
-            for mutation, code in (("business_value", "OPTION_IDENTITY_CHANGED"), ("relation", "OPTION_RELATION_CHANGED"),
-                                   ("unknown_preserved", "OPTION_RELATION_CHANGED"), ("delete", "OPTION_REFERENCE_CHECK_REQUIRED")):
-                invalid = deepcopy(value)
-                if mutation == "business_value":
-                    invalid["dataSource"][0]["value"] = "changed"
-                elif mutation == "relation":
-                    invalid["relatedParentField"]["parentFieldName"] = "changed"
-                elif mutation == "unknown_preserved":
-                    invalid["dataSource"][0]["persistedExtra"]["keep"] = False
-                else:
-                    invalid["dataSource"].pop()
-                self.rejected(compile_changes([change("options", invalid)], context), code)
-            if component == "Radio.Group":
-                value["dataSource"][1]["activeKey"] = True
-                self.rejected(compile_changes([change("options", value)], context), "INVALID_DEFAULT_OPTION")
+            with self.subTest(component=component):
+                context = group_host(component)
+                definition = context["capabilities"]["components"][component]["properties"]["options"]
+                definition["valueSchema"] = {"type": "object", "properties": {
+                    "dataSource": {"type": "array", "items": {"type": "object"}}},
+                    "required": ["dataSource"], "additionalProperties": False}
+                value = deepcopy(context["currentSchema"]["fields"][0]["props"]["options"])
+                value["dataSource"][0].update(label="新红色", activeKey=True)
+                before = deepcopy(context)
+                self.rejected(compile_changes([change("options", value)], context), "INVALID_VALUE")
+                self.assertEqual(context, before)
 
     def test_options_editable_after_save_but_handler_and_final_candidate_checks_remain(self):
         for component in GROUPS:

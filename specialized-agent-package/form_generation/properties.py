@@ -16,12 +16,12 @@ import math
 import re
 from typing import Any, Mapping
 
-from .host import CapabilityUnavailable, require_component
+from .host import CapabilityUnavailable, require_action_version, require_component
 from .capability_profile import ResolvedCapabilities
 from .persistence import binding_state
 from .modes import canonical_canvas, require_flow, validate_scope
 from .drafts import set_action_draft
-from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, change_confirmation_kind, change_enabled
+from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, change_confirmation_kind
 from .components import PROPERTY_COMPONENTS, get_component_rules, property_names
 from .components.common import ACCESS as _ACCESS, ACCESS_DEFAULTS as _ACCESS_DEFAULTS, ALIASES as _ALIASES, STORAGE as _STORAGE
 from .components.validation import Rejected as _Rejected, reject as _reject, validate_schema as _schema
@@ -145,19 +145,6 @@ def _input_json_diagnostic(items: Any, context: Any) -> dict[str, Any] | None:
             "source": source, **failure}
 
 
-def _context_json_safe(context: dict[str, Any]) -> bool:
-    # A bounded 16-level tree schema nests metadata deeper than its actual values.
-    catalog_keys = {"components", "componentCatalog", "componentCapabilities", "propertyCatalog"}
-    caps = context.get("capabilities")
-    if not isinstance(caps, dict):
-        return _json_safe(context)
-    if len(caps) > 1000:
-        return False
-    metadata = {key: caps[key] for key in catalog_keys if key in caps}
-    shallow = {**context, "capabilities": {key: value for key, value in caps.items() if key not in catalog_keys}}
-    return _json_safe(shallow) and _json_safe(metadata, depth=2, max_depth=96)
-
-
 def _id(prefix: str, value: Any) -> str:
     return prefix + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()[:20]
 
@@ -240,24 +227,8 @@ def _definition(node: dict[str, Any], prop: str, caps: Mapping[str, Any], contex
 
 
 def _version(context: Mapping[str, Any], action: str) -> None:
-    caps = context.get("capabilities", {})
-    if "propertyEditing" in caps:
-        versions = context.get("supportedActionVersions", {}).get(action, [])
-        expected = "form_change_actions.v1" if action == "form.apply_property_change" else PROPERTY_ACTION_VERSION
-        if action not in caps.get("actions", []) or not isinstance(versions, list) or expected not in versions:
-            _reject("ACTION_VERSION_UNSUPPORTED", f"本轮宿主未开放 {action}。")
-    if action == "form.apply_property_change" and change_enabled(context):
-        return
-    versions = context.get("supportedActionVersions", {}).get(action)
-    if versions is None:
-        declarations = context.get("capabilities", {}).get("actions", {})
-        versions = declarations.get(action) if isinstance(declarations, dict) else None
-    if isinstance(versions, dict):
-        versions = versions.get("versions", versions.get("schemaVersions"))
-    if isinstance(versions, str):
-        versions = [versions]
-    if not isinstance(versions, list) or PROPERTY_ACTION_VERSION not in versions:
-        _reject("ACTION_VERSION_UNSUPPORTED", f"宿主未声明 {action} 的 {PROPERTY_ACTION_VERSION}。")
+    version = CHANGE_VERSION if action == "form.apply_property_change" else PROPERTY_ACTION_VERSION
+    require_action_version(context, action, version)
 
 
 def _node_policy(node: Mapping[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
@@ -623,7 +594,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             action_id = _id("action-", seed)
             rows.append({"nodeId": node["id"], "componentName": node["componentName"], "property": prop,
                          "selectedByDefault": slots.get("selected", True), "before": before, "after": after,
-                         "dependsOn": [], "effects": effects})
+                         "dependsOn": []})
             actions.append({
                 "actionId": action_id, "action": action_name, "payload": payload,
                 "preconditions": {"before": deepcopy(before)},

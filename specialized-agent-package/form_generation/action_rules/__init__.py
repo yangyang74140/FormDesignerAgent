@@ -3,13 +3,13 @@
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from ..host import component_catalog, node_index, target_node_id
+from ..host import CapabilityUnavailable, component_catalog, node_index, target_node_id
 from ..modes import require_flow, validate_scope
 from .component import (
     CLIENT_REF_PATTERN,
     validate_add, validate_component_payload, validate_convert, validate_move, validate_options, validate_remove, validate_update,
 )
-from .extensions import validate_config, validate_formula, validate_linkage, validate_validation
+from .extensions import validate_config
 
 
 @dataclass(frozen=True)
@@ -27,9 +27,6 @@ _RULES = (
     _ActionRule("form.remove_component", validate_remove, True),
     _ActionRule("form.convert_component", validate_convert, True),
     _ActionRule("form.update_form_config", validate_config),
-    _ActionRule("form.set_validation", validate_validation),
-    _ActionRule("form.upsert_linkage", validate_linkage),
-    _ActionRule("form.set_formula", validate_formula),
 )
 _REGISTRY = {rule.name: rule for rule in _RULES}
 ACTION_KINDS = tuple(_REGISTRY)
@@ -61,7 +58,7 @@ def validate_action(action: str, payload: dict[str, Any], context: Mapping[str, 
     require_flow(context)
     rule = _REGISTRY.get(action)
     if rule is None:
-        raise ValueError(f"提案包含未注册动作: {action}")
+        raise CapabilityUnavailable("UNSUPPORTED_CAPABILITY", f"暂不支持未注册动作: {action}。")
     schema = context.get("currentSchema") if isinstance(context.get("currentSchema"), Mapping) else {}
     nodes = node_index(schema)
     if action not in {"form.add_component", "form.update_form_config"}:

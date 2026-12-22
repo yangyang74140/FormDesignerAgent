@@ -65,32 +65,6 @@ class JsonRequirementsTests(unittest.TestCase):
         self.assertEqual(module.extract_json_requirements(source(document, flatten_nested=True))["status"], "ready")
 
 
-class JsonPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        compact.RealDemandPipelineTests.setUpClass.__func__(cls)
-
-    async def test_json_source_reaches_whole_batch_proposal(self):
-        raw = source({"fields": [{"componentName": "Input",
-                                   "props": {"label": "姓名", "name": "person_name"}}]})
-
-        async def generate(**kwargs):
-            self.assertIn("json_source", kwargs["allowed_capabilities"][0]["slots_schema"]["properties"])
-            return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                "components": [], "properties": [], "node_ids": [], "knowledge_only": False,
-                "json_source": raw,
-            }}, None)
-
-        context = SimpleNamespace(inputs="根据上传的 JSON 添加字段", context=compact.compact_host(),
-                                  event_publisher=AsyncMock(),
-                                  clarification=SimpleNamespace(request=AsyncMock()),
-                                  native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)))
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        proposal = prepared["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["actions"][0]["payload"]["props"]["name"], "person_name")
-        self.assertEqual(prepared["output"]["original_input"]["json_source"], raw)
 
 
 if __name__ == "__main__":

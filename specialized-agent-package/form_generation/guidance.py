@@ -1,18 +1,9 @@
-"""Checkpointed clarification using the platform's existing waiting interface."""
+"""Shared scene choices, snapshot fingerprints and cancellation helpers."""
 
 from collections.abc import Mapping
 from copy import deepcopy
 import hashlib
 import json
-
-ANALYZE_STEP = "form_requirement_analysis"
-PREPARE_STEP = "form_requirement_preparation"
-GUIDANCE_STEP = "form_requirement_confirmation"
-CONFIRMED_ANALYZE_STEP = "form_confirmed_requirement_analysis"
-VALIDATE_STEP = "form_proposal_revalidation"
-GUIDANCE_CONTRACT = "form_requirement_context.v1"
-MAX_REQUIREMENT_ROUNDS = 10
-
 
 def is_empty_canvas(context):
     schema, canvas = context.get("currentSchema", {}), context.get("canvas", {})
@@ -55,75 +46,3 @@ def _cancelled(data):
     result.pop("answer", None)
     proposal.update(status="no_change", summary="已取消本次引导，未生成或应用变更。", diagnostics=[])
     return {"status": "completed", "output": result}
-
-
-async def collect_guidance(context):
-    data = deepcopy(context.inputs)
-    if not isinstance(data, dict) or not isinstance(data.get("proposal"), dict):
-        return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
-    proposal = data["proposal"]
-    if proposal.get("status") == "needs_clarification" and proposal.get("clarificationKind") == "field_metadata":
-        from .field_clarification import collect_field_metadata
-        return await collect_field_metadata(context, data)
-    if proposal.get("status") == "needs_clarification" and "conversionGuidance" in proposal:
-        from .conversion_guidance import collect_conversion_guidance
-        return await collect_conversion_guidance(context, data)
-    if proposal.get("status") == "needs_clarification" and "formCompletion" in proposal:
-        from .completion import collect_completion
-        return await collect_completion(context, data)
-    if proposal.get("status") == "needs_clarification" and "fieldGuidance" in proposal:
-        from .field_guidance import collect_field_guidance
-        return await collect_field_guidance(context, data)
-    if proposal.get("status") != "needs_clarification":
-        return {"status": "completed", "output": data}
-    # Integration failures need a fresh host request, not a business answer.
-    if any(item.get("code") == "HOST_CONTEXT_REQUIRED" for item in proposal.get("diagnostics", [])):
-        return {"status": "completed", "output": data}
-    request = getattr(getattr(context, "clarification", None), "request", None)
-    if not callable(request):
-        return {"status": "completed", "output": data}
-    options = proposal.get("clarificationOptions") or [
-        {"id": f"choice-{index}", "label": label}
-        for index, label in enumerate(proposal.get("choices", []), 1)
-    ]
-    answer = await request(
-        key="form_requirement", question=proposal["question"],
-        # 与字段补齐共用平台原生轮次预算，避免第三轮自由回答被平台的末轮规则禁用。
-        options=options or None, allow_free_text=True, max_rounds=128,
-    )
-    if _value(answer, "kind") == "cancelled":
-        return _cancelled(data)
-    if _value(answer, "kind") == "selected":
-        selected = next((item for item in options if item["id"] == _value(answer, "selected_option_id")), None)
-        if selected is None:
-            return {"status": "failed", "error_code": "form_guidance_invalid_option", "abort_run": True}
-        if selected["id"] == "other":
-            answer = await request(
-                key="form_requirement_other", question="请描述你需要的具体场景或用途。",
-                options=None, allow_free_text=True, max_rounds=128,
-            )
-            if _value(answer, "kind") == "cancelled":
-                return _cancelled(data)
-            text = _value(answer, "text") if _value(answer, "kind") == "text" else None
-        else:
-            description = selected.get("description")
-            text = f'{selected["label"]}：{description}' if description else selected["label"]
-    else:
-        text = _value(answer, "text") if _value(answer, "kind") == "text" else None
-    if not isinstance(text, str) or not text.strip():
-        return {"status": "failed", "error_code": "form_guidance_invalid_answer", "abort_run": True}
-    data["answer"] = {"question": proposal["question"], "text": text.strip()}
-    # 每个业务轮次的答案进入步骤检查点，后续模型同时读取完整历史，不能只保留最后一次回答。
-    data["clarificationHistory"] = [*data.get("clarificationHistory", []), deepcopy(data["answer"])]
-    return {"status": "completed", "output": data}
-
-
-async def collect_followup_guidance(context):
-    """仅续问新生成的业务问题，已冻结的字段补齐及暂停草稿仍交给原最终步骤处理。"""
-    data = context.inputs
-    if not isinstance(data, Mapping) or not isinstance(data.get("proposal"), Mapping):
-        return {"status": "failed", "error_code": "form_guidance_context_missing", "abort_run": True}
-    if (any(key in data for key in ("fieldSelection", "completionPending"))
-            or any(key in data["proposal"] for key in ("formCompletion", "conversionGuidance", "fieldGuidance", "fieldClarification"))):
-        return {"status": "completed", "output": deepcopy(data)}
-    return await collect_guidance(context)

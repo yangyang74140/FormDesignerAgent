@@ -472,7 +472,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                     ("事假", "病假", "年假", "婚假"), 1)]} if component == "SelectSingle" else {}),
             }} for index, (label, component) in enumerate(fields)],
         ]}
-        proposal = self.agent.compile_form_proposal(ir, host)["output"]["form_proposal"]
+        proposal = compiler.compile_form_proposal(ir, host)["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(len(proposal["actions"]), 8)
         host["proposalDraft"] = deepcopy(proposal)
@@ -800,7 +800,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_revision_keeps_independent_rename_when_move_is_unsupported(self):
         from test_component_workflow import item, plan
         host = profile_host()
-        original = self.agent.compile_form_proposal(
+        original = compiler.compile_form_proposal(
             property_ir(change("label", "总体满意度"), change("required", True)), host)["output"]["form_proposal"]
         host["proposalDraft"] = deepcopy(original)
         payload = deepcopy(original["actions"][0]["payload"])
@@ -854,7 +854,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
             {"label": "您是否愿意接受后续回访？", "component_name": "Radio.Group",
              "options": [{"label": "愿意", "value": "1"}, {"label": "不愿意", "value": "2"}]},
         ]
-        original = self.agent.compile_form_proposal({"plan_items": [
+        original = compiler.compile_form_proposal({"plan_items": [
             {"capability": "proposal.begin", "slots": {
                 "summary": "客户满意度调查问卷", "title": "客户满意度调查问卷",
                 "result_kind": "form_fields", "mode": "replace_empty_form",
@@ -923,7 +923,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_property_revision_keeps_before_and_unmodified_action(self):
         from test_component_workflow import item
         host = profile_host()
-        original = self.agent.compile_form_proposal(
+        original = compiler.compile_form_proposal(
             property_ir(change("label", "报销类型"), change("required", True)), host)["output"]["form_proposal"]
         host["proposalDraft"] = deepcopy(original)
         host["requestId"] = "registered-property-follow-up"
@@ -1001,7 +1001,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_applied_context_uses_latest_canvas_not_residual_pending_or_history(self):
         from test_component_workflow import item, fragment
         host = profile_host()
-        original = self.agent.compile_form_proposal(
+        original = compiler.compile_form_proposal(
             property_ir(change("label", "旧提案标题")), host)["output"]["form_proposal"]
         host["proposalDraft"] = deepcopy(original)
         host["proposal_id"] = original["proposalId"]
@@ -1049,7 +1049,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
              "options": [{"label": "语文", "value": "1"}, {"label": "数学", "value": "2"},
                          {"label": "英语", "value": "3"}, {"label": "物理", "value": "4"}]},
         ]
-        original = self.agent.compile_form_proposal({"plan_items": [
+        original = compiler.compile_form_proposal({"plan_items": [
             {"capability": "proposal.begin", "slots": {"summary": "学生信息表", "title": "学生信息表",
                 "result_kind": "form_fields", "mode": "replace_empty_form", "request_intent": "form_creation"}},
             *[{"capability": "form.field.define", "slots": {**field,
@@ -1224,44 +1224,3 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["baseProposalId"], original["proposalId"])
         self.assertEqual(len(proposal["actions"]), 2)
         self.assertEqual(len(run.calls), 3)
-
-    async def test_analysis_and_generation_use_pending_draft_with_real_v2_context(self):
-        host = profile_host()
-        host["proposal_id"] = "previously-applied"
-        original = compiler.compile_form_proposal(
-            property_ir(change("label", "报销类型"), change("required", True)), host)["output"]["form_proposal"]
-        host["proposalDraft"] = deepcopy(original)
-        host["requestId"] = "real-follow-up"
-        before = deepcopy(host)
-        payload = deepcopy(original["actions"][0]["payload"])
-        payload["value"] = "类型"
-        ir = revision_ir(original, [{"action_id": original["actions"][0]["actionId"], "payload": payload}])
-        calls = []
-
-        async def generate(**kwargs):
-            calls.append(kwargs["output_type"])
-            self.assertTrue(kwargs["include_conversation_context"])
-            if kwargs["output_type"] == "internal":
-                index = kwargs["input_data"]["host_index"]
-                self.assertEqual(index["proposalId"], "previously-applied")
-                self.assertEqual(index["proposalDraft"]["proposalId"], original["proposalId"])
-                return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                    "components": [], "properties": [], "node_ids": [], "proposal_kinds": ["property_changes"],
-                    "base_proposal_id": original["proposalId"]}}, None)
-            self.assertIn("draft_revision", kwargs["allowed_capabilities"][0]["slots_schema"]["properties"])
-            view = kwargs["input_data"]["host_context"]
-            self.assertEqual(view["currentSchema"]["fields"][0]["props"]["label"], "原姓名")
-            self.assertEqual(view["proposalDraft"]["actions"][0]["payload"]["value"], "报销类型")
-            return kwargs["compiler"](ir, {})
-
-        step = SimpleNamespace(inputs="将报销类型改为类型，保留必填，先不应用",
-                               context=host, native_capability=SimpleNamespace(generate=generate))
-        step.inputs = (await self.agent.analyze_form_requirement(step))["output"]
-        prepared = await self.agent.prepare_form_requirement(step)
-        result = prepared["output"]["proposal"]
-        self.assertEqual(result["status"], "ready", prepared)
-        self.assertEqual(result["baseProposalId"], original["proposalId"])
-        self.assertEqual(result["actions"][0]["payload"]["value"], "类型")
-        self.assertEqual(len(result["actions"]), 2)
-        self.assertEqual(calls, ["internal", "json"])
-        self.assertEqual(host, before)

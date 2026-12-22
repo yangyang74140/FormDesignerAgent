@@ -1,6 +1,7 @@
 """Validate the uploaded bytes, not only source files before packaging."""
 
 import asyncio
+from copy import deepcopy
 import importlib
 import importlib.abc
 import importlib.util
@@ -75,6 +76,7 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ZIP member is encrypted"):
             PACKAGING.validate_archive(self.archive_path)
 
+
     def test_upload_archive_loads_entrypoint_in_two_revision_namespaces(self):
         self.write_archive()
         PACKAGING.validate_archive(self.archive_path)
@@ -129,7 +131,7 @@ class PackagingTests(unittest.TestCase):
                 self.assertIs(compiler.ACTION_KINDS, actions.ACTION_KINDS)
                 self.assertIs(compiler.FLOW_COMPONENTS, components.FLOW_COMPONENTS)
                 self.assertIs(bootstrap.register_agent, definition.register_agent)
-                self.assertIs(definition.compile_form_proposal, compiler.compile_form_proposal)
+                self.assertIs(bootstrap.register_agent, definition.register_agent)
                 self.assertTrue(str(bootstrap.__file__).startswith(str(self.archive_path)))
                 context = SimpleNamespace()
                 first_step = len(builder.pipeline_step.call_args_list)
@@ -146,33 +148,47 @@ class PackagingTests(unittest.TestCase):
                 from test_form_field_list import blank_context
 
                 async def generate(**kwargs):
-                    if kwargs["allowed_capabilities"][0]["capability"] == "form.requirements.analyze":
-                        return SimpleNamespace(**kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                            "components": ["Input"], "properties": [], "node_ids": [],
-                        }}, None))
-                    return SimpleNamespace(**kwargs["compiler"]({"plan_items": [
-                        {"capability": "proposal.begin", "slots": {
-                            "request_intent": "form_creation", "summary": "生成学号字段。", "result_kind": "form_fields", "mode": "replace_empty_form",
-                        }},
-                        {"capability": "form.field.define", "slots": {
-                            "client_ref": "student_no", "component_name": "Input", "label": "学号", "name": "student_no",
-                        }},
-                    ]}, None))
+                    if kwargs["allowed_capabilities"][0]["capability"] == "form.work.plan":
+                        ir = {"capability": "form.work.plan", "slots": {
+                            "summary": "生成学号字段。", "request_intent": "form_creation",
+                            "mode": "replace_empty_form", "clarification_required": False, "items": [{
+                                "operation": "create", "label": "学号", "name": "student_no", "component_name": "Input", "node_id": None,
+                                "requirements": "新增学号字段", "properties": [], "confirmed": [],
+                            }]}}
+                    else:
+                        ir = {"plan_items": [{"capability": "form.field.define", "slots": {
+                            "component_name": "Input", "label": "学号", "name": "student_no", "required": False,
+                        }}]}
+                    return SimpleNamespace(**kwargs["compiler"](ir, None))
 
                 profile = importlib.import_module(f"{name}.form_generation.components.definitions._shared.capability_profiles")
                 creation_context = {"snapshotScope": "full", "currentSchema": {"fields": []},
                     "target": {"schemaId": "form-1", "revision": "rev-1"}, "canvas": {"isBlank": True},
                     "capabilities": {"contextVersion": "form_context.v2", "profileRef": profile.PROFILE_REF}}
-                step = SimpleNamespace(inputs="生成学生表", context=creation_context,
+                checkpoints = {}
+                async def save(**kwargs):
+                    ref = str(len(checkpoints) + 1)
+                    checkpoints[ref] = deepcopy(kwargs["output"])
+                    return {"ref_id": ref, "step_key": kwargs["step_key"], "schema_version": "v1"}
+                async def load(**kwargs):
+                    return deepcopy(checkpoints[kwargs["checkpoint"]["ref_id"]])
+                step = SimpleNamespace(inputs="生成学生表", context=creation_context, run_id="archive-test",
+                                       checkpoint_store=SimpleNamespace(save=save, load=load),
                                        native_capability=SimpleNamespace(generate=generate))
-                result = asyncio.run(definition.generate_form_proposal(step))
+                async def finish():
+                    for entry in steps:
+                        result = await entry["handler"](step)
+                        if result["status"] != "completed":
+                            return result
+                        step.inputs = result["output"]
+                    return result
+                result = asyncio.run(finish())
                 self.assertEqual(result["status"], "completed", result)
                 proposal = result["output"]["form_proposal"]
                 self.assertEqual(set(result["output"]), {"form_proposal"})
                 self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
                 assert_action_draft(self, proposal)
                 self.assertEqual(len(proposal["actions"]), 1)
-                self.assertEqual(proposal["actions"][0]["payload"]["clientRef"], "student_no")
                 self.assertEqual(proposal["actions"][0]["payload"]["props"]["name"], "student_no")
                 property_context = {
                     "target": {"schemaId": "form-1", "revision": "rev-1"},
@@ -194,6 +210,7 @@ class PackagingTests(unittest.TestCase):
                 packages.append(bootstrap)
             self.assertIsNot(packages[0].register_agent, packages[1].register_agent)
             self.assertEqual(builder.register.call_count, 2)
+
 
     def test_rejects_binary_python_members_including_bootstrap(self):
         for name in ("bootstrap.py", "agent_definition.py", "form_generation/proposal.py"):

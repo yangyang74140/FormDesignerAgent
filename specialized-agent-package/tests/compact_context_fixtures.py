@@ -23,9 +23,10 @@ _PUBLIC_ENTRIES = {
     "proposal": {"compile_form_proposal": 1, "normalize_host_context": 0, "proposal_capabilities": 0},
     "properties": {"compile_property_request": 1},
     "model_context": {"model_host_context": 0},
-    "guidance": {"collect_guidance": 0, "form_creation_fingerprint": 0},
-    "field_guidance": {"compile_draft": 2, "freeze_draft": 1, "collect_field_guidance": 0},
-    "field_clarification": {"available_components": 0, "resume_requirements": 1, "compile_collected": 1},
+    "guidance": {"form_creation_fingerprint": 0},
+    "field_clarification": {"available_components": 0},
+    "completion": {"collect_completion": 0},
+    "conversion_guidance": {"collect_conversion_guidance": 0},
 }
 _REGISTRIES = {}
 
@@ -145,6 +146,51 @@ def compact_fixture_context(value, package):
     contract = importlib.import_module(f"{package}.capability_profile")
     host["capabilities"] = contract.ResolvedCapabilities(caps)
     caps = host["capabilities"]
+    declared_actions = caps.get("actions")
+    global_versions = caps.get("supportedActionVersions", [])
+    declared_versions = host.get("supportedActionVersions", [])
+
+    def protocol_versions(declaration):
+        if isinstance(declaration, str):
+            return [declaration]
+        if isinstance(declaration, list):
+            return deepcopy(declaration)
+        if isinstance(declaration, Mapping):
+            return [name for name, enabled in declaration.items() if enabled is True]
+        return []
+
+    defaults = list(dict.fromkeys([*protocol_versions(global_versions), *protocol_versions(declared_versions)]))
+    if declared_actions is None:
+        declared_actions = ([name for name in declared_versions if name.startswith("form.")]
+                            if isinstance(declared_versions, Mapping) else [])
+        if "form_change_actions.v1" in defaults and "form.apply_property_change" not in declared_actions:
+            declared_actions.append("form.apply_property_change")
+    if isinstance(declared_actions, Mapping):
+        caps["actions"] = [name for name, metadata in declared_actions.items()
+                           if metadata is not False and not (isinstance(metadata, Mapping) and metadata.get("supported") is False)]
+    elif isinstance(declared_actions, list):
+        caps["actions"] = deepcopy(declared_actions)
+    else:
+        caps["actions"] = []
+    per_action = {name: deepcopy(defaults) for name in caps["actions"]}
+    for declaration in (declared_versions, global_versions):
+        if isinstance(declaration, Mapping):
+            for name, versions_for_action in declaration.items():
+                if name in caps["actions"]:
+                    per_action[name] = ([versions_for_action] if isinstance(versions_for_action, str)
+                                        else deepcopy(versions_for_action))
+    if isinstance(declared_actions, Mapping):
+        for name, metadata in declared_actions.items():
+            if isinstance(metadata, Mapping):
+                versions_for_action = metadata.get("versions", metadata.get("schemaVersions"))
+                if versions_for_action is not None:
+                    per_action[name] = ([versions_for_action] if isinstance(versions_for_action, str)
+                                        else deepcopy(versions_for_action))
+    if per_action.get("form.apply_property_change") == ["form_property_actions.v1"]:
+        per_action["form.apply_property_change"] = ["form_change_actions.v1"]
+    host["supportedActionVersions"] = per_action
+    caps["supportedActionVersions"] = sorted({version for versions in per_action.values()
+        if isinstance(versions, list) for version in versions if isinstance(version, str)})
     definitions, components, handlers = {}, {}, set()
     catalog = caps.get("components", {})
     if isinstance(catalog, Mapping):

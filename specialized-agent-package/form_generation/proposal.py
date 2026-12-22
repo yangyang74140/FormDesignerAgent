@@ -132,37 +132,12 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
             "capability": "proposal.needs_clarification",
             "semantics": "缺失信息会改变结果或存在有损决策时发起澄清，本轮不交付动作。",
             "slots_schema": {
-                "type": "object",
+                "type": "object", "additionalProperties": False,
                 "required": ["summary", "question"],
                 "properties": {
                     "summary": {"type": "string"},
                     "question": {"type": "string"},
                     "clarification_kind": {"type": "string", "enum": ["field_addition", "property", "scenario", "target", "other"]},
-                    "field_draft": {
-                        "type": "object", "additionalProperties": False,
-                        "required": ["prefill", "begin", "fields", "groups"],
-                        "properties": {
-                            "prefill": {"type": "string"},
-                            "begin": {"type": "object", "description": "已有表单纯新增字段的 proposal.begin 槽位，form_fields 或 form_changes + append，保留插入位置"},
-                            "fields": {"type": "array", "items": {"type": "object"}, "description": "完整 form.field.define 槽位列表；明确值保留，无依据不猜必填等规则"},
-                            "groups": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
-                                "type": "object", "additionalProperties": False,
-                                "required": ["field", "slot", "reason", "options"],
-                                "properties": {
-                                    "field": {"type": "integer", "minimum": 0},
-                                    "slot": {"type": "string", "enum": ["semantics", "control", "validation", "data_source", "properties"],
-                                             "description": "字段名称已明确且仅类型待定时用 control；名称或用途未定才用 semantics，不重复询问已明确的字段名称。"},
-                                    "property": {"type": "string", "description": "properties 组可指定已授权的组件语义属性名；未指定时沿用占位提示。"},
-                                    "reason": {"type": "string"},
-                                    "options": {"type": "array", "maxItems": 20, "items": {
-                                        "type": "object", "additionalProperties": False,
-                                        "required": ["label", "patch"],
-                                        "properties": {"label": {"type": "string", "maxLength": 16}, "patch": {"type": "object"}},
-                                    }},
-                                },
-                            }},
-                        },
-                    },
                     "scenario_options": {
                         "type": "array", "minItems": 3, "maxItems": 3,
                         "items": {"type": "object", "required": ["label", "description"],
@@ -214,15 +189,6 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
     field_schema["properties"]["props"] = {"type": "object", "additionalProperties": False, "properties": merged_props}
     field_schema["oneOf"] = branches
     state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
-    field_schema = state_schemas[_FIELD_CAPABILITY]
-    state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["fields"]["items"] = deepcopy(field_schema)
-    draft_begin = state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["begin"]
-    draft_begin.update(deepcopy(state_schemas["proposal.begin"]))
-    draft_begin["additionalProperties"] = False
-    draft_begin["required"] = ["summary", "result_kind", "mode"]
-    draft_begin["properties"]["result_kind"]["enum"] = ["form_fields", "form_changes"]
-    draft_begin["properties"]["mode"]["enum"] = ["append"]
-    draft_begin["properties"]["request_intent"] = {"type": "string", "enum": ["field_change"]}
 
     for entry in capabilities:
         if entry["capability"] in _STATE_CAPABILITIES:
@@ -245,46 +211,11 @@ def _host_context_source(step_context: Any) -> Any:
     return source
 
 
-def host_context_diagnostic(context: Any, stage: str) -> dict[str, Any]:
-    """Describe the boundary shape without serializing arbitrary keys or values."""
-    source = _host_context_source(context)
-    normalized = normalize_host_context(context)
-    known_keys = set(normalized) | {
-        "context", "host_context", "input_data", "user_input", "supportedProposalVersions", "snapshotScope",
-        "request_id", "schema_version", "current_form_schema", "current_page_schema", "form_schema",
-    }
-    keys = sorted(key for key in source if isinstance(key, str) and key in known_keys) if isinstance(source, Mapping) else []
-    capabilities = source.get("capabilities") if isinstance(source, Mapping) else None
-    resolved_capabilities = normalized.get("capabilities")
-    profile_diagnostic = getattr(resolved_capabilities, "diagnostic", None)
-    if not isinstance(source, Mapping) or "capabilities" not in source:
-        capability_resolution = "missing"
-    elif profile_diagnostic:
-        capability_resolution = profile_diagnostic[0]
-    elif isinstance(capabilities, Mapping) and capabilities.get("contextVersion") == "form_context.v2":
-        capability_resolution = "resolved"
-    else:
-        capability_resolution = "empty_or_legacy"
-    return {
-        "code": "FORM_HOST_CONTEXT_TRACE",
-        "stage": stage,
-        "input_type": type(context).__name__,
-        "context_type": type(source).__name__,
-        "keys": keys,
-        "present": {
-            key: key in source if isinstance(source, Mapping) else False
-            for key in ("requestId", "proposalId", "target", "currentSchema", "capabilities", "supportedActionVersions")
-        },
-        "capability_resolution": capability_resolution,
-    }
-
-
 def normalize_host_context(step_context: Any) -> dict[str, Any]:
     """Normalize the host snapshot without guessing missing canvas state."""
     source = _host_context_source(step_context)
     source = source if isinstance(source, Mapping) else {}
     capabilities = deepcopy(source.get("capabilities")) if isinstance(source.get("capabilities"), (Mapping, list)) else {}
-    nested_capabilities = capabilities if isinstance(capabilities, Mapping) else {}
     schema = _first_mapping(source, "currentSchema")
     from .capability_profile import ResolvedCapabilities, resolve_profile
     try:
@@ -420,6 +351,9 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, preserve_unspe
     unknown = [item.get("capability") for item in items
                if not isinstance(item.get("capability"), str) or item["capability"] not in known]
     if unknown:
+        if any(capability in {"form.set_validation", "form.upsert_linkage", "form.set_formula"}
+               for capability in unknown if isinstance(capability, str)):
+            raise CapabilityUnavailable("UNSUPPORTED_CAPABILITY", "通用规则、联动和公式配置尚未开放，暂不支持生成这些配置。")
         raise ValueError(f"提案包含未注册能力: {unknown}")
 
     state_items = [item for item in items if _text(item.get("capability")) in _STATE_CAPABILITIES]
@@ -465,6 +399,8 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, preserve_unspe
     if state != "begin" and non_state_items:
         raise ValueError(f"{state} 状态不能同时交付字段或动作")
     if state == "needs_clarification":
+        if set(slots) - {"summary", "question", "choices", "clarification_kind", "scenario_options", "code", "request_intent"}:
+            raise ValueError("澄清包含未登记槽位。")
         question = _text(slots.get("question"))
         if not question:
             raise ValueError("needs_clarification 必须包含 question")
@@ -475,19 +411,6 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, preserve_unspe
             if not isinstance(kind, str) or kind not in {"field_addition", "property", "scenario", "target", "other"}:
                 raise ValueError("clarification_kind 不合法")
             base["clarificationKind"] = kind
-        if "field_draft" in slots:
-            if kind not in {None, "field_addition"}:
-                raise ValueError("字段草稿与澄清意图不一致")
-            base["clarificationKind"] = "field_addition"
-            from .field_guidance import freeze_draft
-            from .field_questions import group_title
-
-            if "scenario_options" in slots or "choices" in slots:
-                raise ValueError("字段槽位引导不能混入场景菜单或普通 choices")
-            draft = freeze_draft(slots["field_draft"], context)
-            base["fieldGuidance"] = draft
-            base["question"] = group_title(draft["groups"])
-            base["summary"] = "选择新增字段类型。" if base["question"] == "选择字段类型" else "选择新增字段。"
         if "scenario_options" in slots:
             from .guidance import scenario_options
 
@@ -1157,37 +1080,15 @@ def _validate_existing_schema(schema: Mapping[str, Any]) -> None:
 
 
 def _require_profile_action_version(context: Mapping[str, Any], action: str, version: str) -> None:
-    if "propertyEditing" in context.get("capabilities", {}) and not declared(context.get("supportedActionVersions", {}).get(action), version):
+    if not declared(context.get("supportedActionVersions", {}).get(action), version):
         raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"本轮宿主未开放 {action} 的 {version}。")
 
 
 def _supported_actions(context: Mapping[str, Any]) -> set[str]:
     caps = context.get("capabilities", {})
-    if "propertyEditing" in caps:
-        versions = context.get("supportedActionVersions", {})
-        return {action for action in caps.get("actions", [])
-                if isinstance(versions, Mapping) and isinstance(versions.get(action), list) and versions[action]}
-    result: set[str] = set()
-    _collect_action_names(context.get("capabilities"), result)
-    _collect_action_names(context.get("supportedActionVersions"), result)
-    return result
-
-
-def _collect_action_names(value: Any, output: set[str]) -> None:
-    if isinstance(value, Mapping):
-        for key, child in value.items():
-            if isinstance(key, str) and key.startswith("form."):
-                output.add(key)
-            if key in {"action", "actionName"} and isinstance(child, str) and child.startswith("form."):
-                output.add(child)
-            elif key in {"actions", "supportedActions"}:
-                _collect_action_names(child, output)
-    elif isinstance(value, list):
-        for child in value:
-            if isinstance(child, str) and child.startswith("form."):
-                output.add(child)
-            else:
-                _collect_action_names(child, output)
+    versions = context.get("supportedActionVersions", {})
+    return {action for action in caps.get("actions", [])
+            if isinstance(versions.get(action), list) and versions[action]}
 
 
 def _field_name_rules(context: Mapping[str, Any]) -> dict[str, Any]:

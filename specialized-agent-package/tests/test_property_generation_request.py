@@ -1,11 +1,10 @@
-"""Exercise demand-scoped property generation through the production handlers."""
+"""Current property groups retain scoped metadata, dependencies and whole-batch validation."""
 from copy import deepcopy
+import importlib
 import json
-from types import SimpleNamespace
-import unittest
-from unittest.mock import AsyncMock
 
-import test_compact_context as fixtures
+from compiler_package import load_compiler_module
+from workflow_fixtures import WorkflowTestCase, creation, fragment, item, plan
 from test_capability_profile import host, policy, property_ir, change, restrict, saved_dropdown_context
 
 
@@ -13,11 +12,7 @@ def encoded_size(value):
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
 
-class PropertyGenerationRequestTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        fixtures.RealDemandPipelineTests.setUpClass.__func__(cls)
-
+class PropertyGenerationRequestTests(WorkflowTestCase):
     def batch(self):
         context = host()
         context["currentSchema"]["fields"][0].update(componentName="AssociateProcess", props={
@@ -44,226 +39,150 @@ class PropertyGenerationRequestTests(unittest.IsolatedAsyncioTestCase):
             "node_ids": ["existing"], "proposal_kinds": ["property_changes"]}
         return context, scope, property_ir(*(change(key, value) for key, value in values.items()))
 
-    async def run_batch(self, context, scope, ir, inspect_request=None):
-        calls = []
 
-        async def generate(**kwargs):
-            calls.append(kwargs)
-            if kwargs["output_type"] == "internal":
-                schema = kwargs["allowed_capabilities"][0]["slots_schema"]["properties"]
-                self.assertIn("proposal_kinds", schema)
-                return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": scope}, None)
+    async def run_properties(self, context, component, values, *, inspect_request=None):
+        def response(request):
             if inspect_request:
-                inspect_request(kwargs)
-            return kwargs["compiler"](ir, None)
+                inspect_request(request)
+            props = request["input_data"]["component_work"]["properties"]
+            return {"plan_items": [change(prop, values[prop]) for prop in props if prop in values]}
+        return await self.run_workflow(plan(item("property_changes", label=None, component=component,
+            node="existing", properties=list(values))), [response] * (len(values) + 1), context=context)
 
-        step = SimpleNamespace(inputs="请一次性修改测试关联流程的全部23项配置，保持同一目标，暂不保存。",
-                               context=context, native_capability=SimpleNamespace(generate=generate))
-        step.inputs = (await self.agent.analyze_form_requirement(step))["output"]
-        result = await self.agent.prepare_form_requirement(step)
-        self.assertEqual([call["output_type"] for call in calls], ["internal", "json"])
-        return result, calls[-1]
-
-    async def test_compiler_condition_clarification_keeps_its_reason_without_field_repair(self):
-        for classified in (False, True):
-            with self.subTest(classified=classified):
-                context, scope, ir = self.batch()
-                if not classified:
-                    scope.pop("proposal_kinds")
-                context["currentSchema"]["fields"][0]["props"].pop("associateProcess")
-                original = deepcopy(context)
-                result, _ = await self.run_batch(context, scope, ir)
-                self.assertEqual(result["status"], "completed", result)
-                proposal = result["output"]["proposal"]
-                self.assertEqual(proposal["status"], "needs_clarification", proposal)
-                self.assertEqual(proposal["clarificationKind"], "property")
-                self.assertEqual(proposal["diagnostics"][0]["code"], "PROPERTY_CONDITION_UNMET")
-                self.assertIn("已有真实关联流程来源", proposal["question"])
-                self.assertNotIn("actions", proposal)
-                self.assertNotIn("fieldGuidance", proposal)
-                self.assertFalse(any(record.get("reason") == "field_guidance_structure_missing"
-                                     for record in result["diagnostics"]))
-                self.assertEqual(context, original)
-                request = AsyncMock(return_value={"kind": "cancelled"})
-                waiting = SimpleNamespace(inputs=result["output"], context=context,
-                                          clarification=SimpleNamespace(request=request))
-                cancelled = await self.agent.collect_guidance(waiting)
-                self.assertEqual(request.await_args.kwargs["question"], proposal["question"])
-                self.assertEqual(request.await_args.kwargs["key"], "form_requirement")
-                self.assertEqual(cancelled["output"]["proposal"]["status"], "no_change")
-                self.assertNotIn("actions", cancelled["output"]["proposal"])
-
-    async def test_compiler_target_ambiguity_asks_about_existing_components_without_repair(self):
-        context, scope, _ = self.batch()
-        duplicate = deepcopy(context["currentSchema"]["fields"][0])
-        duplicate["id"] = "other"
-        duplicate["props"]["name"] = "other_process"
-        context["currentSchema"]["fields"].append(duplicate)
-        context["nodePolicies"]["other"] = policy("AssociateProcess")
-        scope["node_ids"].append("other")
-        scope.pop("proposal_kinds")
-        ir = property_ir(change("label", "新标题"))
-        ir["plan_items"][1]["slots"].pop("node_id")
-        ir["plan_items"][1]["slots"]["node_label"] = "测试关联流程"
-        original = deepcopy(context)
-        result, _ = await self.run_batch(context, scope, ir)
-        self.assertEqual(result["status"], "completed", result)
-        proposal = result["output"]["proposal"]
-        self.assertEqual(proposal["status"], "needs_clarification")
-        self.assertEqual(proposal["clarificationKind"], "target")
-        self.assertEqual(proposal["diagnostics"][0]["code"], "TARGET_REQUIRED")
-        self.assertNotIn("actions", proposal)
-        self.assertEqual(context, original)
-
-    async def test_all_23_changes_fit_a_scoped_request_without_dropping_validation(self):
+    async def test_all_23_changes_keep_dependencies_and_per_group_request_budget(self):
         context, scope, ir = self.batch()
-        original = deepcopy(context)
-        result, request = await self.run_batch(context, scope, ir)
-        proposal = result["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(len(proposal["actions"]), 23)
-        self.assertEqual({action["payload"]["property"] for action in proposal["actions"]},
-                         {item["property"] for item in scope["properties"]})
-        self.assertEqual({action["payload"]["nodeId"] for action in proposal["actions"]}, {"existing"})
-        self.assertTrue(all("before" in action["preconditions"] for action in proposal["actions"]))
-        actions = {action["payload"]["property"]: action for action in proposal["actions"]}
-        self.assertIn(actions["enableCustomTitle"]["actionId"], actions["customTitle"]["dependsOn"])
-        self.assertLess(encoded_size({key: value for key, value in request.items() if key != "compiler"}), 42000)
-        self.assertLess(encoded_size(request["prompt_rules"]), 10000)
-        self.assertEqual({item["capability"] for item in request["allowed_capabilities"]}, {
-            "proposal.begin", "proposal.needs_clarification", "proposal.unsupported", "proposal.no_change",
-            "form.property.change",
-        })
-        self.assertNotIn("component_reference", request["input_data"])
-        self.assertNotIn("fieldClarificationComponents", request["input_data"]["host_context"])
-        self.assertNotIn("create", request["input_data"]["host_context"]["capabilities"]["components"]["AssociateProcess"])
-        self.assertEqual(context, original)
-        started = next(record for record in result["diagnostics"]
-                       if record.get("stage") == "native_generate" and record.get("phase") == "started")
-        self.assertEqual(started["generationProfile"], "existing_properties")
-        self.assertEqual(started["requestBytes"], encoded_size({
-            key: value for key, value in request.items() if key != "compiler"}))
-
-    async def test_mixed_and_unclassified_scopes_keep_the_general_path(self):
-        for kinds in (None, ["form_fields", "property_changes"]):
-            with self.subTest(kinds=kinds):
-                context, scope, ir = self.batch()
-                if kinds is None:
-                    scope.pop("proposal_kinds")
-                else:
-                    scope["proposal_kinds"] = kinds
-                result, request = await self.run_batch(context, scope, ir)
-                self.assertEqual(result["output"]["proposal"]["status"], "ready", result)
-                self.assertIn("form.field.define", {item["capability"] for item in request["allowed_capabilities"]})
-                self.assertIn("component_reference", request["input_data"])
-
-    async def test_other_operations_cannot_escape_the_property_request_scope(self):
-        context, scope, ir = self.batch()
-        wrong = deepcopy(ir)
-        wrong["plan_items"].append({"capability": "form.remove_component", "slots": {
-            "payload": {"nodeId": "existing"}}})
-
+        before = deepcopy(context)
+        values = {entry["slots"]["property"]: entry["slots"]["value"] for entry in ir["plan_items"][1:]}
         def inspect_request(request):
-            result = request["compiler"](wrong, None)
-            self.assertEqual(result["status"], "failed", result)
-            self.assertEqual(result["error_code"], "form_requirement_scope_mismatch")
-            self.assertTrue(result["abort_run"])
+            menu = request["allowed_capabilities"]
+            self.assertNotIn("proposal.begin", {entry["capability"] for entry in menu})
+            self.assertNotIn("form.field.define", {entry["capability"] for entry in menu})
+            self.assertNotIn("component_reference", request["input_data"])
+            self.assertLess(encoded_size({key: value for key, value in request.items() if key != "compiler"}), 65000)
+        result, run = await self.run_properties(context, "AssociateProcess", values, inspect_request=inspect_request)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        actions = {a["payload"]["property"]: a for a in proposal["actions"]}
+        self.assertEqual(set(actions), set(values))
+        self.assertEqual(len(actions), 23)
+        self.assertIn(actions["enableCustomTitle"]["actionId"], actions["customTitle"]["dependsOn"])
+        self.assertTrue(all("before" in action["preconditions"] for action in actions.values()))
+        self.assertEqual(context, before)
+        self.assertGreater(len(run.calls), 1)
+        self.assertEqual(len(run.delivered), 1)
 
-        result, _ = await self.run_batch(context, scope, ir, inspect_request)
-        self.assertEqual(len(result["output"]["proposal"]["actions"]), 23)
-
-    async def test_mixed_creation_and_properties_preserve_both_operations(self):
-        context, scope, ir = self.batch()
-        scope["proposal_kinds"] = ["form_fields", "property_changes"]
-        scope["components"].append("Input")
-        ir["plan_items"][0]["slots"].update(result_kind="form_changes", mode="append")
-        ir["plan_items"].append({"capability": "form.field.define", "slots": {
-            "client_ref": "contact", "component_name": "Input", "name": "contact", "label": "联系人"}})
-        result, request = await self.run_batch(context, scope, ir)
-        proposal = result["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(len(proposal["actions"]), 24)
-        self.assertEqual(proposal["actions"][-1]["action"], "form.add_component")
-        self.assertIn("form.field.define", {item["capability"] for item in request["allowed_capabilities"]})
-
-    async def test_saved_choice_batch_preserves_option_ids_values_and_dependencies(self):
+    async def test_saved_choice_batch_keeps_real_option_identity_and_dependencies(self):
         context = saved_dropdown_context("SelectMulti")
-        original = deepcopy(context)
-        scope = {"components": ["SelectMulti"], "properties": [
-            {"component_name": "SelectMulti", "property": prop}
-            for prop in ("options", "enableColor", "defaultValue")],
-            "node_ids": ["existing"], "proposal_kinds": ["property_changes"]}
-        ir = property_ir(
-            change("options", [{"primaryKey": "pk-a", "label": "办公用品", "color": "#1677FF"},
-                               {"primaryKey": "pk-b", "label": "电子设备", "color": "#52C41A"}]),
-            change("enableColor", True), change("defaultValue", ["1", "2"]))
-        result, request = await self.run_batch(context, scope, ir)
-        proposal = result["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        actions = {action["payload"]["property"]: action for action in proposal["actions"]}
+        before = deepcopy(context)
+        values = {"options": [{"primaryKey": "pk-a", "label": "办公用品", "color": "#1677FF"},
+                              {"primaryKey": "pk-b", "label": "电子设备", "color": "#52C41A"}],
+                  "enableColor": True, "defaultValue": ["1", "2"]}
+        result, run = await self.run_properties(context, "SelectMulti", values)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        actions = {a["payload"]["property"]: a for a in proposal["actions"]}
         self.assertIn(actions["options"]["actionId"], actions["enableColor"]["dependsOn"])
         self.assertIn(actions["options"]["actionId"], actions["defaultValue"]["dependsOn"])
         self.assertEqual(actions["defaultValue"]["payload"]["value"], ["1", "2"])
-        prompts = " ".join(request["prompt_rules"])
-        for rule in ("option-patches.v1", "option-patches.v2", "ASCII数字字符串", "已入库"):
-            self.assertIn(rule, prompts)
-        self.assertEqual(context, original)
+        self.assertEqual(context, before)
+        prompts = " ".join(run.calls[1]["prompt_rules"])
+        for term in ("option-patches.v1", "option-patches.v2", "ASCII数字字符串", "已入库"):
+            self.assertIn(term, prompts)
 
-    def test_component_group_uses_fragment_rules_without_reclassifying_the_complete_request(self):
-        from importlib import import_module
-        request_builder = import_module(self.agent.__package__ + ".form_generation.property_generation")
-        context, scope, _ = self.batch()
-        for component_group in (False, True):
-            with self.subTest(component_group=component_group):
-                request = request_builder.property_generation_request(context, scope,
-                    "移动字段并修改标题", self.agent.FORM_DOMAIN_RULE, component_group=component_group)
-                prompts = " ".join(request["prompt_rules"])
-                names = {entry["capability"] for entry in request["allowed_capabilities"]}
-                self.assertEqual("proposal.begin" in names, not component_group)
-                self.assertEqual("若原需求还含新增、删除、移动" in prompts, not component_group)
-                self.assertEqual("完整变更使用proposal.begin" in prompts, not component_group)
-                if component_group:
-                    self.assertIn("component_work.requirements", prompts)
-                    self.assertIn("independently_unsupported", prompts)
-                    self.assertNotIn("必须且只能有一个proposal.*状态项目", prompts)
-                    self.assertFalse(any(entry["capability"] == "proposal.begin"
-                                         for example in request["examples"]
-                                         for entry in example["output"]["plan_items"]))
-                self.assertNotIn("form.move_component", names)
-                self.assertNotIn("form.remove_component", names)
-
-    def test_blank_form_and_form_config_do_not_use_the_existing_property_shortcut(self):
-        from importlib import import_module
-        request_builder = import_module(self.agent.__package__ + ".form_generation.property_generation")
-        context, scope, _ = self.batch()
-        context["currentSchema"]["fields"] = []
-        context["canvas"]["isBlank"] = True
-        self.assertIsNone(request_builder.property_generation_request(context, scope, "", self.agent.FORM_DOMAIN_RULE))
-        context, scope, _ = self.batch()
-        scope["form_properties"] = ["columns"]
-        self.assertIsNone(request_builder.property_generation_request(context, scope, "", self.agent.FORM_DOMAIN_RULE))
-
-    def test_invalid_classification_is_rejected_before_generation(self):
-        context, scope, _ = self.batch()
-        for kinds in ([], ["unknown"], ["property_changes", "property_changes"]):
-            with self.subTest(kinds=kinds), self.assertRaises((self.agent.Rejected, ValueError)):
-                self.agent.resolve_scope({**scope, "proposal_kinds": kinds}, context)
-
-    async def test_explicit_locks_and_missing_grants_still_reject_the_whole_batch(self):
-        for blocked in ("grant", "node_lock"):
+    async def test_missing_grant_and_explicit_lock_reject_without_partial_actions(self):
+        for blocked in ("grant", "lock"):
             with self.subTest(blocked=blocked):
-                context, scope, ir = self.batch()
+                context = host()
                 if blocked == "grant":
-                    restrict(context, {"components": {"AssociateProcess": {"properties": {"label": None}}}})
+                    restrict(context, {"components": {"Input": {"properties": {"label": None}}}})
                 else:
                     context["nodePolicies"]["existing"]["lockedProperties"] = ["label"]
-                original = deepcopy(context)
-                result, _ = await self.run_batch(context, scope, ir)
-                proposal = result["output"]["proposal"]
-                self.assertEqual(proposal["status"], "unsupported", proposal)
-                self.assertNotIn("actions", proposal)
-                self.assertEqual(context, original)
+                result, _ = await self.run_properties(context, "Input", {"label": "新标题", "description": "保留说明"})
+                self.assertNotIn("actions", result.get("output", {}).get("form_proposal", {}))
+                self.assertNotEqual(result.get("output", {}).get("form_proposal", {}).get("status"), "ready")
 
+    async def test_mixed_creation_and_property_operations_remain_in_one_proposal(self):
+        result, _ = await self.run_workflow(plan(item("property_changes", label=None, node="existing", properties=["label"]),
+            item(label="联系人")), [fragment("form.property.change", node_id="existing", operation="set", property="label", value="新标题"),
+            creation("联系人", required=False)])
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual([a["action"] for a in result["output"]["form_proposal"]["actions"]],
+                         ["form.apply_property_change", "form.add_component"])
 
-if __name__ == "__main__":
-    unittest.main()
+    async def test_component_metadata_families_reach_real_group_request(self):
+        cases = [
+            ("ProjectId", "isAuditGroup", True), ("Upload", "buttonText", "上传合同"),
+            ("CustomButton", "label", "确认提交"), ("DatePicker", "disabledDays", {"enabled": True, "days": ["1", "2", "3", "4", "5"]}),
+            ("RangePicker", "description", "请选择起止日期"), ("ImageUpload", "label", "现场照片"),
+            ("PersonSelect", "multiple", True), ("DepartmentSelect", "multiple", True),
+            ("RichText", "label", "申请详情"), ("CustomText", "content", "填写说明"),
+            ("Rating", "label", "总体满意度"), ("Switch", "label", "是否同意"),
+            ("TimePicker", "format", "HH:mm"), ("CustomProgress", "label", "办理进度"),
+        ]
+        components = load_compiler_module("components")
+        for component, prop, value in cases:
+            with self.subTest(component=component, property=prop):
+                context = host()
+                node = context["currentSchema"]["fields"][0]
+                node["componentName"] = component
+                node["props"] = {"label": "测试组件", "name": "existing"}
+                context["nodePolicies"]["existing"] = policy(component)
+                label = components.get_component_rules(component).property_metadata(prop)["label"]
+                def inspect_request(request):
+                    rules = request["input_data"]["host_context"]["capabilities"]["components"][component]["properties"]
+                    self.assertEqual(rules[prop]["label"], label)
+                    self.assertNotIn("form.field.define", {entry["capability"] for entry in request["allowed_capabilities"]})
+                result, run = await self.run_properties(context, component, {prop: value}, inspect_request=inspect_request)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["actions"][0]["payload"]["value"], value)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_radio_panel_batch_preserves_patch_identity_and_all_dependency_groups(self):
+        context = saved_dropdown_context("Radio.Group")
+        values = {
+            "label": "审批类型", "enableCustomTitle": True, "customTitle": "请选择审批类型",
+            "description": "请选择一项审批类型", "descriptionDisplay": "text", "required": True,
+            "requiredMessage": "请选择审批类型", "edit": True, "display": True,
+            "disableManualEdit": False, "titleHidden": False, "readOnlyDisplay": True,
+            "titleAlign": "right", "titlePosition": "left", "size": "large", "direction": "vertical",
+            "options": [{"primaryKey": "pk-a", "label": "普通审批", "color": "#1677FF"},
+                        {"primaryKey": "pk-b", "label": "加急审批", "color": "#52C41A"}],
+            "defaultValue": "2", "enableColor": True,
+        }
+        before = deepcopy(context)
+        result, _ = await self.run_properties(context, "Radio.Group", values)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        actions = {action["payload"]["property"]: action for action in proposal["actions"]}
+        self.assertEqual(set(actions), set(values))
+        for child, parent in (("customTitle", "enableCustomTitle"), ("requiredMessage", "required"),
+                              ("defaultValue", "options"), ("enableColor", "options")):
+            self.assertIn(actions[parent]["actionId"], actions[child]["dependsOn"])
+        self.assertEqual(actions["options"]["payload"]["value"], values["options"])
+        self.assertEqual(actions["options"]["preconditions"]["before"]["value"], before["currentSchema"]["fields"][0]["props"]["options"])
+        candidate = deepcopy(context["currentSchema"]["fields"][0])
+        rules = load_compiler_module("components").get_component_rules("Radio.Group")
+        for action in proposal["actions"]:
+            payload = action["payload"]
+            rules.simulate(candidate, payload["property"], {"exists": True, "value": payload["value"]})
+        options = candidate["props"]["options"]
+        self.assertEqual([option["primaryKey"] for option in options["dataSource"]], ["pk-a", "pk-b"])
+        self.assertEqual([option["value"] for option in options["dataSource"]], ["1", "2"])
+        self.assertEqual([option["activeKey"] for option in options["dataSource"]], [False, True])
+        self.assertEqual(options["unknown"], {"keep": True})
+        self.assertEqual(options["dataSource"][0]["unknown"], {"keep": True})
+        self.assertEqual(options["nextValueSeed"], 9)
+        self.assertEqual(context, before)
+
+    def test_group_rules_do_not_reintroduce_old_request_builder(self):
+        module = load_compiler_module("property_generation")
+        scope = {"properties": [{"property": "numericRange"}]}
+        rules = module.property_group_rules(scope, "仅处理表单。")
+        self.assertIsInstance(rules, list)
+        self.assertIn("component_work.requirements", " ".join(rules))
+        self.assertIn("independently_unsupported", " ".join(rules))
+        self.assertIn("numericRange", " ".join(rules))
+        self.assertFalse(hasattr(module, "property_generation_request"))

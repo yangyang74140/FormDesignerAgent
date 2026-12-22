@@ -301,6 +301,17 @@ def extract_excel_requirements(source, *, defer_component_resolution=False):
     return result
 
 
+def attachment_status_ir(requirements, *, code):
+    """Project an attachment's non-ready state without exposing partial fields."""
+    unsupported = requirements["status"] in {"unsupported", "unavailable"}
+    question = requirements["question"]
+    slots = {"summary": question, "request_intent": requirements["source"]["request_intent"], "code": code}
+    if not unsupported:
+        slots.update(question=question, clarification_kind="other")
+    return {"plan_items": [{"capability": "proposal.unsupported" if unsupported else "proposal.needs_clarification",
+                            "slots": slots}]}
+
+
 def excel_proposal_ir(requirements, host):
     """Compile all extracted requirements; samples never become field properties."""
     from .guidance import is_empty_canvas
@@ -309,14 +320,9 @@ def excel_proposal_ir(requirements, host):
     source, status = requirements["source"], requirements["status"]
     intent = source["request_intent"]
     if status != "ready":
-        unsupported = status in {"unsupported", "unavailable"}
-        slots = {"summary": requirements["question"], "request_intent": intent,
-                 "code": requirements.get("code", "EXCEL_SOURCE_UNAVAILABLE") if status == "unavailable" else
-                         "EXCEL_REQUIREMENT_UNSUPPORTED" if unsupported else "EXCEL_INFORMATION_REQUIRED"}
-        if not unsupported:
-            slots.update(question=requirements["question"], clarification_kind="other")
-        return {"plan_items": [{"capability": "proposal.unsupported" if unsupported else "proposal.needs_clarification",
-                                "slots": slots}]}
+        code = (requirements.get("code", "EXCEL_SOURCE_UNAVAILABLE") if status == "unavailable" else
+                "EXCEL_REQUIREMENT_UNSUPPORTED" if status == "unsupported" else "EXCEL_INFORMATION_REQUIRED")
+        return attachment_status_ir(requirements, code=code)
     fields = deepcopy(requirements["fields"])
     nodes = list(node_index(host.get("currentSchema", {})).values())
     names = {node.get("props", {}).get("name") for node in nodes}

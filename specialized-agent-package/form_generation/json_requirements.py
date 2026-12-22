@@ -5,7 +5,7 @@ import json
 
 from .components import COMPONENT_ALIASES, FIELD_COMPONENTS
 from .components.validation import validate_schema
-from .excel_requirements import SOURCE_SCHEMA, excel_proposal_ir
+from .excel_requirements import SOURCE_SCHEMA, attachment_status_ir, excel_proposal_ir
 
 
 JSON_SOURCE_SCHEMA = {
@@ -46,6 +46,8 @@ def extract_json_requirements(source, *, defer_component_resolution=False):
         if not source.get("question"):
             raise ValueError("JSON 材料未就绪时必须说明原因。")
         result["question"] = source["question"]
+        if source["status"] == "needs_clarification" and any(term in source["question"] for term in ("嵌套", "子表单")):
+            result["requires_flatten_confirmation"] = True
         return result
     if not {"file_name", "content", "complete"} <= source.keys():
         raise ValueError("JSON 材料必须包含文件名、完整内容及完整性。")
@@ -81,6 +83,7 @@ def extract_json_requirements(source, *, defer_component_resolution=False):
             if children is not None:
                 if not isinstance(children, list):
                     raise ValueError(f"{location} 的 children 不是数组。")
+                result["requires_flatten_confirmation"] = True
                 if not source.get("flatten_nested"):
                     raise LookupError("JSON 包含嵌套布局或子表单，请确认是否仅提取其中字段作为平级组件。")
                 if node.get("componentCategory") not in {"container", "layout"}:
@@ -120,8 +123,10 @@ def extract_json_requirements(source, *, defer_component_resolution=False):
                     })
                 else:
                     field["component_name"] = COMPONENT_ALIASES[component]
-            if any(key in props for key in ("subFormId", "subFormName", "subFormDbName")) and not source.get("flatten_nested"):
-                raise LookupError("字段带有子表单来源，请确认是否仅提取为平级组件。")
+            if any(key in props for key in ("subFormId", "subFormName", "subFormDbName")):
+                result["requires_flatten_confirmation"] = True
+                if not source.get("flatten_nested"):
+                    raise LookupError("字段带有子表单来源，请确认是否仅提取为平级组件。")
             result["fields"].append(field)
             result["locations"].append(location)
 
@@ -139,19 +144,12 @@ def extract_json_requirements(source, *, defer_component_resolution=False):
 
 def json_proposal_ir(requirements, host):
     """Reuse the existing field compiler without exposing attachment identities."""
+    if requirements["status"] != "ready":
+        status = requirements["status"]
+        code = requirements.get("code", "JSON_SOURCE_UNAVAILABLE" if status == "unavailable" else
+                                "JSON_REQUIREMENT_UNSUPPORTED" if status == "unsupported" else "JSON_INFORMATION_REQUIRED")
+        return attachment_status_ir(requirements, code=code)
     converted = deepcopy(requirements)
-    if converted["status"] != "ready":
-        status = converted["status"]
-        question = converted["question"]
-        unsupported = status in {"unsupported", "unavailable"}
-        slots = {"summary": question, "request_intent": converted["source"]["request_intent"],
-                 "code": converted.get("code", "JSON_SOURCE_UNAVAILABLE" if status == "unavailable"
-                                       else "JSON_REQUIREMENT_UNSUPPORTED" if unsupported
-                                       else "JSON_INFORMATION_REQUIRED")}
-        if not unsupported:
-            slots.update(question=question, clarification_kind="other")
-        return {"plan_items": [{"capability": "proposal.unsupported" if unsupported
-                                else "proposal.needs_clarification", "slots": slots}]}
     source = converted["source"]
     source["sheet_name"] = "JSON 字段"
     source["file_name"] = source.get("file_name", "JSON")

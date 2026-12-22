@@ -10,9 +10,6 @@ from ..validation import reject, validate_schema
 
 RAW_PROPERTY_NAMES = ()
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
-DEFERRED_EXTENSION_ACTIONS = {
-    "form.set_formula": "消息提醒函数公式配置依赖接口，当前暂不支持通过 Agent 配置；不能借通用公式动作绕过暂缓。",
-}
 COMMON_PROPERTY_NAMES = (
     "label", "enableCustomTitle", "customTitle", "description", "descriptionDisplay",
     "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",

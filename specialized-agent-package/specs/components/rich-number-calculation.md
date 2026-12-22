@@ -96,6 +96,6 @@ PC `RichTextField` 编辑、只读和 `RichTextFieldView` 查看均有独立处�
 
 真实 `property-engine-catalog.ts:createPropertyDefinitions()` 当前只登记Input、Input.TextArea、NumberPicker、DatePicker、TimePicker、SelectSingle、SelectMulti；没有本组三类目录，`property-engine.ts` 也没有富文本静态默认值及编号原子/引用处理器。因此本地fixture授权通过只能证明Agent编译、模拟与拒绝，不能证明真实宿主可应用或已部署。需由宿主后续注册语义目录、准确handler、编辑后草稿复验与当前值来源，再按独立应用幂等、撤销、保存契约验证。
 
-隐藏 `functionFormula` 和Calculate监控项在组件hooks拒绝全部写入。三份同名定义以 `DEFERRED_EXTENSION_ACTIONS` 局部声明 `form.set_formula`，通用入口按真实目标调用 `ComponentRules.validate_extension(action)` 并返回 `CONFIGURATION_DEFERRED`。`form.upsert_linkage` 同样拒绝借未登记联动配置暂缓公式/数据来源；SerialNo已实现的本地来源和面板专用联动仍走属性处理器。`form.set_validation` 使用独立 `UNSUPPORTED_EXTENSION_ACTIONS` 声明，因本组没有已核验独立额外规则处理器而返回 `UNSUPPORTED_CAPABILITY`，不归为接口暂缓；Calculate面板另已明确排除人工校验项。声明仅作用本组三组件，旧组件入口不受此声明影响。
+隐藏 `functionFormula` 和Calculate监控项在组件hooks拒绝全部写入。当前通用 `form.set_formula/form.upsert_linkage/form.set_validation` 未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知动作明确未支持，不能借其他入口绕过公式／数据来源暂缓。SerialNo已实现的本地来源和面板专用联动仍走属性处理器；Calculate面板明确排除的人工校验项不因清理开放。
 
 针对回归为 `tests/test_rich_number_calculation_conversion.py`：16项公开compile测试覆盖静态项、完整中文名/枚举、非法类型、原状态false/0/空串、历史默认来源、专用handler、日期/位数联动与最终候选、引用/环/子表/来源标题冲突、依赖缺选、保存策略锁、全部暂缓操作、原始props绕过、知识说明、四模式和真实目录缺口。通用公式/联动/额外校验分别覆盖nodeId、fieldId、useSelection、targetFieldId、fieldRef五种目标定位，公式/联动断言 `CONFIGURATION_DEFERRED`、额外校验断言 `UNSUPPORTED_CAPABILITY`，均检查输入无突变。外部测试仅阅读证据，本次不执行外部构建、不改外部仓库、不打包发布。

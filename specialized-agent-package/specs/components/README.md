@@ -102,7 +102,7 @@
 - 同名属性允许有不同定义：Input 的 format 是文本格式校验，DatePicker 的 format 是日期格式；SelectMulti 的 defaultValue 是数组，NumberPicker 的默认值内容是有限数值；Switch／Rating的defaultValue直接存布尔／数值，CustomText的textAlign为内容对齐。
 - `COMMON_PROPERTY_NAMES` 可按真实来源选择公共子集；缺省保持已有公共组合。组件 `canonical_property` 可在公共别名前处理同名不同义配置；`property_storage` 与专用 snapshot/simulate 共同说明真实存储，`resolve` 可根据已核验的组件回退读取有效值（真实宿主resolvedProperties优先），不自动放开写入。CustomText 的 textAlign 为内容对齐（含center），不能映为普通字段标题对齐。
 - 新增组件时在 `definitions/` 新增同名文件并在 `registry.py` 显式注册；`Input.TextArea` 的文件名为 `InputTextArea.py`、`Radio.Group` 的文件名为 `RadioGroup.py`，注册名保留 Schema 原名。复用公共与已有共享定义，避免复制整份公共属性；不为未实现的组件创建空定义。只有属性名没有类型、清空和默认值语义的定义不算完成。
-- 新增复杂属性时补专用校验与副本预览行为，同时要求宿主真实 handlerId；不要把复杂属性直接 spread 到 props。接口暂缓属性保留可解释知识并拒绝写操作，同名定义 `DEFERRED_EXTENSION_ACTIONS` 限制对应目标的通用公式／关联入口；无已实现处理器的独立扩展用 `UNSUPPORTED_EXTENSION_ACTIONS` 明确拒绝，不能把未实现冒充接口依赖。`LOCAL_REFERENCE_PROPERTIES` 仅用于经组件自身有界schema及专用校验的本地业务引用，例如关联流程固定列的fieldId；其他语义仍校验画布节点引用。
+- 新增复杂属性时补专用校验与副本预览行为，同时要求宿主真实 handlerId；不要把复杂属性直接 spread 到 props。接口暂缓属性保留可解释知识并由属性规则拒绝写操作。当前未开放的通用规则／联动／公式预留动作不注册，未知能力明确未支持；未来新增须重新核验真实授权和处理器，不能把未实现冒充接口依赖。`LOCAL_REFERENCE_PROPERTIES` 仅用于经组件自身有界schema及专用校验的本地业务引用，例如关联流程固定列的fieldId；其他语义仍校验画布节点引用。
 - 用编译入口验证用户行为、宿主授权与错误结果；注册表测试验证返回值隔离及具体组件覆盖，不让测试依赖集中私有字典。
 
 现有宿主七类组件的全量属性、默认模板与核验记录见[属性清单](../../../doc/component-property-inventory.md)。该清单是资料来源，其中标为建议或待接入的部分仍需结合宿主实现核实；以下各族规范只说明 Agent 当前语义和限制。

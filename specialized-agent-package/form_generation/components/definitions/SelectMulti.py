@@ -7,7 +7,7 @@ from ..common import PropertyRule, boolean, number
 from ._shared import choice
 from ._shared.display_formats import choice_default, selection_limit
 from ..validation import reject, validate_schema
-from ._shared.choice import effects, matches, prepare_set, read_options, validate_compound
+from ._shared.choice import matches, prepare_set, read_options, validate_compound
 from ._shared.choice_value_migration import simulate_transaction
 
 PROPERTIES = {

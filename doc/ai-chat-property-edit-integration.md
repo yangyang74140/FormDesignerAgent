@@ -1,5 +1,13 @@
 # 单一动作草稿：Agent、ai-chat 与设计器宿主接入
 
+## 2026-12-22 新建确认卡冗余信息修复
+
+用户提供的姓名／年龄两字段 SSE 中，实际新增 props 只有 label/name；“姓名：3项配置／年龄：3项配置”来自 ai-chat 将两项 props 与派生字段位置都计入摘要，底部等待提示来自确认模型预置 message，并非流数据附加的两块内容。
+
+- Agent：新增的 display.properties 只为表格以外的已登记配置提供描述，不重复 label/required/options 或内部 name；不删除、改写 payload.props、target、summary、诊断或授权。
+- ai-chat（用户后续明确，覆盖中间修复）：按 `shared.form-create-confirm` 类型直接移除逐新增字段配置摘要区与按钮下普通状态／成功段落，空表、append、各阶段及放大预览一致；不因真实额外配置、位置或宿主 message 恢复，不改短或挪到字段行内，也不改组件前正文。字段表格、编辑、勾选、按钮和顶部真实状态保留；顶部状态带 `role=status`，只有真实回执才显示已应用，不代表已保存。创建配置错误以带字段身份的独立 `role=alert` 展示并继续阻断，失败／冲突／未知结果及缺宿主警告不隐藏。完整 props／target、内部差异／回执与校验不删减，混合提案的已有修改和容器主差异表保留；变更卡与纯移动原行为不变。
+- 无新增动作、展示开关或宿主协议。更新 Agent 和 ai-chat 源码不代表已重新发布插件、安装消费包或部署；实际平台与宿主应用须另行验收。
+
 ## 字段位置移动接入与验收
 
 本轮按用户确认落地：**已有字段完整纯移动直接执行；涉及新增或其他修改仍点击应用；“表单最后”是整个画布所有组件之后**。沿用唯一actions及原Apply，没有第二套执行清单、平台事件或自动保存。
@@ -151,7 +159,7 @@ ai-chat 将这些动作投影到“表单容器”分组，每项独占一行，
 
 本轮移除新增字段配置的固定七项上限：基础信息之外由 `form.field.define.properties` 表达语义配置，冻结草稿／候选／最终编译均保留。独立 `capabilities.componentCreation` 声明 `component_creation_properties.v1`、`atomic:true` 和 `{append:"form_change_actions.v2",replace_empty_form:"1.1"}`；每组件 `create.properties` 提供 set、真实值 schema 和匹配的已实现 handler。既有节点 properties 和旧 create.writableProps 不替代新授权，基础五键不在语义对象重复。完整规则见[新增语义属性](../specialized-agent-package/specs/actions.md#新增组件语义属性2026-12-03)。
 
-Host 的 `AgentChatPanel` 显式透传唯一 `formDraftCapabilities.componentCreation/catalogVersion` 与 `components[].creationProperties`，后者深拷贝同轮 create.properties；不从 defaultProps 猜权限。ai-chat 接受1.1／v2新信封且要求catalogVersion，从唯一 add.payload.props 展示全部中文配置摘要；名称等基础编辑、跨类型切换与最终Apply逐项复验目标创建授权和schema，失败保留原草稿，不删除不兼容属性。缺新授权或无法识别的配置禁用Apply。中文条件说明不作代码执行，真实组件联动、基础意图冲突和最终候选由Host再次复验。
+Host 的 `AgentChatPanel` 显式透传唯一 `formDraftCapabilities.componentCreation/catalogVersion` 与 `components[].creationProperties`，后者深拷贝同轮 create.properties；不从 defaultProps 猜权限。ai-chat 接受1.1／v2新信封且要求catalogVersion，从唯一 add.payload.props 保留完整中文配置投影；2026-12-22 起，新建卡按本文顶部约定不再重复挂载配置摘要，变更卡继续展示真实额外配置。名称等基础编辑、跨类型切换与最终Apply逐项复验目标创建授权和schema，失败保留原草稿，不删除不兼容属性。缺新授权或无法识别的配置禁用Apply。中文条件说明不作代码执行，真实组件联动、基础意图冲突和最终候选由Host再次复验。
 
 1.1／v2最终勾选子集仍须包含扩展语义新增。只剩基础新增或已有属性修改时，ai-chat提交前明确阻止，提示重新选择扩展新增字段或重新生成；宿主独立复验并拒绝，不自动降版本或改动原提案身份、草稿。重新勾回合法扩展新增即可继续确认。SDK已覆盖两种模式的基础新增子集、append仅属性子集及重新选择后的成功提交。
 
@@ -465,7 +473,7 @@ resolve 响应不返回后续 SSE，继续订阅原 Run。clarification.requeste
 
 ai-chat 与设计器已在本地源码适配 append 双卡，共用原提交桥接与原子复验。整表推荐及局部新增均须点击应用；非空画布不得替换。设计器安装的 `@react/ai-chat 0.1.26` 尚缺草稿事件及回调类型，须更新构建产物后验证真实等待事件、恢复、应用与撤销，不能据源码推定已部署。
 
-暂停或轮次耗尽输出 `clarificationKind=field_metadata`、`fieldClarification`，消费端需保留整份非执行 proposal 供恢复，并明确尚未应用变更。可在新请求业务输入使用 `{resume_field_clarification: 上次proposal}`；Agent 校验除 requestId 外的宿主快照，再继续已知值之后的问题。这不是新增平台 invoke 参数、事件或 SDK 方法；调用者仍通过既有用户输入通道传递业务对象，消费端编辑器/UI 接入需单独实施。中途新需求先提示完成还是暂停，queuedRequests 仅待处理，当前仓库不自动替消费端发新 Run 或执行它们。最终 ready 不携带字段半成品副本。
+2026-12-22 Agent 清理未注册的旧字段状态机后，不再接收 `fieldClarification/resume_field_clarification` 独立恢复格式。当前原生等待与显式暂停恢复使用 `component-work.v3` 完整检查点及最新宿主复验，不重跑已完成生成，不把非执行状态交给Apply。此为Agent内部收口，不新增平台参数、事件或消费端协议；历史UI记录不能作为恢复旧Run的授权。详见[当前工作流](../specialized-agent-package/README.md#140-静态按需串行工作队列当前实现)。
 
 ### 默认表单业务域与前置澄清（Agent 1.2.35）
 
@@ -481,13 +489,15 @@ ai-chat 与设计器已在本地源码适配 append 双卡，共用原提交桥�
 
 准备阶段冻结完整 IR，没有执行动作或可应用卡；回答只补当前槽位，整批编译成功才输出 ready 和原有确认卡。即使已回答过场景问题，最终生成遇到结构缺口也会继续原生澄清，不因方案或计划已确认就接受空 options。取消为 no_change；暂停／轮次耗尽／缺少 SDK 保留非执行 formCompletion；不开放“忽略必需选项稍后编辑”。此状态只供检查点保存，不能交给 Apply，不能套用旧 fieldClarification 恢复入口。
 
-1.2.43 修复已有画布的嵌套 field_draft：内部编译已返回“需要补齐性别”，但引导层要求 ready 并抛出 ValueError，平台适配层因此返回 form_proposal_validation_failed。现已在本地复现并修复为冻结整份 IR 后原生补齐；基线选项回答解决同字段 data_source 歧义，不重复问，其他组继续原分组流程。候选缺选项则只补该候选，仍需选择。姓名、性别、原插入位置与已有画布均保留，不输出部分提案。
+历史1.2.43（该 field_draft 执行链现已移除）修复已有画布的嵌套 field_draft：内部编译已返回“需要补齐性别”，但引导层要求 ready 并抛出 ValueError，平台适配层因此返回 form_proposal_validation_failed。现已在本地复现并修复为冻结整份 IR 后原生补齐；基线选项回答解决同字段 data_source 歧义，不重复问，其他组继续原分组流程。候选缺选项则只补该候选，仍需选择。姓名、性别、原插入位置与已有画布均保留，不输出部分提案。
 
 用户已确认新增性别可采用男、女同名保存值；信息完整且单选组件获新增授权时直接生成，缺选项草稿仍提问，新单选性别无现存选项时可直接回答“男、女”。不推导 0/1 或 male/female，不覆盖已有编码／其他范围，不用于既有节点选项修改。该修复只改 Agent，沿用现有 clarification.request / request_group 和最终确认卡，无需新增 ai-chat 协议；真实模型、interrupt 恢复及宿主部署仍待联调。
 
 本仓库只控制表单 Pipeline 内部的完整性校验及提问，不能修改平台先于该 Pipeline 展示的计划确认。真实 Run 需验收：直接生成合法提案无多余提问；三种选项组件缺值会等待原生 interrupt；回答不足继续提问，完整后仅交付一次最终提案；用户编辑后的最终 actions 仍由宿主复验 revision、结构、能力和完整候选状态。详见 [结构完整性](../specialized-agent-package/README.md#提案确认前的结构完整性1236)。
 
 ## 2.2 字段级槽位引导（Agent 1.2.17）
+
+**历史状态机说明**：2026-12-22 已移除旧 `field_draft/fieldGuidance/fieldSelection` 执行链和四轮复核，仅保留当前组件工作流仍使用的原生题组、同题自定义文本及冻结类型校验。下文旧草稿／回退流程不是当前输入合同；当前实现见[字段级分组引导](../specialized-agent-package/README.md#字段级分组引导当前组件工作流)。本次未改 ai-chat 源码、最终 actions 或宿主 Apply，不宣称旧Run可恢复或已部署。
 
 1.2.32 修复已有字段画布再次请求“新增一个字段”时，准备步骤因 field_draft.begin 类型或槽位不匹配而直接 `pipeline.step.aborted` 的问题。嵌套 Schema 与校验统一接受 form_fields/form_changes + 显式 append，以及可选 request_intent=field_change；不接受未知槽位或替换已有表单。合法草稿进入下面的原生分组澄清链路，完成前无执行动作或应用卡。旧日志将类型、模式和未知槽位合并为一句话，无法仅据该事件确认模型究竟输出了哪一种非法 begin；新诊断按具体字段区分。此修复仅在 Agent，需重新打包部署插件；实际平台 interrupt、SSE 与 ai-chat 问题板块仍需联调验证。
 

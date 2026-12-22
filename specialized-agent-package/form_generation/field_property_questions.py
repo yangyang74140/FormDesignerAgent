@@ -5,7 +5,6 @@ import math
 
 from .components import get_component_rules
 from .components.validation import Rejected, validate_schema
-from .creation import FieldConfigurationError, creation_definitions, property_label, validate_creation_definition
 
 _MEMBERS = {
     "min": "最小值", "max": "最大值", "value": "具体内容", "message": "提示内容",
@@ -219,22 +218,3 @@ async def _collect(facade, prefix, question, schema, options=(), text=None, *, d
     if kind == "boolean" and not options:
         options = [(True, "是"), (False, "否")]
     return await _ask(facade, prefix, question, schema, options, text)
-
-
-async def collect_property(facade, prefix, field, prop, host, text):
-    component = field["component_name"]
-    definition = creation_definitions(component, host).get(prop)
-    rules = get_component_rules(component)
-    if not isinstance(definition, dict) or prop not in rules.properties or "set" not in definition.get("operations", []):
-        raise FieldConfigurationError("UNSUPPORTED_CREATION_PROPERTY", field, prop, "本轮宿主未授权新增时设置此配置。")
-    schema = validate_creation_definition(component, prop, definition, host)
-    options = []
-    for option in rules.property_metadata(prop).get("options", []):
-        try:
-            validate_schema(option["value"], schema)
-        except Rejected:
-            continue
-        options.append((option["value"], option["label"]))
-    question = f'“{field["label"]}”的{property_label(component, prop)}：'
-    answered, value = await _collect(facade, prefix, question, schema, options, text)
-    return {"value": value} if answered else None

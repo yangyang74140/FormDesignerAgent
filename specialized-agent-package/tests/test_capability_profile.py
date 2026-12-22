@@ -248,9 +248,14 @@ class CapabilityProfileTests(unittest.TestCase):
                 self.assertTrue(definition["savedLock"], definition)
 
     def test_pre_fix_profile_reference_requires_coordinated_host_upgrade(self):
-        context = host()
-        context["capabilities"]["profileRef"] = "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"
-        self.refused(compile_proposal(context), "CAPABILITY_PROFILE_MISMATCH")
+        for ref in (
+            "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed",
+            "sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742",
+        ):
+            with self.subTest(profileRef=ref):
+                context = host()
+                context["capabilities"]["profileRef"] = ref
+                self.refused(compile_proposal(context), "CAPABILITY_PROFILE_MISMATCH")
 
     def test_model_view_exposes_effective_saved_editability(self):
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
@@ -303,7 +308,7 @@ class CapabilityProfileTests(unittest.TestCase):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
         # 固定真实导出的引用，避免测试随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742"
+        context["capabilities"]["profileRef"] = "sha256:a1afeee4d3198e21fb5b79b6015ef0beb0309fcd1f8d29d5b7a6ce2dd9492690"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}
@@ -665,20 +670,20 @@ class CapabilityProfileTests(unittest.TestCase):
         self.assertEqual([item["disabled"] for item in result_items], [False, False])
         self.assertTrue(result_options["isColor"])
 
-    def test_context_trace_distinguishes_missing_profile_from_profile_mismatch(self):
+    def test_normalization_preserves_profile_mismatch_without_granting_missing_capabilities(self):
         context = host()
         context["capabilities"]["profileRef"] = "sha256:unknown"
-        trace = PROPOSAL.host_context_diagnostic(context, "handler")
-        self.assertTrue(trace["present"]["capabilities"])
-        self.assertEqual(trace["capability_resolution"], "CAPABILITY_PROFILE_MISMATCH")
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertEqual(normalized["capabilities"].diagnostic[0], "CAPABILITY_PROFILE_MISMATCH")
+        self.assertEqual(PROPOSAL._supported_actions(normalized), set())
         context["capabilities"].pop("profileRef")
-        trace = PROPOSAL.host_context_diagnostic(context, "handler")
-        self.assertTrue(trace["present"]["capabilities"])
-        self.assertEqual(trace["capability_resolution"], "CAPABILITY_PROFILE_MISMATCH")
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertEqual(normalized["capabilities"].diagnostic[0], "CAPABILITY_PROFILE_MISMATCH")
+        self.assertEqual(PROPOSAL._supported_actions(normalized), set())
         context.pop("capabilities")
-        trace = PROPOSAL.host_context_diagnostic(context, "handler")
-        self.assertFalse(trace["present"]["capabilities"])
-        self.assertEqual(trace["capability_resolution"], "missing")
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertEqual(normalized["capabilities"], {})
+        self.assertEqual(PROPOSAL._supported_actions(normalized), set())
 
     def test_missing_mismatched_or_malformed_reference_never_grants_actions(self):
         for reference in (None, "", "sha256:unknown", BASELINE.PROFILE_REF.upper(),

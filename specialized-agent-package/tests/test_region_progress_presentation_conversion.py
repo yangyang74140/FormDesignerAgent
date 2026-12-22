@@ -299,7 +299,7 @@ class RegionProgressPresentationTests(unittest.TestCase):
                         context["capabilities"]["supportedActionVersions"] = ["form_change_actions.v1"]
                         payload = {**selector, "formula": {"formulaContent": "manual"}} if action == "form.set_formula" else {**selector, "linkage": {"source": "manual"}}
                         result = compile_items([{"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "request_intent": "other"}}, {"capability": action, "slots": {"payload": payload}}], context)
-                        self.rejected(result, "CONFIGURATION_DEFERRED")
+                        self.rejected(result, "UNSUPPORTED_CAPABILITY")
 
     def test_knowledge_mode_permissions_names_identity_nochange_and_no_partial_draft(self):
         for component, label in LABELS.items():
@@ -329,28 +329,6 @@ class RegionProgressPresentationTests(unittest.TestCase):
             self.rejected(compile_requests([change("字段标题", "新标题")], context), "MISSING_PROPERTY_CATALOG")
 
 
-class RegionProgressPresentationPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_original_request_model_metadata_and_single_output(self):
-        context = SimpleNamespace(inputs="把幻灯片设为自定义轮播，每1.5秒切换，启用图片懒加载", context=fixture("PowerPoint"), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-        async def generate(**kwargs):
-            self.assertEqual(kwargs["input_data"]["user_input"], "把幻灯片设为自定义轮播，每1.5秒切换，启用图片懒加载")
-            definitions = kwargs["input_data"]["host_context"]["capabilities"]["components"]["PowerPoint"]["properties"]
-            self.assertEqual(definitions["customInterval"]["label"], "自定义轮播间隔")
-            self.assertEqual(definitions["autoplayMode"]["options"], [{"value": value, "label": label} for value, label in POWER.AUTOPLAY_OPTIONS])
-            return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, change("轮播设置", "custom"), change("自定义轮播间隔", 1.5), change("图片懒加载", True)]}, None)
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        prepared = await self.agent.prepare_form_requirement(context)
-        context.inputs = prepared["output"]
-        confirmed = await self.agent.collect_guidance(context)
-        context.inputs = confirmed["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        self.assertEqual(set(result["output"]), {"form_proposal"})
-        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        context.clarification.request.assert_not_awaited()
 
 
 if __name__ == "__main__":

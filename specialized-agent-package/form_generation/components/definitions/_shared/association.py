@@ -19,7 +19,6 @@ DEFERRED_LABELS = {
     "relatedField": "选择关联表单字段", "defaultFolderWhenAdd": "新增时默认文件夹",
     "dataType": "数据类型", "optionType": "类型",
 }
-FORM_MODAL_DEFAULT = {"width": 1440, "widthUnit": "px", "height": 70, "heightUnit": "%"}
 DATA_MODAL_DEFAULT = {"title": "", "width": 1000, "widthUnit": "px", "height": 560}
 FORM_MODAL_SCHEMA = {
     "type": "object", "additionalProperties": False,

@@ -1,23 +1,7 @@
-"""Small generation requests for explicitly classified existing-property changes."""
+"""Prompt rules for the current existing-property work group."""
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any, Mapping
-
-from .model_context import model_host_context
-from .proposal import proposal_capabilities
-from .requirements import is_existing_property_scope
-
-_PROPERTY_CAPABILITIES = {
-    "proposal.begin", "proposal.needs_clarification", "proposal.unsupported",
-    "proposal.no_change", "form.property.change",
-}
-
-_REQUEST_RULES = [
-    "本轮仅准备已有组件的语义属性变更。完整保留user_input中的全部要求、顺序及澄清前已确认配置，不静默省略、替换、拆批或交付部分成功。唯一逐字段部分成功场景是用户明确要求对至少两个已有字段统一设置required：保留每个目标的必填操作，Python只跳过本地不支持、宿主未授权或节点锁定的字段并在结果提示；其他满足条件的操作继续进入同一提案，不绕过授权。若原需求还含新增、删除、移动、转换、查询、撤销、规则或联动等其他操作，明确说明范围冲突并拒绝，不能忽略其他操作后生成ready。",
-    "只输出严格JSON，根对象必须且只能是{plan_items:[{capability,slots},...]}，每项含capability字符串和slots对象。必须且只能有一个proposal.*状态项目。不得输出代码围栏、解释文字或最终form_proposal、actions、presentation、before/after；Python负责整批编译和最终草稿。",
-    "完整变更使用proposal.begin，slots={summary,result_kind:property_changes,mode:append}；后续每个完整语义操作一条form.property.change，不使用原始form.update_component绕行，不重复已有节点或改写Schema。歧义用proposal.needs_clarification，能力不足用proposal.unsupported，已满足需求可用proposal.no_change。最终提案须协商本轮真实form_change_proposal.v1、form_change_actions.v1及shared.form-change-confirm，不回退旧契约。",
-]
 
 _COMPONENT_GROUP_RULES = [
     "本次仅生成已冻结component_work的当前属性组，写入范围由component_work.requirements、properties及本轮能力菜单共同限定。user_input保留原始需求与共同约束，不是要求本组重新执行整批所有操作；其他组件或组交由各自工作项处理。independently_unsupported明确列出已单独登记的独立未支持需求，由Python最终解释；不得因原文出现这些移动等操作再次否决当前已授权属性，也不先询问是否接受仅改名。未登记的范围冲突、必须同时成立的条件、必要约束、依赖及安全问题仍阻断，不能自行删要求或扩大能力。",
@@ -38,34 +22,9 @@ _RULES = [
 ]
 
 
-def property_generation_request(host: Mapping[str, Any], scope: Mapping[str, Any], user_input: Any,
-                                domain_rule: str, *, component_group: bool = False) -> dict | None:
-    if not is_existing_property_scope(scope, host):
-        return None
-    menu = [entry for entry in proposal_capabilities(host, components=[], properties=[])
-            if entry["capability"] in _PROPERTY_CAPABILITIES
-            and not (component_group and entry["capability"] == "proposal.begin")]
-    for entry in menu:
-        schema = entry["slots_schema"]
-        if entry["capability"] == "proposal.begin":
-            schema["properties"]["result_kind"]["enum"] = ["property_changes"]
-            schema["properties"]["mode"]["enum"] = ["append"]
-            schema["properties"].pop("target", None)
-        if entry["capability"] == "proposal.needs_clarification":
-            for key in ("field_draft", "scenario_options"):
-                schema["properties"].pop(key, None)
-            schema["properties"]["clarification_kind"]["enum"] = ["property", "target", "other"]
-
-    visible = model_host_context(host, scope)
-    visible.pop("fieldClarificationComponents", None)
-    for metadata in visible["capabilities"]["components"].values():
-        metadata.pop("create", None)
-        metadata.pop("writableProps", None)
-    for key in ("componentCreation", "componentConversion"):
-        visible["capabilities"].pop(key, None)
-
+def property_group_rules(scope: Mapping[str, Any], domain_rule: str) -> list[str]:
     properties = {item["property"] for item in scope["properties"]}
-    rules = [domain_rule, *(_COMPONENT_GROUP_RULES if component_group else _REQUEST_RULES), *_RULES]
+    rules = [domain_rule, *_COMPONENT_GROUP_RULES, *_RULES]
     if "descriptionDisplay" in properties:
         rules.append("描述显示方式按授权可设平铺text或问号icon，不因全局extraType、保存或入库拒绝或要求先改全局设置；局部写入与展示优先级分开，不擅自改全局。")
     if properties & {"options", "enableColor", "relatedParentField"}:
@@ -80,32 +39,4 @@ def property_generation_request(host: Mapping[str, Any], scope: Mapping[str, Any
     if properties & {"isUnique", "uniqueMessage"}:
         rules.append("不允许重复值isUnique与提示uniqueMessage仅配置属性，不以查重服务为前提；提示依赖最终isUnique=true，不声称已执行查重。")
 
-    examples = []
-    target = next((node for node in host["currentSchema"]["fields"]
-                   if node.get("id") in scope["node_ids"]
-                   and {"component_name": node.get("componentName"), "property": "label"} in scope["properties"]), None)
-    if target is not None:
-        examples.append({"input": "示例：把该已有字段的字段标题改为新标题，其他配置保留。",
-                         "output": {"plan_items": [
-            {"capability": "proposal.begin", "slots": {
-                "summary": "修改字段标题。", "result_kind": "property_changes", "mode": "append"}},
-            {"capability": "form.property.change", "slots": {
-                "node_id": target["id"], "property": "label", "operation": "set", "value": "新标题", "selected": True}},
-        ]}})
-    examples.extend([
-        {"input": "目标字段标题相同，无法唯一定位。", "output": {"plan_items": [
-            {"capability": "proposal.needs_clarification", "slots": {
-                "summary": "需要确认目标字段。", "question": "你希望修改哪一个同名字段？", "clarification_kind": "target"}},
-        ]}},
-        {"input": "某项明确要求未获本轮宿主授权。", "output": {"plan_items": [
-            {"capability": "proposal.unsupported", "slots": {
-                "summary": "本次配置未获宿主授权，暂未生成变更草稿。", "code": "UNSUPPORTED_PROPERTY"}},
-        ]}},
-    ])
-    if component_group:
-        for example in examples:
-            example["output"]["plan_items"] = [entry for entry in example["output"]["plan_items"]
-                                               if entry["capability"] != "proposal.begin"]
-    return {"input_data": {"user_input": deepcopy(user_input), "host_context": visible,
-                           "requirement_scope": deepcopy(scope)},
-            "allowed_capabilities": menu, "prompt_rules": rules, "examples": examples}
+    return rules

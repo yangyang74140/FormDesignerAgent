@@ -62,7 +62,6 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
         raise ValueError("新增组件 props 必须是对象")
     props = payload.get("props", {})
     if component in OPTION_COMPONENTS:
-        from ..components import get_component_rules
         from ..components.definitions._shared.choice import remap_option_default
         validate_writable_props(component, {"options": props.get("options")},
                                 context.get("capabilities"), creation=True, context=context)
@@ -82,17 +81,9 @@ def validate_add(payload: dict[str, Any], context: Mapping[str, Any], nodes: Map
         semantic = validate_creation_properties(component, basic, values, context,
                                                 field={"component_name": component, **basic})
         payload["props"] = {**basic, **semantic}
-        if component in OPTION_COMPONENTS:
-            validate_writable_props(component, {"options": basic.get("options")},
-                                    context.get("capabilities"), creation=True, context=context)
-            normalize_field_options(props, context)
         validate_creation(component, basic, context)
     else:
         validate_writable_props(component, props, context.get("capabilities"), creation=True, context=context)
-        if component in OPTION_COMPONENTS:
-            validate_writable_props(component, {"options": props.get("options")},
-                                    context.get("capabilities"), creation=True, context=context)
-            normalize_field_options(props, context)
         validate_creation(component, props, context)
     if semantic_creation or component not in RESTRICTED_COMPONENTS:
         required = ("label", "name") if requires_name(component) else ("label",)

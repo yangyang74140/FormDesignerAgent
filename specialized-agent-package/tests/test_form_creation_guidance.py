@@ -41,38 +41,6 @@ class FormCreationGuidanceTests(unittest.IsolatedAsyncioTestCase):
                       {**host, "canvas": {"isBlank": False}}, {**host, "canvas": {"isBlank": 1}}):
             self.assertFalse(guidance.is_empty_canvas(value))
 
-    async def test_direct_additions_do_not_ask_to_prepare_a_form(self):
-        for host, intent, mode, kind in (
-            (blank_context(), "field_change", "append", "shared.form-change-confirm"),
-            (existing_context(), "field_change", "append", "shared.form-change-confirm"),
-            (blank_context(), "form_creation", "replace_empty_form", "shared.form-create-confirm"),
-            (existing_context(), "form_creation", "append", "shared.form-create-confirm"),
-        ):
-            with self.subTest(intent=intent, blank=host["canvas"]["isBlank"]):
-                before = deepcopy(host)
-                request = "新建学生表，包含监护人字段" if intent == "form_creation" else "新增监护人字段"
-
-                async def generate(**kwargs):
-                    return kwargs["compiler"](field_request(intent, mode), None)
-
-                context = SimpleNamespace(inputs=request, context=host, event_publisher=AsyncMock(),
-                    native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)),
-                    clarification=SimpleNamespace(request=AsyncMock()))
-                prepared = await self.agent.prepare_form_requirement(context)
-                self.assertEqual(prepared["status"], "completed", prepared)
-                context.inputs = prepared["output"]
-                context.inputs = (await self.agent.collect_guidance(context))["output"]
-                result = await self.agent.generate_confirmed_proposal(context)
-                proposal = result["output"]["form_proposal"]
-                self.assertEqual(proposal["status"], "ready", proposal)
-                self.assertEqual(proposal["mode"], mode)
-                self.assertEqual(proposal["presentation"]["kind"], kind)
-                self.assertEqual(proposal["actions"][0]["payload"]["props"], {
-                    "label": "监护人", "name": "guardian", "required": True, "placeholder": "请输入监护人姓名"})
-                context.clarification.request.assert_not_awaited()
-                context.native_capability.generate.assert_awaited_once()
-                context.event_publisher.assert_awaited_once()
-                self.assertEqual(host, before)
 
     def test_omitted_intent_preserves_mode_based_card_selection(self):
         for mode, kind in (("append", "shared.form-change-confirm"), ("replace_empty_form", "shared.form-create-confirm")):
@@ -82,15 +50,12 @@ class FormCreationGuidanceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(proposal["status"], "ready", proposal)
             self.assertEqual(proposal["presentation"]["kind"], kind)
 
-    def test_empty_canvas_preserves_field_candidate_clarification(self):
-        from test_field_guidance import field_ir
-        item = field_ir()
-        slots = item["slots"]
-        slots["request_intent"] = "field_change"
-        draft = slots["field_draft"]
-        draft["prefill"] = "新增联系人及备注"
-        del draft["begin"]["target"]
-        proposal = compiler.compile_form_proposal({"plan_items": [item]}, blank_context())["output"]["form_proposal"]
-        self.assertEqual(proposal["clarificationKind"], "field_addition", proposal)
-        self.assertEqual(proposal["fieldGuidance"]["fields"], draft["fields"])
+    def test_empty_canvas_preserves_incomplete_field_for_business_clarification(self):
+        request = field_request()
+        del request["plan_items"][1]["slots"]["component_name"]
+        proposal = compiler.compile_form_proposal(request, blank_context())["output"]["form_proposal"]
+        self.assertEqual(proposal["clarificationKind"], "form_completion", proposal)
+        state = proposal["formCompletion"]
+        self.assertEqual(state["slot"], "component_name")
+        self.assertEqual(state["ir"], request)
         assert_non_executable(self, proposal)

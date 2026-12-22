@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 from compiler_package import load_compiler_module
 from test_capability_profile import host, policy, raw_ir, restrict, compile_proposal
 
-guidance = load_compiler_module("guidance")
+guidance = load_compiler_module("conversion_guidance")
 
 
 def conversion_context(component="Input"):
@@ -31,7 +31,7 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
             "proposal": compile_proposal(host_context, ir), "original_input": "转换字段"},
             clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))))
         before = deepcopy(context.inputs)
-        result = await guidance.collect_guidance(context)
+        result = await guidance.collect_conversion_guidance(context, context.inputs)
         self.assertEqual(context.inputs, before)
         self.assertEqual(result["status"], "completed", result)
         return result["output"]["proposal"], context
@@ -161,15 +161,15 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("conversionGuidance", result)
         context = conversion_context()
         step = SimpleNamespace(context=context, inputs={"proposal": compile_proposal(context, conversion_ir())})
-        held = await guidance.collect_guidance(step)
+        held = await guidance.collect_conversion_guidance(step, step.inputs)
         self.assertEqual(held["output"]["proposal"]["status"], "needs_clarification")
         step.clarification = SimpleNamespace(request=AsyncMock(return_value={"kind": "selected", "selected_option_id": "later"}))
-        first = await guidance.collect_guidance(step)
-        replay = await guidance.collect_guidance(step)
+        first = await guidance.collect_conversion_guidance(step, step.inputs)
+        replay = await guidance.collect_conversion_guidance(step, step.inputs)
         self.assertEqual(first, replay)
         self.assertEqual(*step.clarification.request.await_args_list)
         step.context["target"]["revision"] = "r2"
-        stale = await guidance.collect_guidance(step)
+        stale = await guidance.collect_conversion_guidance(step, step.inputs)
         self.assertEqual(stale["status"], "failed")
         self.assertEqual(stale["error_code"], "component_conversion_guidance_invalid")
 
@@ -356,69 +356,6 @@ class ConversionGuidanceTests(unittest.IsolatedAsyncioTestCase):
 
         step.inputs = {"proposal": compile_proposal(context, ir)}
         step.clarification.request = AsyncMock(side_effect=change_snapshot)
-        rejected = await guidance.collect_guidance(step)
+        rejected = await guidance.collect_conversion_guidance(step, step.inputs)
         self.assertEqual(rejected["status"], "failed", rejected)
         self.assertEqual(rejected["error_code"], "component_conversion_guidance_invalid")
-
-
-class ConversionEntryTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        from test_output_preview import OutputPreviewTests
-        OutputPreviewTests.setUpClass.__func__(cls)
-
-    def setUp(self):
-        analyzer = patch.object(self.agent, "analyze_requirements", AsyncMock(return_value={
-            "status": "completed", "output": {"requirement_scope": {
-                "components": ["Input", "Input.TextArea"], "node_ids": ["existing"],
-                "properties": [{"component_name": "Input.TextArea", "property": "rows"}]}}}))
-        analyzer.start()
-        self.addCleanup(analyzer.stop)
-
-    def context(self, ir, *answers):
-        context = SimpleNamespace(context=conversion_context(), inputs="把申请说明转换为多行文本",
-            clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))), event_publisher=AsyncMock())
-
-        async def generate(**kwargs):
-            self.assertEqual(kwargs["input_data"]["host_context"]["capabilities"]["componentConversion"],
-                             {"contractVersion": "component_replacement.v1", "atomic": True})
-            return kwargs["compiler"](ir, None)
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        return context
-
-    async def test_pipeline_waits_without_regeneration_and_only_publishes_final_proposal(self):
-        context = self.context(conversion_ir(), {"kind": "selected", "selected_option_id": "later"})
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        self.assertEqual(prepared["output"]["proposal"]["clarificationKind"], "component_conversion")
-        context.event_publisher.assert_not_awaited()
-        context.inputs = prepared["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        context.inputs = (await self.agent.prepare_confirmed_requirement(context))["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        self.assertNotIn("rows", result["output"]["form_proposal"]["actions"][0]["payload"]["props"])
-        context.native_capability.generate.assert_awaited_once()
-        context.event_publisher.assert_awaited_once()
-        context.clarification.request.assert_awaited_once()
-
-    async def test_direct_and_post_answer_generation_both_collect_conversion_questions(self):
-        for post_answer in (False, True):
-            with self.subTest(post_answer=post_answer):
-                context = self.context(conversion_ir(), {"kind": "text", "text": "6"})
-                if post_answer:
-                    context.inputs = {"original_input": context.inputs, "proposal": {"status": "needs_clarification"},
-                                      "answer": {"question": "转换哪个字段？", "text": "申请说明"}}
-                    prepared = await self.agent.prepare_confirmed_requirement(context)
-                    self.assertEqual(prepared["status"], "completed", prepared)
-                    self.assertTrue(prepared["output"]["completionPending"])
-                    context.inputs = prepared["output"]
-                    result = await self.agent.generate_confirmed_proposal(context)
-                else:
-                    result = await self.agent.generate_form_proposal(context)
-                self.assertEqual(result["status"], "completed", result)
-                self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-                self.assertEqual(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["rows"], 6)
-                context.native_capability.generate.assert_awaited_once()
-                context.clarification.request.assert_awaited_once()
-                context.event_publisher.assert_awaited_once()

@@ -85,7 +85,7 @@
 
 移动壳层 `descriptionEnabled` 未列 RepeatCycle/MessageRemind，Flow 平铺描述对两者存在消费缺口；数据级联在名单内。RepeatCycle 移动只读直接摘要，MessageRemind 保留自身Renderer但同样只读摘要；均不声明消费 PC 的只读展示变体。历史移动映射 Markdown 仍写“不支持Grid”、原生日期等，与当前独立Grid及 MobileDatePicker 实现不一致，以当前源码为本次事实，未修改外部文档。
 
-本组三类通过 `DEFERRED_EXTENSION_ACTIONS` 局部声明拒绝 `form.set_formula`，防止通用动作绕过隐藏公式配置暂缓。数据级联同时拒绝 `form.upsert_linkage` 配置暂缓关联数据来源／映射；重复周期、消息提醒没有远程联动配置来源，不额外声明联动拒绝。公共扩展入口按真实目标调用 `validate_extension`，nodeId／fieldId／useSelection／targetFieldId／fieldRef 均验证，返回 `CONFIGURATION_DEFERRED`；旧组件入口不受本组声明影响。
+当前通用公式／联动预留动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知动作明确未支持。三类组件隐藏公式和数据级联的远程来源／映射仍由各属性自身规则拒绝，不能借其他入口绕过暂缓；重复周期、消息提醒不会因此获得远程联动配置。
 
 真实 AI `property-engine-catalog.ts` 仍只构建 Input、Input.TextArea、NumberPicker、DatePicker、TimePicker、SelectSingle、SelectMulti 七类目录，本组三组件目录及树／周期／提醒专用handler未接入。本文与测试中的 `test.*` handler 不代表宿主实现或部署；新建授权、当前值 query、copy 来源可读、撤销事务及最终用户编辑草稿仍各自复验。知识说明不读取当前值，不以缺少query拒绝解释。用户提供的生成十种及IR槽位不扩展；原始新增／修改不能绕过这些属性规则。
 

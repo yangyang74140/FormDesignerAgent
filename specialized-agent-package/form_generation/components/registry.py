@@ -58,14 +58,6 @@ class ComponentRules:
     def uses_canvas_references(self, prop: str) -> bool:
         return prop not in getattr(self._definition, "LOCAL_REFERENCE_PROPERTIES", ())
 
-    def validate_extension(self, action: str) -> None:
-        reason = getattr(self._definition, "UNSUPPORTED_EXTENSION_ACTIONS", {}).get(action)
-        if reason:
-            reject("UNSUPPORTED_CAPABILITY", reason)
-        reason = getattr(self._definition, "DEFERRED_EXTENSION_ACTIONS", {}).get(action)
-        if reason:
-            reject("CONFIGURATION_DEFERRED", reason)
-
     def property_name_index(self) -> dict[str, list[str]]:
         """Return each named semantic key with its panel label and recognition aliases."""
         return {prop: [rule.label, *rule.aliases]

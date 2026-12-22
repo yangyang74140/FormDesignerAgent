@@ -8,10 +8,6 @@ from ._shared.organization import (
     validate, validate_candidate, validate_compound, validate_handler,
 )
 
-DEFERRED_EXTENSION_ACTIONS = {
-    "form.set_formula": "人员选择的函数公式配置依赖函数和字段资料接口，当前暂缓，不能通过通用公式动作绕过。",
-    "form.upsert_linkage": "人员选择的关联表单字段和人员指定范围配置按当前约定暂缓，来源选择依赖真实表单、字段或人员目录接口，不能通过通用联动动作手填来源或对象。",
-}
 
 PROPERTIES = {
     **organization.PROPERTIES,

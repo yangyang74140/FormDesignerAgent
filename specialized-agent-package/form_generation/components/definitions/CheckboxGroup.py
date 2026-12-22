@@ -5,10 +5,10 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from ..common import boolean, enum
-from ..validation import reject
 from ._shared import choice
 from ._shared.display_formats import choice_default
-from ._shared.choice import dependencies, effects, matches, prepare_set, snapshot, validate_compound
+from ._shared.choice import dependencies, matches, prepare_set, snapshot, validate_compound
+from ._shared.choice_groups import normalize_set, simulate, validate, validate_candidate
 from ._shared.choice_value_migration import simulate_transaction
 
 PROPERTIES = {
@@ -23,33 +23,3 @@ PROPERTIES = {
 
 def clear(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
     return {"exists": True, "value": []} if prop == "defaultValue" else choice.clear(node, prop)
-
-
-def normalize_set(node: Mapping[str, Any], prop: str, value: Any) -> Any:
-    if prop == "relatedField":
-        reject("RELATED_FIELD_DEFERRED", "选择关联表单字段依赖接口，当前暂不支持通过 Agent 配置。")
-    return value
-
-
-def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[str] | None:
-    if prop == "relatedField":
-        reject("RELATED_FIELD_DEFERRED", "选择关联表单字段依赖接口，当前暂不支持通过 Agent 配置。")
-    return choice.simulate(node, prop, after)
-
-
-def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
-    if prop == "relatedField":
-        reject("RELATED_FIELD_DEFERRED", "选择关联表单字段依赖接口，当前暂不支持通过 Agent 配置。")
-    if prop == "direction" and value == "horizontal":
-        props = node.get("props", {})
-        if props.get("checkboxGroupItemDirection") == "ver" or props.get("itemDirection") == "ver":
-            reject("DIRECTION_SHADOWED", "历史排列方向仍强制纵向，当前横向配置无法生效，请先由宿主确认并清理历史配置。", True)
-    return choice.validate(node, prop, value)
-
-
-def validate_candidate(node: Mapping[str, Any], prop: str) -> None:
-    choice.validate_candidate(node, prop)
-    if prop == "relatedField":
-        reject("RELATED_FIELD_DEFERRED", "选择关联表单字段依赖接口，当前暂不支持通过 Agent 配置。")
-    if prop == "direction":
-        validate(node, prop, node.get("props", {}).get("direction"))

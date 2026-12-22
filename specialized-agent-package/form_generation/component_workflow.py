@@ -28,8 +28,7 @@ from .attachment_evidence import (evidence_scope_question, evidence_source_gap, 
 from .document_requirements import (DOCUMENT_REQUIREMENTS_RULE, document_evidence_packet, document_source_schema,
                                     evidence_has_explicit_gap, evidence_has_messages,
                                     explicitly_references_document_or_image, requests_document_evidence)
-from .component_json_source import (freeze_attachment_source, frozen_json_source,
-                                    validate_planned_json_source)
+from .component_json_source import freeze_attachment_source, frozen_json_source
 
 MAX_GROUPS = 8
 MAX_REQUIREMENT_ROUNDS = 10
@@ -323,8 +322,9 @@ class _UndeclaredSlots(ValueError):
     def __init__(self, path, unknown, allowed):
         summary = (f"生成结果中有{len(unknown)}项配置不符合当前组件的结构要求；"
                    "具体位置已记录诊断，未省略配置或生成部分表单。")
-        if isinstance(path, str) and path.startswith("form.work.plan."):
+        if isinstance(path, str) and path.startswith("form.work.plan.slots"):
             summary = f"{summary} 位置：{path}。"
+            path = "$" + path[len("form.work.plan.slots"):]
         super().__init__(summary)
         self.diagnostic = {"code": "FORM_COMPONENT_IR_SLOTS_INVALID", "validationRevision": "ir-slots.v1",
             "path": path, "unknownSlotCount": len(unknown), "allowedSlots": sorted(allowed)}
@@ -789,7 +789,8 @@ def _inherit_pending_blank_form(slots, host, source_key, document_evidence):
 
 
 def _freeze_plan(slots, host, user_input, document_evidence=None, *,
-                 previous_document_source=None, clarification_history=(), attachment_evidence=None):
+                 previous_document_source=None, previous_json_source=None, json_clarification_answer=None,
+                 clarification_history=(), attachment_evidence=None):
     _shape(slots, _PLAN_SCHEMA, path="form.work.plan.slots")
     slots = deepcopy(slots)
     previous_plan = user_input.get("previous_plan", {}) if isinstance(user_input, Mapping) else {}
@@ -920,12 +921,14 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
             if attachment_evidence is None:
                 raise ValueError("JSON 字段只能来自本轮实际提供并冻结的附件材料。")
             validate_evidence_json_source(slots[source_key], attachment_evidence)
-        validate_planned_json_source(slots[source_key], user_input, defer_component_resolution=True)
     if source_key and any(item.get("independent") for item in slots["items"]):
         raise ValueError("附件材料须完整处理，不能独立排除其中要求后交付部分草稿。")
     if source_key:
         attachment = freeze_attachment_source("excel" if source_key == "excel_source" else "json",
-                                              slots[source_key], host, defer_component_resolution=True)
+                                              slots[source_key], host, original_input=user_input,
+                                              previous_source=previous_json_source,
+                                              clarification_answer=json_clarification_answer,
+                                              defer_component_resolution=True)
         requirements, ir = attachment["requirements"], attachment["ir"]
         component_issues.extend(requirements.get("component_issues", []))
         if requirements["status"] != "ready":
@@ -997,7 +1000,8 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
     return _budget(data)
 
 
-async def _plan(context, domain_rule, *, previous_document_source=None, clarification_history=()):
+async def _plan(context, domain_rule, *, previous_document_source=None, previous_json_source=None,
+                json_clarification_answer=None, clarification_history=()):
     host, user_input = normalize_host_context(context), _original(context.inputs)
     if isinstance(user_input, Mapping) and "resume_component_workflow" in user_input:
         try:
@@ -1115,11 +1119,8 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
             while isinstance(material, Mapping):
                 if "excel_source" in material and "excel_source" not in ir["slots"]:
                     raise ValueError("已冻结的XLSX材料不能遗漏后改成普通生成。")
-                if "json_source" in material:
-                    if "json_source" not in ir["slots"]:
-                        raise ValueError("已冻结的JSON材料不能遗漏后改成普通生成。")
-                    from .component_json_source import assert_frozen_json_source
-                    assert_frozen_json_source(user_input, ir["slots"]["json_source"], defer_component_resolution=True)
+                if "json_source" in material and "json_source" not in ir["slots"]:
+                    raise ValueError("已冻结的JSON材料不能遗漏后改成普通生成。")
                 if "document_evidence" in material and document_evidence is None:
                     raise ValueError("已冻结的文档解析证据不能遗漏后改成普通字段生成。")
                 material = material.get("original_request", material.get("user_input"))
@@ -1129,7 +1130,8 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
                 raise ValueError("规划期间画布或授权发生变化，请基于最新上下文重新发起。")
             frozen = _freeze_plan(ir["slots"], host, user_input,
                 document_evidence=(document_evidence if "document_source" in ir["slots"] else None),
-                previous_document_source=previous_document_source, clarification_history=clarification_history,
+                previous_document_source=previous_document_source, previous_json_source=previous_json_source,
+                json_clarification_answer=json_clarification_answer, clarification_history=clarification_history,
                 attachment_evidence=document_evidence)
             if document_evidence is not None and "document_source" not in ir["slots"]:
                 frozen["attachmentEvidence"] = deepcopy(document_evidence)
@@ -1469,6 +1471,7 @@ async def _replan(context, domain_rule):
             original["previous_plan"]["document_source"] = deepcopy(data["documentSource"])
         result = await _plan(_PlanContext(context, original), domain_rule,
             previous_document_source=data.get("documentSource"),
+            previous_json_source=data.get("json_source"), json_clarification_answer=data.get("plan_answer"),
             clarification_history=data.get("clarificationHistory", []))
         if result.get("status") != "completed":
             return result
@@ -1479,10 +1482,6 @@ async def _replan(context, domain_rule):
             after = updated.get("json_source")
             if after is None:
                 raise ValueError("JSON回答解释不能丢弃已冻结来源材料。")
-            validate_planned_json_source(after, {"json_source": data["json_source"]},
-                                         previous_source=data["json_source"],
-                                         clarification_answer=data.get("plan_answer"),
-                                         defer_component_resolution=True)
         if data.get("excel_source"):
             before = data["excel_source"]
             after = updated.get("excel_source")
@@ -2155,6 +2154,10 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                     normalized.setdefault(prop, deepcopy(value))
                 payload["props"] = normalized
                 seen.update(normalized)
+            elif capability == "form.update_component":
+                seen.update(_item_property(item, prop) for prop in slots["payload"].get("changes", {}))
+            elif capability == "form.update_component_options" and "options" in slots["payload"]:
+                seen.add("options")
     missing = set(group) - seen
     if item["operation"] == "create" and group_index == 0:
         if item["component_name"] in OPTION_COMPONENTS:
@@ -2179,8 +2182,8 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
     if item.get("target_component_name"):
         from .conversion import CONVERSION_QUESTIONS
         missing.difference_update(CONVERSION_QUESTIONS.get(item["target_component_name"], {}))
-    if not states and missing and (item["operation"] in {"create", "property_changes", "property_query", "form_config"}
-                                  or item.get("target_component_name")):
+    if not states and missing and item["operation"] in {
+            "create", "property_changes", "property_query", "form_config", "form_actions"}:
         raise _FragmentMissing(item, group_index, missing, seen)
     if (not states and item["operation"] == "form_actions" and item.get("capability")
             and not any(entry["capability"] == item["capability"] for entry in entries)):
@@ -2384,11 +2387,9 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                 "slots": {"payload": {"nodeId": node_id}}}]}, None)
 
         visible = _visible_host(host, scope, item)
-        from .property_generation import property_generation_request
-        property_scope = {**scope, "proposal_kinds": ["property_changes"]}
-        property_request = property_generation_request(host, property_scope, data["original_input"], domain_rule,
-            component_group=True) if item["operation"] == "property_changes" else None
-        request = dict(purpose="component_generation", request_profile="existing_properties" if property_request else "general",
+        from .property_generation import property_group_rules
+        property_rules = property_group_rules(scope, domain_rule) if item["operation"] == "property_changes" else []
+        request = dict(purpose="component_generation", request_profile="existing_properties" if property_rules else "general",
             include_conversation_context=True,
             task=domain_rule + "仅生成当前组件当前配置组的内部IR；每次独立处理一个组件，不重新生成整个表单。",
             input_data={"user_input": deepcopy(data["original_input"]), "component_work": {
@@ -2405,7 +2406,7 @@ async def _generate_group(context, component_index, group_index, domain_rule):
             allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
             compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
                 *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
-                *(property_request["prompt_rules"] if property_request else []),
+                *property_rules,
                 _CONVERSION_WORK_RULE,
                 "新增使用当前组件create及form.field.define授权，不使用已有字段properties授权，也不要求画布先有该组件。不能把没有原始form.add_component菜单说成组件不可用；真实不支持的属性或值须给出具体约束原因，不冒充组件缺失。",
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。完整原文用于保留约束，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
@@ -2540,23 +2541,14 @@ def _component_ir(data, item, entries):
 
 
 async def _conversion_answer(facade, item, proposal, host):
-    from .components import get_component_rules
-    from .conversion import CONVERSION_QUESTIONS, conversion_definition
+    from .conversion_guidance import (conversion_answer_context, conversion_property_values,
+                                      defer_conversion_properties, set_conversion_property)
     from .field_property_questions import _collect
-    from .host import target_node_id
     from types import SimpleNamespace
 
     state = deepcopy(proposal["conversionGuidance"])
-    pending = state["pending"]
-    index, prop = pending["index"], pending["property"]
-    payload = state["ir"]["plan_items"][index]["slots"]["payload"]
-    component = payload.get("componentName", payload.get("targetComponentName"))
-    rules = get_component_rules(component)
+    index, prop, payload, component, rules, deferred = conversion_answer_context(state)
     optional = prop not in {"confirm", "label", "options"}
-    deferred = [prop]
-    for dependency in deferred:
-        deferred.extend(name for name, rule in rules.properties.items()
-                        if rule.prerequisite == dependency and name not in deferred)
 
     async def ask(**kwargs):
         options = list(kwargs.get("options") or [])
@@ -2594,36 +2586,15 @@ async def _conversion_answer(facade, item, proposal, host):
             else:
                 raise _Stop("incomplete")
         else:
-            definition = conversion_definition(component, prop, host)
-            schema = definition.get("valueSchema", definition.get("schema"))
-            if not isinstance(schema, dict):
-                raise ValueError("当前配置缺少真实值约束。")
-            values = [(entry["value"], entry["label"]) for entry in rules.property_metadata(prop).get("options", [])]
-            if prop in CONVERSION_QUESTIONS.get(component, {}):
-                values = []
-                for value in CONVERSION_QUESTIONS[component][prop]:
-                    try:
-                        validate_schema(value, schema)
-                        values.append((value, str(value)))
-                    except Rejected:
-                        pass
+            schema, values = conversion_property_values(component, prop, host)
             answered, value = await _collect(SimpleNamespace(request=ask), prefix, proposal["question"], schema, values)
             if not answered:
                 raise _Stop("cancelled")
-            props = payload.setdefault("props", {})
-            for key in list(props):
-                if rules.canonical_property(key) == prop:
-                    del props[key]
-            props[prop] = value
+            set_conversion_property(payload, rules, prop, value)
     except _Stop as stop:
         if stop.kind != "later":
             raise
-        node_id = target_node_id(payload, host)
-        state["deferred"].setdefault(node_id, []).extend(
-            name for name in deferred if name not in state["deferred"].get(node_id, []))
-        for key in list(payload.setdefault("props", {})):
-            if rules.canonical_property(key) in deferred:
-                del payload["props"][key]
+        defer_conversion_properties(state, payload, rules, deferred, host)
     return state
 
 
@@ -3174,6 +3145,9 @@ async def _advance_revision(context, data, host, domain_rule):
     scope = data["revisionScope"]
     menu = proposal_capabilities(host, components=scope["components"], properties=scope["properties"])
     _state_question_menu(menu)
+    for entry in menu:
+        if entry["capability"] == "proposal.needs_clarification":
+            entry["slots_schema"]["properties"].pop("scenario_options", None)
     discussion = all(item["operation"] == "no_change" for item in data["items"])
     if discussion:
         menu = [entry for entry in menu if entry["capability"] in {

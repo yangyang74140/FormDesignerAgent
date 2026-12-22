@@ -7,10 +7,8 @@ from unittest.mock import AsyncMock
 
 from compiler_package import load_compiler_module, load_fixture_compiler_module
 from test_form_proposal import compile_items, host_context
-from test_field_guidance import choose
-
 creation = load_compiler_module("creation")
-guidance = load_fixture_compiler_module("field_guidance")
+clarification = load_compiler_module("field_clarification")
 questions = load_compiler_module("field_questions")
 proposal_module = load_fixture_compiler_module("proposal")
 metadata = load_fixture_compiler_module("model_context")
@@ -182,7 +180,7 @@ class CreationPropertiesTests(unittest.TestCase):
             "properties": [{"component_name": "Input.TextArea", "property": "rows"}], "node_ids": []})
         self.assertEqual(list(preview["capabilities"]["components"]["Input.TextArea"]["create"]["properties"]), ["rows"])
         with self.assertRaisesRegex(ValueError, "申请说明.*字段类型"):
-            guidance._validate_fields([{**field(), "component_name": {"invalid": "type"}}])
+            clarification.validate_fields([{**field(), "component_name": {"invalid": "type"}}])
 
     def test_raw_and_mixed_adds_cannot_bypass_semantic_creation(self):
         host = context()
@@ -256,118 +254,58 @@ class CreationPropertiesTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(result["actionVersion"], "form_change_actions.v2")
 
-    def test_deep_bounded_catalog_does_not_relax_business_value_depth(self):
+
+    def test_deep_profile_schemas_do_not_relax_business_or_network_depth(self):
         properties = load_compiler_module("properties")
-        schema = {"type": "string"}
-        for _ in range(16):
-            schema = {"type": "array", "maxItems": 1000, "items": {
-                "type": "object", "additionalProperties": False,
-                "properties": {"children": schema}}}
-        host = context().context
-        host["capabilities"]["components"]["CustomDatasourceCascader"] = {
-            "create": {"properties": {"customOption": {"valueSchema": schema}}}}
-        self.assertFalse(properties._json_safe(host))
-        self.assertTrue(properties._context_json_safe(host))
+        from test_capability_profile import host as profile_host
+        host = proposal_module.normalize_host_context(profile_host())
+        self.assertIsNone(properties._input_json_diagnostic([], host))
         value = "叶子"
         for _ in range(31):
             value = {"child": value}
-        self.assertFalse(properties._json_safe(value))
         host["currentSchema"]["fields"][0]["props"]["defaultValue"] = value
-        self.assertFalse(properties._context_json_safe(host))
-        self.assertFalse(properties._context_json_safe({"capabilities": {"components": {
-            "Input": {"schema": {"constructor": "forbidden"}}}}}))
+        self.assertEqual(properties._input_json_diagnostic([], host)["reason"], "max_depth_exceeded")
+        host = profile_host()
+        host["capabilities"]["constructor"] = "forbidden"
+        self.assertEqual(properties._input_json_diagnostic([], host)["reason"], "forbidden_key")
+        schema = {"type": "string"}
+        for _ in range(16):
+            schema = {"type": "array", "items": {"type": "object", "properties": {"children": schema}}}
+        host = context().context
+        host["capabilities"]["components"]["NumberPicker"]["create"]["properties"]["numericRange"]["valueSchema"] = schema
+        self.assertEqual(properties._input_json_diagnostic([], host)["reason"], "max_depth_exceeded")
 
-class CreationClarificationTests(unittest.IsolatedAsyncioTestCase):
-    def draft(self):
-        return {"prefill": "确认申请说明的配置", "begin": items()[0]["slots"],
-                "fields": [field(description="保留说明", rows=3)],
-                "groups": [{"field": 0, "slot": "properties", "property": prop, "reason": "需确认", "options": [
-                    {"label": label, "patch": {"properties": {prop: value}}}]}
-                    for prop, value, label in (("rows", 5, "五行"), ("description", "填写原因", "原因说明"))]}
 
-    async def test_properties_merge_and_custom_business_answers_replay(self):
-        host = context()
-        frozen = guidance.freeze_draft(self.draft(), host)
-        async def answer(**kw):
-            return {"kind": "group", "answers": {q["id"]: {"kind": "text", "text": text}
-                for q, text in zip(kw["questions"], ("6", "说明申请原因"))}}
-        host.clarification = SimpleNamespace(request_group=AsyncMock(side_effect=answer),
-            request=AsyncMock(side_effect=lambda **kw: {"kind": "selected", "selected_option_id": kw["options"][0]["id"]}))
-        data = {"proposal": {"fieldGuidance": frozen}}
-        before = deepcopy(data)
-        result = await guidance.collect_field_guidance(host, data)
-        self.assertEqual(result["status"], "completed", result)
-        selected = result["output"]["fieldSelection"]["fields"]
-        self.assertEqual(selected[0]["properties"], {"rows": 6, "description": "说明申请原因"})
-        self.assertEqual(before["proposal"], data["proposal"])
-        compiled = guidance.compile_draft(frozen, selected, host)
-        self.assertEqual(compiled["actionVersion"], "form_change_actions.v2")
-        review = host.clarification.request.await_args.kwargs["question"]
-        self.assertIn("行数：6", review)
-        self.assertIn("描述信息：说明申请原因", review)
-        self.assertNotIn("properties", review)
-        replay = await guidance.collect_field_guidance(host, before)
-        self.assertEqual(replay["output"]["fieldSelection"]["fields"], selected)
-
-    def test_duplicate_property_groups_and_incompatible_type_do_not_drop_values(self):
-        host = context()
-        draft = self.draft()
-        draft["groups"].append(deepcopy(draft["groups"][0]))
-        with self.assertRaisesRegex(ValueError, "重复分组"):
-            guidance.freeze_draft(draft, host)
-        draft = self.draft()
-        draft["groups"] = [{"field": 0, "slot": "control", "reason": "选择类型",
-                            "options": [{"label": "数字", "patch": {"component_name": "NumberPicker"}}]}]
-        with self.assertRaisesRegex(ValueError, "申请说明.*行数"):
-            guidance.freeze_draft(draft, host)
-
-    async def test_empty_canvas_addition_preserves_properties_and_do_not_guess_optional_values(self):
-        clarification = load_fixture_compiler_module("field_clarification")
-        from_form = load_fixture_compiler_module("guidance")
-        host = context()
-        host.context["currentSchema"]["fields"] = []
-        host.context["canvas"]["isBlank"] = True
-        normalized = proposal_module.normalize_host_context(host)
-        state = clarification.freeze_requirements({"fields": [field(rows=5, description="申请用途")]},
-            "proposal-test", from_form.form_creation_fingerprint(normalized))
-        state["deferred"] = [["required", "placeholder"]]
-        state["status"] = "complete"
-        result = clarification.compile_collected(state, host)
-        self.assertEqual(result["status"], "ready", result)
-        self.assertEqual(result["actionVersion"], "form_change_actions.v2")
-        self.assertEqual(result["actions"][0]["payload"]["props"]["rows"], 5)
-        self.assertNotIn("required", result["actions"][0]["payload"]["props"])
-
-    async def test_compound_range_and_default_use_business_subquestions(self):
+class CreationPropertyQuestionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_compound_range_and_default_use_current_business_question_core(self):
         property_questions = load_compiler_module("field_property_questions")
-        host = context()
         calls = []
-        async def answer(**kw):
-            calls.append(kw)
-            question = kw["question"]
+        async def answer(**kwargs):
+            calls.append(kwargs)
+            question = kwargs["question"]
             if "需要设置最小值吗" in question or "需要设置最大值吗" in question:
-                return {"kind": "selected", "selected_option_id": kw["options"][0]["id"]}
+                return {"kind": "selected", "selected_option_id": kwargs["options"][0]["id"]}
             if "需要设置提示内容吗" in question:
-                return {"kind": "selected", "selected_option_id": kw["options"][1]["id"]}
+                return {"kind": "selected", "selected_option_id": kwargs["options"][1]["id"]}
             return {"kind": "text", "text": "0" if "最小值" in question else "100"}
         facade = SimpleNamespace(request=AsyncMock(side_effect=answer))
-        result = await property_questions.collect_property(facade, "range", field("NumberPicker"), "numericRange",
-                                                           host.context, None)
-        self.assertEqual(result["value"], {"min": {"value": 0}, "max": {"value": 100}})
+        schema = context().context["capabilities"]["components"]["NumberPicker"]["create"]["properties"]["numericRange"]["valueSchema"]
+        answered, value = await property_questions._collect(facade, "range", "金额的数值范围：", schema)
+        self.assertTrue(answered)
+        self.assertEqual(value, {"min": {"value": 0}, "max": {"value": 100}})
         self.assertTrue(all("JSON" not in call["question"] and "numericRange" not in call["question"] for call in calls))
-        values = []
-        async def default_answer(**kw):
-            values.append(kw)
-            if kw["options"]:
-                custom = next(option for option in kw["options"] if option["label"] == "自定义")
-                return {"kind": "selected", "selected_option_id": custom["id"]}
+        async def default_answer(**kwargs):
+            if kwargs["options"]:
+                option = next(option for option in kwargs["options"] if option["label"] == "自定义")
+                return {"kind": "selected", "selected_option_id": option["id"]}
             return {"kind": "text", "text": "0"}
         facade.request.side_effect = default_answer
-        result = await property_questions.collect_property(facade, "default", field("NumberPicker"), "defaultValue",
-                                                           host.context, None)
-        self.assertEqual(result["value"], {"mode": "custom", "value": 0})
-        self.assertEqual(len(values), 2)
-        self.assertNotIn("mode", questions.describe_field(field("NumberPicker", defaultValue=result["value"])))
+        answered, value = await property_questions._collect(facade, "default", "金额的默认值：", DEFAULT)
+        self.assertTrue(answered)
+        self.assertEqual(value, {"mode": "custom", "value": 0})
+        self.assertNotIn("mode", property_questions.describe_property("NumberPicker", "defaultValue", value))
+
+
 
 
 if __name__ == "__main__":

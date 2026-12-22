@@ -99,7 +99,7 @@
 
 `defaultValueRows`、`defaultValueConfig`、bindFormId/dataFormId/流程定义兼容别名、designerFilter、hasOptionTypes/optionTypeOptions、appId、运行时 value、__designMode/__runtimeContext 等仅按真实消费者解释，不作为独立可写属性。项目ID已有 name/id/identifiers 永远保留。共享 functionFormula 的历史扫描不等于面板入口，按当前公式暂缓处理；monitoredFields/monitoredType 只由 Calculate/CustomCalculate 执行，不给本组添加监控属性。
 
-五个同名定义通过 `DEFERRED_EXTENSION_ACTIONS` 声明 `form.set_formula` 与 `form.upsert_linkage` 的真实拒绝原因。通用扩展必须按真实目标组件调用声明，返回 CONFIGURATION_DEFERRED；nodeId、fieldId、useSelection、targetFieldId、fieldRef 均不能绕过。前者不允许借通用公式入口改写接口暂缓公式或系统上下文ID；后者尚无本组受控原子绑定与新联动协议，不能用来配置暂缓关联来源。旧组件行为不因本组声明而扩大或收缩。已有本地静态属性用语义处理器，不改协议、动作名或确认卡。
+当前通用公式／联动预留动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知动作明确未支持。接口暂缓公式、系统上下文ID和关联来源仍由各属性自身规则拒绝，不能借其他入口绕过；本组尚无可替代的受控原子远程绑定协议。已有本地静态属性仍用语义处理器，不改动作名或确认卡。
 
 ## 四种模式与外部差异
 

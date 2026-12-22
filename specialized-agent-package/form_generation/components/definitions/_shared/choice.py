@@ -114,7 +114,7 @@ PROPERTIES = {
     "showSearch": boolean(default=False, has_default=True, aliases=('搜索开关', '允许进行搜索'), description='开启选项搜索设为 true，关闭设为 false。它不更改选项来源。', label="可搜索"),
     "relatedParentField": PropertyRule(handler_required=True, editable_after_save=True, reset=None, has_reset=True, aliases=('父选项字段',), label="关联父字段", description="自定义选项内的本表单静态关系，不需要远程接口；引用真实父组件和业务 value，按最终候选核验父子身份、关系及循环；清空删除局部关系，需本轮授权的宿主专用处理器与有界结构；保存后仍可修改，继续校验本轮授权与节点显式锁"),
     "enableColor": boolean(default=False, has_default=True, editable_after_save=True, handler_required=True, label="颜色", aliases=("选项颜色", "启用颜色"), options=((False, "关闭"), (True, "开启")), description="位于选项配置内；专用处理器原子同步 options.isColor/enableColor，关闭清空选项颜色；开启需已有色值或同批明确颜色补丁，不自行生成随机颜色；保存后仍可修改，继续校验本轮授权与节点显式锁"),
-    "options": PropertyRule(editable_after_save=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), value_format=choice_options(), description="meta 中 label 为空白，所属 setter 标题为自定义选项；按已有 primaryKey 提交 label/disabled/color 补丁，保留原始数组或 dataSource 对象及未知键；完整对象仅在宿主明确授权相应结构时使用，不新增删除或更换 value，不改关联目录与父关系；保存后仍可修改，继续校验本轮授权与节点显式锁"),
+    "options": PropertyRule(editable_after_save=True, handler_required=True, label="自定义选项", aliases=("选项", "选项文字", "选项启用状态"), value_format=choice_options(), description="meta 中 label 为空白，所属 setter 标题为自定义选项；仅按已有 primaryKey 提交非空数组补丁，修改 label/disabled/color；option-patches.v2 可同步确定性数字编码及静态默认项、关联引用。保留真实数组或 dataSource 对象存储及未知键，不接受整包对象修改、不新增删除或改关联目录与父关系；保存后仍可修改，继续校验本轮授权与节点显式锁"),
 }
 
 
@@ -204,7 +204,7 @@ def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
     if prop == "relatedParentField":
         from . import choice_relations
         return choice_relations.validate(node, prop, value)
-    if prop == "options" and isinstance(value, list):
+    if prop == "options":
         _patch_options(node, value)
         return True
     if prop != "defaultValue":
@@ -257,7 +257,7 @@ def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[
                 item["color"] = None
         _sync_defaults(node, items)
         return ["同步 options.isColor、enableColor 及 activeKey 对应默认值；关闭时清空各项颜色，开启保留用户明确的色值"]
-    if prop == "options" and isinstance(value, list):
+    if prop == "options":
         raw, previous = read_options(node)
         items = _patch_options(node, value)
         mapping = {old["value"]: new["value"] for old, new in zip(previous, items) if old["value"] != new["value"]}
@@ -284,16 +284,6 @@ def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[
     if "defaultValueConfig" in props:
         props["defaultValueConfig"] = "custom" if wanted else "undefined"
     return ["同步选项 activeKey 与默认值并启用所选项，保留选项身份和业务 value"]
-
-
-def effects(node: dict[str, Any], prop: str, value: Any, previous: Any) -> list[str] | None:
-    if prop != "options" or not isinstance(value, dict):
-        return None
-    props = node["props"]
-    _sync_defaults(node, value.get("dataSource", []))
-    if "isColor" in value:
-        props["enableColor"] = value["isColor"]
-    return ["同步选项默认项、defaultValue 和颜色开关；保留身份与关联数据，删除须先检查引用"]
 
 
 def dependencies(prop: str) -> tuple[str, ...]:
@@ -348,31 +338,8 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
     if prop != "options":
         return
     old_node = next(item for item in original if item["id"] == node["id"])
-    if isinstance(value, list):
-        _patch_options(old_node, value)
-        if any("value" in patch for patch in value):
-            expected = prepare_set(old_node, prop, value, {"handlerId": "option-patches.v2"})
-            if expected != value:
-                reject("OPTION_IDENTITY_CHANGED", "选项数字编码迁移必须完整，不能遗漏同字段的待改码选项。")
-        return
-    options = value.get("dataSource") if isinstance(value, dict) else None
-    if not isinstance(options, list) or not all(isinstance(item, dict) and type(item.get("disabled")) is bool and type(item.get("activeKey")) is bool for item in options):
-        reject("INVALID_OPTIONS", "完整选项配置必须保留真实身份、业务 value 及状态。")
-    _identities(options)
-    old, old_options = read_options(old_node)
-    _identities(old_options)
-    for previous in old_options:
-        match = next((item for item in options if item["primaryKey"] == previous["primaryKey"]), None)
-        if match is None:
-            reject("OPTION_REFERENCE_CHECK_REQUIRED", "删除选项需要专用引用检查，当前编译器不开放。")
-        if match["value"] != previous["value"]:
-            reject("OPTION_IDENTITY_CHANGED", "不得改变已有选项的业务 value。")
-        for key in (set(previous) | set(match)) - {"label", "disabled", "activeKey", "color"}:
-            if (key in match) != (key in previous) or match.get(key) != previous.get(key):
-                reject("OPTION_RELATION_CHANGED", "选项关联关系及未知配置必须原样保留。")
-    if len(options) != len(old_options):
-        reject("OPTION_REFERENCE_CHECK_REQUIRED", "新增选项需要专用身份与引用处理，当前属性路径不开放。")
-    if isinstance(old, dict):
-        for key in (set(old) | set(value)) - {"dataSource", "isColor"}:
-            if (key in value) != (key in old) or value.get(key) != old.get(key):
-                reject("OPTION_RELATION_CHANGED", "选项配置关联关系和未知字段必须保留。")
+    _patch_options(old_node, value)
+    if any("value" in patch for patch in value):
+        expected = prepare_set(old_node, prop, value, {"handlerId": "option-patches.v2"})
+        if expected != value:
+            reject("OPTION_IDENTITY_CHANGED", "选项数字编码迁移必须完整，不能遗漏同字段的待改码选项。")

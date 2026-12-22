@@ -17,7 +17,7 @@ def host(component="Input"):
         "canvas": {"layoutMode": "flow", "deviceMode": "pc"},
         "currentSchema": {"fields": [{"id": "a", "componentName": component, "props": {"label": "说明", "name": "note", "identifiers": {"name": "note"}, "placeholder": "旧", "size": "medium", "defaultValueConfig": "undefined", "access": {"required": False, "visible": False, "editable": False, "forbidManualInput": False}}}], "props": {"textAlign": "right"}},
         "selection": {"nodeId": "a"},
-        "capabilities": {"supportedProposalContracts": ["form_change_proposal.v1"], "supportedPresentationKinds": ["shared.form-change-confirm"], "catalogVersion": "properties.v1", "components": {component: {"properties": properties}}},
+        "capabilities": {"supportedProposalContracts": ["form_change_proposal.v1"], "supportedPresentationKinds": ["shared.form-change-confirm"], "catalogVersion": "properties.v1", "actions": ["form.apply_property_change", "form.undo_property_transaction"], "supportedActionVersions": ["form_change_actions.v1"], "components": {component: {"properties": properties}}},
         "nodePolicies": {"a": {"system": False, "saved": False, "disabledName": False, "writable": True}},
         "supportedActionVersions": {"form_change_actions.v1": True},
     }
@@ -395,10 +395,19 @@ class PropertyTests(unittest.TestCase):
         self.rejected(run([item], context), "TARGET_REQUIRED", "needs_clarification")
 
     def test_action_versions_catalogs_and_operations_fail_closed(self):
-        for versions in (None, ["1.0"], ["form_property_actions.v2"]):
-            context = host()
-            context["supportedActionVersions"] = versions
-            self.rejected(run([change()], context), "CHANGE_CONTRACT_UNSUPPORTED")
+        from compiler_package import load_compiler_module as raw_module
+        from test_capability_profile import host as current_host
+        properties = raw_module("properties")
+        normalizer = raw_module("proposal").normalize_host_context
+        for versions in (None, []):
+            context = current_host()
+            context["capabilities"]["restrictions"] = {"supportedActionVersions": {
+                "form.apply_property_change": versions}}
+            result = properties.compile_property_request([
+                {"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "summary": "修改标题。"}},
+                change("label", "新标题", node_id="existing"),
+            ], normalizer(context), {"protocol": "form-agent.v1", "proposalId": "p1"})
+            self.rejected(result, "ACTION_VERSION_UNSUPPORTED")
         context = host()
         del context["capabilities"]["catalogVersion"]
         self.rejected(run([change()], context), "MISSING_CATALOG_VERSION")
@@ -469,6 +478,7 @@ class PropertyTests(unittest.TestCase):
     def test_undo_current_history_only_and_no_inverse_patch(self):
         context = host()
         context["history"] = {"current": {"canUndo": True, "transactionId": "tx1", "revision": "r1"}}
+        context["capabilities"]["actions"] = ["form.apply_property_change", "form.undo_property_transaction"]
         item = {"capability": "form.property.undo", "slots": {"transaction_id": "tx1"}}
         self.rejected(run([item], context, "property_undo"), "ACTION_VERSION_UNSUPPORTED")
         context["supportedActionVersions"]["form.undo_property_transaction"] = [MODULE.PROPERTY_ACTION_VERSION]
@@ -603,36 +613,23 @@ class PropertyTests(unittest.TestCase):
         default = change("defaultValue", {"mode": "custom", "value": "2026-11"})
         self.rejected(run([default, change("format", "YYYY-MM", selected=False)], date), "SELECTION_DEPENDENCY", "needs_clarification")
 
-    def test_choice_option_identity_and_relations_survive_family_helpers(self):
-        context = host("SelectSingle")
-        option = {"primaryKey": "pk", "value": "business", "label": "名称", "activeKey": False, "disabled": False}
-        context["currentSchema"]["fields"][0]["props"]["options"] = {"dataSource": [option], "relatedParentField": {"parentFieldName": "parent"}}
-        option_schema = {"type": "object", "properties": {
-            "primaryKey": {"type": "string"}, "value": {"type": "string"},
-            "label": {"type": "string"}, "activeKey": {"type": "boolean"}, "disabled": {"type": "boolean"},
-        }, "required": ["primaryKey", "value", "activeKey", "disabled"], "additionalProperties": False}
-        options_schema = {"type": "object", "properties": {
-            "dataSource": {"type": "array", "items": option_schema}, "isColor": {"type": "boolean"},
-            "relatedParentField": {"type": "object", "properties": {"parentFieldName": {"type": "string"}}, "required": ["parentFieldName"], "additionalProperties": False},
-        }, "required": ["dataSource"], "additionalProperties": False}
-        context["capabilities"]["components"]["SelectSingle"]["properties"]["options"].update(handlerId="options", valueSchema=options_schema)
-        value = {"dataSource": [{**option, "activeKey": True}], "isColor": True, "relatedParentField": {"parentFieldName": "parent"}}
-        before = deepcopy(context)
-        result = run([change("options", value), change("defaultValue", "business")], context)
-        self.assertEqual(result["status"], "ready", result)
-        self.assertEqual(context, before)
-        self.property_action(result)
-        actions = result["actions"]
-        self.assertEqual(actions[1]["dependsOn"], [actions[0]["actionId"]])
-        self.assertIn("颜色", actions[0]["display"]["effects"][0])
-        self.assertEqual(actions[0]["payload"]["value"], value)
-        removed = {**value, "dataSource": []}
-        self.rejected(run([change("options", removed)], context), "OPTION_REFERENCE_CHECK_REQUIRED")
-        renamed = deepcopy(value)
-        renamed["dataSource"][0]["value"] = "new-business"
-        self.rejected(run([change("options", renamed)], context), "OPTION_IDENTITY_CHANGED")
-        lost_relation = {"dataSource": value["dataSource"]}
-        self.rejected(run([change("options", lost_relation)], context), "OPTION_RELATION_CHANGED")
+    def test_option_storage_is_readable_but_full_object_updates_are_not_supported(self):
+        choice = load_compiler_module("components.definitions._shared.choice")
+        for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
+            with self.subTest(component=component):
+                context = host(component)
+                option = {"primaryKey": "pk", "value": "1", "label": "名称", "activeKey": False, "disabled": False}
+                stored = {"dataSource": [option], "relatedParentField": {"parentFieldName": "parent"}}
+                node = context["currentSchema"]["fields"][0]
+                node["props"]["options"] = deepcopy(stored)
+                raw, options = choice.read_options(node)
+                self.assertEqual(raw, stored)
+                self.assertEqual(options, [option])
+                context["capabilities"]["components"][component]["properties"]["options"].update(
+                    handlerId="option-patches.v1", valueSchema=deepcopy(choice.PATCH_SCHEMA))
+                before = deepcopy(context)
+                self.rejected(run([change("options", stored)], context), "INVALID_VALUE")
+                self.assertEqual(context, before)
 
     def test_native_capability_schema_fresh_and_complete(self):
         definitions = MODULE.property_capabilities()

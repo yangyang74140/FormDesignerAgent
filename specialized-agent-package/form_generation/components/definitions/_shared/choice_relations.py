@@ -180,9 +180,3 @@ def validate_compound(node: dict[str, Any], prop: str, value: Any, original: lis
 
 def dependencies(prop: str) -> tuple[str, ...]:
     return ("options",) if prop == "relatedParentField" else ()
-
-
-def matches(prop: str, actual: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
-    if prop == "relatedParentField" and (not after.get("exists") or after.get("value") is None):
-        return actual.get("exists") is False
-    return actual == after

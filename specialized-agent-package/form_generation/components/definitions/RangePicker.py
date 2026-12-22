@@ -14,7 +14,6 @@ DATE_FORMATS = (
     ("YYYY-MM-DD HH", "年-月-日 时"), ("YYYY-MM-DD HH:mm", "年-月-日 时:分"),
     ("YYYY-MM-DD HH:mm:ss", "年-月-日 时:分:秒"),
 )
-WEEKDAYS = (("1", "周一"), ("2", "周二"), ("3", "周三"), ("4", "周四"), ("5", "周五"), ("6", "周六"), ("0", "周日"))
 _TEMPORAL_PROPERTIES = frozenset({"dateFormat", "defaultValue", "disabledDays", "minTimeCondition", "maxTimeCondition"})
 
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")

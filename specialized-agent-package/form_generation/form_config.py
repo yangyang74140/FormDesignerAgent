@@ -5,8 +5,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from .components.validation import Rejected, validate_schema
-from .contracts import declared
-from .host import CapabilityUnavailable, node_index
+from .host import CapabilityUnavailable, node_index, require_action_version
 from .modes import require_flow
 
 ACTION = "form.update_form_config"
@@ -189,17 +188,11 @@ def require_version(context: Mapping[str, Any], actions: list[dict[str, Any]]) -
     caps = context.get("capabilities", {})
     if not isinstance(caps.get("catalogVersion"), str) or not caps["catalogVersion"].strip():
         _reject("MISSING_CATALOG_VERSION", "配置", "缺少真实属性目录版本。")
-    if caps.get("supportedActionVersions", context.get("supportedActionVersions")) is None:
+    versions = caps.get("supportedActionVersions")
+    if not isinstance(versions, list) or VERSION not in versions:
         _reject("ACTION_VERSION_UNSUPPORTED", "配置", f"宿主未授权 {VERSION}。")
-    for source in (caps.get("supportedActionVersions"), context.get("supportedActionVersions")):
-        if source is not None and not declared(source, VERSION) and not (
-                isinstance(source, Mapping) and all(declared(source.get(action["action"]), VERSION) for action in actions)):
-            _reject("ACTION_VERSION_UNSUPPORTED", "配置", f"宿主未授权 {VERSION}。")
     for action in actions:
-        declarations = caps.get("actions")
-        grant = declarations.get(action["action"]) if isinstance(declarations, Mapping) else None
-        if isinstance(grant, Mapping) and ("versions" in grant or "schemaVersions" in grant) and not declared(grant, VERSION):
-            _reject("ACTION_VERSION_UNSUPPORTED", "配置", "动作未获得表单容器配置版本授权。")
+        require_action_version(context, action["action"], VERSION)
 
 
 def validate_candidate(actions: list[dict[str, Any]], context: Mapping[str, Any]) -> None:

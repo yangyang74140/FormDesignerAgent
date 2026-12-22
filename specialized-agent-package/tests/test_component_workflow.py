@@ -526,6 +526,73 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("form_proposal", result.get("output", {}))
                 self.assertFalse(run.delivered)
 
+    async def test_lifecycle_requested_properties_are_complete_for_semantic_and_raw_updates(self):
+        context = host()
+        context["currentSchema"]["fields"].append({"id": "phone", "componentName": "Input",
+            "props": {"label": "电话", "name": "phone"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+        before = deepcopy(context)
+        for capability in ("form.move_component", "form.update_component"):
+            for complete in (False, True):
+                with self.subTest(capability=capability, complete=complete):
+                    if capability == "form.move_component":
+                        response = fragment(capability, payload={"nodeId": "existing", "target": {"kind": "root"}})
+                        response["plan_items"] += fragment("form.property.change", node_id="existing",
+                            property="label", operation="set", value="学生姓名")["plan_items"]
+                        if complete:
+                            response["plan_items"] += fragment("form.property.change", node_id="existing",
+                                property="placeholder", operation="set", value="请输入学生姓名")["plan_items"]
+                    else:
+                        changes = {"label": "学生姓名"}
+                        if complete:
+                            changes["placeholder"] = "请输入学生姓名"
+                        response = fragment(capability, payload={"nodeId": "existing", "changes": changes})
+                    requirements = "改名为学生姓名并将占位提示设为请输入学生姓名。"
+                    if capability == "form.move_component":
+                        requirements = "将姓名移至表单最后，并" + requirements
+                    work = item("form_actions", "原姓名", "Input", "existing", ["label", "placeholder"],
+                        capability=capability, requirements=requirements)
+                    run = self.runner(plan(work), [response], context=context)
+                    run.step.inputs = requirements
+                    result = await self.finish(run)
+                    if complete:
+                        self.assertEqual(result["status"], "completed", result)
+                        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+                        self.assertEqual(len(run.delivered), 1)
+                    else:
+                        self.assertEqual(result["status"], "failed", result)
+                        diagnostic = next(entry for entry in result["diagnostics"]
+                                          if entry["code"] == "FORM_COMPONENT_FRAGMENT_MISSING")
+                        self.assertEqual(diagnostic["missingProperties"], ["placeholder"])
+                        self.assertEqual(diagnostic["providedProperties"], ["label"])
+                        self.assertFalse(run.delivered)
+                    self.assertEqual(run.step.context, before)
+
+    async def test_raw_options_coverage_preserves_compiler_restrictions_and_other_requirements(self):
+        for properties in (["options"], ["options", "label"]):
+            with self.subTest(properties=properties):
+                context = saved_dropdown_context()
+                before = deepcopy(context)
+                work = item("form_actions", "原姓名", "SelectSingle", "existing", properties,
+                    capability="form.update_component_options")
+                run = self.runner(plan(work), [fragment("form.update_component_options", payload={
+                    "nodeId": "existing", "options": [{"label": "甲", "value": "1"}, {"label": "乙", "value": "2"}]})],
+                    context=context)
+                result = await self.finish(run)
+                if "label" in properties:
+                    self.assertEqual(result["status"], "failed", result)
+                    diagnostic = next(entry for entry in result["diagnostics"]
+                                      if entry["code"] == "FORM_COMPONENT_FRAGMENT_MISSING")
+                    self.assertEqual(diagnostic["missingProperties"], ["label"])
+                    self.assertEqual(diagnostic["providedProperties"], ["options"])
+                    self.assertFalse(run.delivered)
+                else:
+                    self.assertEqual(result["status"], "completed", result)
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["status"], "unsupported", proposal)
+                    self.assertNotIn("actions", proposal)
+                self.assertEqual(run.step.context, before)
+
     async def test_existing_field_move_and_title_change_share_one_component_and_final_batch(self):
         context = host()
         context["currentSchema"]["fields"].append({"id": "phone", "componentName": "Input", "props": {"label": "电话", "name": "phone"}})
@@ -4713,6 +4780,31 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         for result in (planned, generated):
             self.assertNotIn(unknown, json.dumps(result))
             self.assertNotIn("PRIVATE_VALUE", json.dumps(result))
+
+    async def test_undeclared_plan_slots_keep_safe_summary_and_payload_relative_diagnostic_paths(self):
+        for path, key, expected in (
+            ((), "result_kind", "$.result_kind"),
+            (("items", 0), "target", "$.items[0].target"),
+            (("items", 0, "confirmed", 0), "operation", "$.items[0].confirmed[0].operation"),
+            (("items", 0, "confirmed", 0), "PRIVATE_KEY", "$.items[0].confirmed[0]"),
+        ):
+            with self.subTest(path=path, key=key):
+                ir = plan(item(properties=["label"], confirmed=[{"property": "label", "value": "学生姓名"}]))
+                parent = ir["slots"]
+                for segment in path:
+                    parent = parent[segment]
+                parent[key] = "PRIVATE_VALUE"
+                run = self.runner(ir, [])
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "failed", result)
+                diagnostic = next(entry for entry in result["diagnostics"]
+                                  if entry["code"] == "FORM_COMPONENT_IR_SLOTS_INVALID")
+                self.assertEqual(diagnostic["source"], "component_work_plan_invalid")
+                self.assertEqual(diagnostic["path"], expected)
+                self.assertIn("form.work.plan.slots", result["summary"])
+                self.assertNotIn("PRIVATE_KEY", json.dumps(result))
+                self.assertNotIn("PRIVATE_VALUE", json.dumps(result))
+                self.assertFalse(run.delivered)
 
     async def test_component_type_not_promoted_for_existing_property_writes(self):
         work = item("property_changes", "姓名", "Input", "existing", ["component_name"])
