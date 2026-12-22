@@ -9,9 +9,7 @@ from compiler_package import load_compiler_module
 import test_compact_context as compact
 
 compact_host = compact.compact_host
-
 EXCEL = load_compiler_module("excel_requirements")
-
 
 def source(**changes):
     value = {
@@ -59,6 +57,17 @@ def import_template_source():
 
 
 class ExcelExtractionTests(unittest.TestCase):
+    def test_generic_file_request_routes_current_xlsx_attachment_to_excel_evidence(self):
+        request = {"user_input": "解析这个文件",
+                   "attachments": [{"filename": "活动报名表模板.xlsx"}]}
+        self.assertTrue(EXCEL.requests_excel_material(request))
+        self.assertFalse(EXCEL.requests_excel_material({
+            "user_input": "解析这个文件", "attachments": [{"filename": "请假申请单.docx"}]}))
+        self.assertFalse(EXCEL.requests_excel_material({
+            "user_input": "普通表单生成",
+            "previous_plan": {"user_input": "解析这个文件",
+                              "attachments": [{"filename": "旧表.xlsx"}]}}))
+
     def test_uploaded_import_template_preserves_names_codes_order_and_source(self):
         raw = import_template_source()
         before = deepcopy(raw)

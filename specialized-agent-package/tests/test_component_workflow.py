@@ -408,7 +408,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(run.delivered)
 
     async def test_uncertain_planned_component_does_not_block_independent_fields(self):
-        issues = [{"component_index": 2, "reason": "无法确定使用手写签名还是普通文本。", "independent": True}]
+        issues = [{"component_index": 2, "reason": "无法确定使用手写签名还是普通文本。<script>alert(1)</script>",
+                   "independent": True}]
         run = self.runner(plan(item(label="姓名"), item(label="申请人签字", component=None),
             item(label="联系电话"), component_issues=issues),
             [creation("姓名"), creation("联系电话")])
@@ -420,7 +421,9 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
                          ["姓名", "联系电话"])
         self.assertIn("申请人签字", proposal["summary"])
-        self.assertIn(issues[0]["reason"], proposal["summary"])
+        self.assertIn('<span style="color: #cf222e;">', proposal["summary"])
+        self.assertIn("无法确定使用手写签名还是普通文本。&lt;script&gt;alert(1)&lt;/script&gt;", proposal["summary"])
+        self.assertNotIn("<script>", proposal["summary"])
         self.assertTrue(any(issues[0]["reason"] in diagnostic["message"]
                             for diagnostic in proposal["diagnostics"]))
         self.assertEqual(len(run.calls), 3)
@@ -1287,6 +1290,28 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.calls[0]["input_data"]["document_evidence"], evidence)
         self.assertTrue(run.calls[0]["include_conversation_context"])
         self.assertEqual(run.step.native_capability.generate.await_count, len(run.calls) + 1)
+
+    async def test_generic_request_with_current_xlsx_attachment_reads_excel_evidence(self):
+        from test_excel_requirements import source
+        evidence = {"status": "ready", "reason_code": None,
+                    "coverage": {"table_read_complete": True},
+                    "messages": [{"role": "assistant", "content": "字段名称：姓名；类型：单行文本"}]}
+        run = self.runner(plan(intent="form_creation", excel_source=source()), [],
+            document_evidence=evidence,
+            evidence_plan={"decision": "read_attachment", "question": "读取本轮xlsx附件中的完整工作表和表格内容。"})
+        run.step.inputs = {"user_input": "解析这个文件",
+                           "task_plan": {"steps": ["解析附件"]},
+                           "attachments": [{"filename": "活动报名表模板.xlsx"}]}
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        self.assertEqual(len(run.evidence_calls), 1)
+        self.assertEqual(
+            run.evidence_calls[0]["allowed_capabilities"][0]["slots_schema"]["properties"]["decision"]["enum"],
+            ["read_attachment"])
+        run.step.document_evidence.read.assert_awaited_once()
+        self.assertIn("excel_source", run.calls[0]["allowed_capabilities"][0]["slots_schema"]["required"])
 
     async def test_inline_material_decision_skips_attachment_read_but_keeps_compilation(self):
         for user_input in (

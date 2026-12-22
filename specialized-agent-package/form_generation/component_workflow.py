@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from html import escape
 import json
 
 from .components import COMPONENT_ALIASES, COMPONENT_LABELS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
@@ -19,7 +20,7 @@ from .proposal import (FORM_PROPOSAL_CONTRACT, FORM_PROPOSAL_STEP, compile_form_
                        normalize_host_context, proposal_capabilities)
 from .requirements import resolve_scope, validate_ir_scope
 from .proposal_revision import REVISION_RULE
-from .excel_requirements import EXCEL_MATERIAL_RULE, SOURCE_SCHEMA, requests_excel_material
+from .excel_requirements import EXCEL_MATERIAL_RULE, SOURCE_SCHEMA, has_xlsx_attachment, requests_excel_material
 from .json_requirements import JSON_SOURCE_SCHEMA
 from .attachment_evidence import (evidence_is_incomplete, evidence_scope_question, evidence_source_gap, plan_evidence,
                                   requests_attachment_material, requests_json_material,
@@ -909,7 +910,8 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
 
 
 async def _plan(context, domain_rule, *, previous_document_source=None, clarification_history=()):
-    host, user_input = normalize_host_context(context), _original(context.inputs)
+    raw_user_input = context.inputs
+    host, user_input = normalize_host_context(context), _original(raw_user_input)
     if isinstance(user_input, Mapping) and "resume_component_workflow" in user_input:
         try:
             if set(user_input) != {"resume_component_workflow"}:
@@ -944,14 +946,19 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
         return _failed("不兼容旧内部数据或从原始输入恢复检查点，请重新发起本轮需求。")
     document_evidence = (user_input.get("document_evidence", user_input.get("attachment_evidence"))
                          if isinstance(user_input, Mapping) else None)
-    explicit_excel_request = requests_excel_material(user_input)
+    explicit_excel_request = (requests_excel_material(raw_user_input)
+                              or requests_excel_material(user_input))
     explicit_json_request = requests_json_material(user_input)
     explicit_document_request = requests_document_evidence(user_input) and (
         not explicit_excel_request or explicitly_references_document_or_image(user_input))
     has_other_attachment_source = (isinstance(user_input, Mapping)
                                    and any(key in user_input for key in ("excel_source", "json_source")))
-    require_attachment = isinstance(user_input, Mapping) and user_input.get("evidence_scope_pending") is True
-    if (document_evidence is None and (requests_attachment_material(user_input) or require_attachment)
+    require_attachment = (
+        isinstance(user_input, Mapping) and user_input.get("evidence_scope_pending") is True
+    ) or (has_xlsx_attachment(raw_user_input) and explicit_excel_request)
+    if (document_evidence is None
+            and (requests_attachment_material(raw_user_input) or requests_attachment_material(user_input)
+                 or require_attachment)
             and not has_other_attachment_source):
         for attempt in range(2):
             try:
@@ -3548,7 +3555,12 @@ async def _assemble(context):
             ]
             if proposal.get("status") == "ready" and proposal.get("actions"):
                 proposal["summary"] = "已为可独立完成的需求生成待确认提案，仍需确认应用。\n" + proposal["summary"]
-            proposal["summary"] += "\n以下独立需求未纳入，未应用或保存任何修改：\n" + "\n".join("- " + detail for detail in details)
+            warning = (
+                '<span style="color: #cf222e;">⚠️ 以下独立需求未纳入，未应用或保存任何修改：<br>'
+                + "<br>".join(f"• {escape(detail)}" for detail in details)
+                + "</span>"
+            )
+            proposal["summary"] += "\n" + warning
             diagnostics = proposal.setdefault("diagnostics", [])
             for detail in details:
                 diagnostic = {"code": "UNSUPPORTED_COMPONENT_REQUIREMENT", "message": detail}

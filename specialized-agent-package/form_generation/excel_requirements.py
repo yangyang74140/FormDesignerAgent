@@ -18,6 +18,8 @@ EXCEL_MATERIAL_RULE = (
     "完整材料先逐行转换成excel_source，再由Python提取字段并整批编译，最终交付form_proposal确认提案；不能只返回执行计划、操作教程或普通文本。"
     "必须保留选定范围内每一条非空数据行及其来源顺序；不能因为字段标题以“示例：”开头就自行删除、跳过或判为模板示例。"
     "只有原生解析结果明确标记该行非数据，或用户明确排除该行时才可不导入。字段长度是来源信息，不是必填配置，不得要求补长度才能生成。"
+    "统计／概览工作表中的公式、汇总标签、统计结果和样本值不是字段选项来源；不得从SUMIF/COUNTIF等公式或统计分组反推静态选项。"
+    "多工作表未明确范围时先询问要使用哪些工作表，不默认全选或将统计概览转成表单字段；数据表样本只辅助类型判断，不推导必填、选项或默认值。"
 )
 
 _EXCEL_REFERENCE = re.compile(
@@ -27,6 +29,22 @@ _EXCEL_REFERENCE = re.compile(
     r"(?:生成|创建|整理|转换|提取|导入)",
     re.IGNORECASE,
 )
+_GENERIC_FILE_REQUEST = re.compile(r"(?:解析|读取|提取|识别|整理|导入|根据|按照|使用|参考).{0,12}(?:这个|该|此|上传的)?(?:文件|附件)")
+
+
+def has_xlsx_attachment(value):
+    if isinstance(value, Mapping):
+        for key in ("attachments", "attachment", "files", "file"):
+            if key in value and has_xlsx_attachment(value[key]):
+                return True
+        for key in ("filename", "file_name", "name", "path"):
+            name = value.get(key)
+            if isinstance(name, str) and name.lower().split("?", 1)[0].endswith(".xlsx"):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(has_xlsx_attachment(item) for item in value)
+    return False
 
 
 def requests_excel_material(value):
@@ -34,7 +52,12 @@ def requests_excel_material(value):
     if isinstance(value, str):
         return bool(re.search(r"表单|字段|导入|提取|生成|创建", value) and _EXCEL_REFERENCE.search(value))
     if isinstance(value, Mapping):
-        return "excel_source" in value or any(
+        request_text = " ".join(
+            child for key in ("user_input", "original_request", "text", "content", "message")
+            if isinstance((child := value.get(key)), str)
+        )
+        generic_xlsx_request = bool(_GENERIC_FILE_REQUEST.search(request_text) and has_xlsx_attachment(value))
+        return "excel_source" in value or generic_xlsx_request or any(
             requests_excel_material(child) for key, child in value.items()
             if key not in {"json_source", "document_evidence", "documentEvidence", "task_plan",
                            "tool_requirement_summary", "resume_component_workflow", "previous_plan"}
