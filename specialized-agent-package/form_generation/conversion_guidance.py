@@ -131,6 +131,55 @@ def require_conversion_guidance(ir, context, result, decisions=None):
     return result
 
 
+def conversion_answer_context(state):
+    pending = state["pending"]
+    index, prop = pending["index"], pending["property"]
+    payload = state["ir"].get("plan_items", [state["ir"]])[index]["slots"]["payload"]
+    component = payload.get("componentName", payload.get("targetComponentName"))
+    rules = get_component_rules(component)
+    deferred = [prop]
+    for prerequisite in deferred:
+        deferred.extend(name for name, rule in rules.properties.items()
+                        if rule.prerequisite == prerequisite and name not in deferred)
+    return index, prop, payload, component, rules, deferred
+
+
+def conversion_property_values(component, prop, host):
+    definition = conversion_definition(component, prop, host)
+    schema = definition.get("valueSchema", definition.get("schema"))
+    if not isinstance(schema, dict):
+        raise ValueError("当前配置缺少真实值约束。")
+    values = [(option["value"], option["label"])
+              for option in get_component_rules(component).property_metadata(prop).get("options", [])]
+    if prop in CONVERSION_QUESTIONS.get(component, {}):
+        values = []
+        for value in CONVERSION_QUESTIONS[component][prop]:
+            try:
+                validate_schema(value, schema)
+            except Rejected:
+                continue
+            values.append((value, str(value)))
+    return schema, values
+
+
+def set_conversion_property(payload, rules, prop, value):
+    props = payload.setdefault("props", {})
+    for key in list(props):
+        if rules.canonical_property(key) == prop:
+            del props[key]
+    props[prop] = value
+
+
+def defer_conversion_properties(state, payload, rules, properties, host):
+    node_id = target_node_id(payload, host)
+    deferred = state["deferred"].setdefault(node_id, [])
+    deferred.extend(prop for prop in properties if prop not in deferred)
+    props = payload.setdefault("props", {})
+    for key in list(props):
+        if rules.canonical_property(key) in properties:
+            del props[key]
+
+
 class _StopQuestion(Exception):
     def __init__(self, kind):
         self.kind = kind
@@ -153,16 +202,8 @@ async def collect_conversion_guidance(context, data):
                 raise ValueError("画布或转换授权已变化，请基于最新上下文重新发起转换。")
             if not callable(request):
                 break
-            pending = state["pending"]
-            index, prop = pending["index"], pending["property"]
-            payload = state["ir"].get("plan_items", [state["ir"]])[index]["slots"]["payload"]
-            component = payload.get("componentName", payload.get("targetComponentName"))
-            rules = get_component_rules(component)
+            index, prop, payload, component, rules, deferred_group = conversion_answer_context(state)
             optional = prop not in {"confirm", "label", "options"}
-            deferred_group = [prop]
-            for prerequisite in deferred_group:
-                deferred_group.extend(dependent for dependent, rule in rules.properties.items()
-                                      if rule.prerequisite == prerequisite and dependent not in deferred_group)
 
             async def ask(**kwargs):
                 state["round"] += 1
@@ -211,29 +252,12 @@ async def collect_conversion_guidance(context, data):
                         raise _StopQuestion("pause")
                     payload.setdefault("props", {})[prop] = value
                 else:
-                    definition = conversion_definition(component, prop, host)
-                    schema = definition.get("valueSchema", definition.get("schema"))
-                    if not isinstance(schema, dict):
-                        raise ValueError("此配置缺少真实值约束，不能继续业务补齐。")
-                    values = [(option["value"], option["label"])
-                              for option in rules.property_metadata(prop).get("options", [])]
-                    if prop in CONVERSION_QUESTIONS.get(component, {}):
-                        values = []
-                        for value in CONVERSION_QUESTIONS[component][prop]:
-                            try:
-                                validate_schema(value, schema)
-                            except Rejected:
-                                continue
-                            values.append((value, str(value)))
+                    schema, values = conversion_property_values(component, prop, host)
                     answered, value = await _collect(SimpleNamespace(request=ask), f"conversion:{index}:{prop}",
                                                      proposal["question"], schema, values)
                     if not answered:
                         raise _StopQuestion("cancel")
-                    props = payload.setdefault("props", {})
-                    for key in list(props):
-                        if rules.canonical_property(key) == prop:
-                            del props[key]
-                    props[prop] = value
+                    set_conversion_property(payload, rules, prop, value)
             except _StopQuestion as stop:
                 if stop.kind == "cancel":
                     data["proposal"] = proposal
@@ -242,13 +266,7 @@ async def collect_conversion_guidance(context, data):
                     return result
                 if stop.kind == "pause":
                     break
-                node_id = target_node_id(payload, host)
-                deferred = state["deferred"].setdefault(node_id, [])
-                deferred.extend(name for name in deferred_group if name not in deferred)
-                props = payload.setdefault("props", {})
-                for key in list(props):
-                    if rules.canonical_property(key) in deferred_group:
-                        del props[key]
+                defer_conversion_properties(state, payload, rules, deferred_group, host)
             result = compile_form_proposal(state["ir"], host, _conversion_decisions=state)
             proposal = result["output"]["form_proposal"]
             if "conversionGuidance" not in proposal:

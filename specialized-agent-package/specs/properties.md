@@ -1,6 +1,6 @@
 # 属性规则与宿主授权
 
-本规范维护三十七类已登记组件的属性语义，完整范围见[组件目录](./components/README.md)，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 `shared.form-change-confirm` 的 kind/title；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 和 relatedField 从该组件规则移除，宿主额外授权不重新开放。详见[多行文本清单](./components/text.md#多行文本字段配置)。
+本规范维护三十七类已登记组件的属性语义，完整范围见[组件目录](./components/README.md)，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 kind/title；局部操作使用 `shared.form-change-confirm`，整表推荐处理同名后即使只剩属性修改也使用 `shared.form-create-confirm`；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 和 relatedField 从该组件规则移除，宿主额外授权不重新开放。详见[多行文本清单](./components/text.md#多行文本字段配置)。
 
 ## 批量接入的双授权边界（2026-12-02）
 
@@ -16,7 +16,7 @@
 
 2026-12-03 新增字段的 `form.field.define.properties` 复用该组件规则链，但通过独立 `create.properties` 授权；它不借已有节点的属性目录或节点策略获得新增权限。`creation.py` 负责创建合同、匹配真实handler、值／依赖及最终候选编排，专有逻辑仍在组件文件。最终为单条 add 的语义 props，要求1.1／v2与目录版本协商；完整合同及定位诊断见[新增组件语义属性](./actions.md#新增组件语义属性2026-12-03)。原始更新、已有节点属性动作与接口暂缓不随此扩展。
 
-通用编排保留在 `form_generation/properties.py`：定位节点、宿主目录与策略、提案状态、动作生成、复制来源、批次依赖及最终候选校验。组件专有规则和处理放在对应组件文件，文本、日期时间、选项、关联与组织选择实际共享的处理放在 `definitions/_shared/`。同名定义可用 `DEFERRED_EXTENSION_ACTIONS` 声明受暂缓限制的通用公式／关联动作，`UNSUPPORTED_EXTENSION_ACTIONS` 明确未实现的独立动作，注册表统一校验目标，不将配置请求绕行到旧动作；未声明的历史组件保持既有入口。固定本地业务列等引用使用 `LOCAL_REFERENCE_PROPERTIES` 声明，经组件自身有界结构及枚举校验，不把其fieldId误作画布节点；其他语义继续通用引用检查。公共属性 `common.py`、结构化 schema 校验 `validation.py` 和统一注册 `registry.py` 保留在 `components/` 根层。
+通用编排保留在 `form_generation/properties.py`：定位节点、宿主目录与策略、提案状态、动作生成、复制来源、批次依赖及最终候选校验。组件专有规则和处理放在对应组件文件，文本、日期时间、选项、关联与组织选择实际共享的处理放在 `definitions/_shared/`。通用规则／联动／公式预留动作没有当前宿主授权，已整体撤下注册及组件专属扩展声明；未知请求明确拒绝，各属性自身的接口暂缓、公式拒绝及安全校验仍保留，不能借其他动作绕行。固定本地业务列等引用使用 `LOCAL_REFERENCE_PROPERTIES` 声明，经组件自身有界结构及枚举校验，不把其fieldId误作画布节点；其他语义继续通用引用检查。公共属性 `common.py`、结构化 schema 校验 `validation.py` 和统一注册 `registry.py` 保留在 `components/` 根层。
 
 ## 公共语义
 
@@ -55,7 +55,7 @@
 
 第二阶段 `model_host_context(context, scope)` 为需求分析涉及的属性及其依赖读取已获真实授权的本地执行Schema及标准label/aliases/options和description，选项继续服从执行Schema。提案链路显式传入范围，只有独立调用省略scope时才使用完整本地视图。编译始终使用独立的完整快照。模型使用规范语义键生成IR，编译器接受标准中文名与别名，最终payload.property仍为既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
-2026-12-09 需求分析可提供内部 `proposal_kinds`。仅完整需求为已有组件语义属性修改、已有画布非空、非知识说明且不含容器配置时，单独的 `["property_changes"]` 选择属性专用模型请求；只保留4种状态和 `form.property.change`、相关提示及示例，移除创建目录与全组件说明索引。全部原始要求、请求属性及依赖保留，编译仍绑定独立完整快照；越界IR整批拒绝，不交付部分动作。缺少分类或混合需求保留通用路径，无表单引导、查询／撤销及最终动作协议不变。此分类不授予能力，也不证明线上模型耗时已经改善。
+当前已有组件语义属性工作项按冻结范围构造本组菜单和模型视图，`property_generation.property_group_rules` 只提供实际消费的组级及条件提示，不再构造旧整请求菜单、视图或示例。全部原始要求、请求属性及依赖保留，编译仍绑定独立完整快照；越界IR整批拒绝，不交付部分动作。混合请求先在当前工作流拆为受控工作项，查询／撤销和最终动作协议不变。内部范围不授予能力，也不证明线上模型耗时已经改善。
 
 属性视图同时提供合并后的有效 `savedLock` 与 `editableAfterSave`：先合并执行定义的保存锁与本地 `saved_lock`，本地规则明确可在保存后编辑时再将 `savedLock` 置为 false，与编译器策略一致。模型不得仅因节点已保存而提前拒绝；节点显式锁、实时授权和最终编译校验仍有效。名称与知识不合成目录、operations、handler、服务或节点授权，不改变编译快照。
 
@@ -96,7 +96,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 树格式同样只读取同节点、同组件的真实数据源：变更前使用冻结快照，无快照才使用同批 options 的 before；变更后使用同批唯一 options 动作的最终树，不依赖两动作的列表先后。树和路径限制16层、1000节点／路径；类型不符、路径不完整、禁用、重复、缺少真实树或结构无法识别时整体原值回退。树标签按真实内容展示，不擅自翻译英文标签，不把业务 value 改为中文；数据源、默认值和元数据均不复制进展示描述。
 
-`form.add_component`、普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={配置键: 同结构描述}`，同样由真实组件的规则生成，只包含本动作涉及且已知的配置。新增按 payload.componentName 取规则，字段 IR 和原始新增均只描述唯一 payload.props 中的已知键；普通修改描述 payload.changes 或 options。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.props/changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
+`form.add_component`、普通 `form.update_component` 与 `form.update_component_options` 使用 `display.properties={配置键: 同结构描述}`，同样由真实组件的规则生成，只包含本动作涉及且已知的配置。新增按 payload.componentName 取规则，字段 IR 和原始新增均只描述唯一 payload.props 中的已知键；2026-12-22 起，已在字段表格展示的 label/required/options 及内部 name 不重复生成新增配置摘要元数据，额外占位符、描述、默认值等仍按规则提供描述。普通修改描述 payload.changes 或 options，不受新增摘要过滤影响。存储别名（如 textAlign）复用规范属性元数据，不改变 payload.props/changes/options 或新增写入授权；不推测未知配置、身份键与表单级配置的面板名称。没有第二套中文字典、目标值或执行清单。
 
 元数据版本未知、缺失或校验不通过时，确认卡按项回退原属性键与通用原值，不恢复旧的按组件翻译白名单。描述校验限制深度10、总节点4096、单容器1000项（对象100键）、单字符串4096字符；不执行或渲染为 HTML。宿主只允许此展示字段通过 JSON 封装检查，执行完全忽略它；伪造中文不能改变 payload 类型、枚举、授权、before、固定身份、revision 或原子校验。
 
@@ -124,7 +124,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 网络IR、currentSchema、resolvedProperties及轻量授权统一使用30层、每容器1000项的有限JSON预算，原型键和非有限数拒绝；删除旧全量网络Schema的128层例外。本地已核验Schema不作为网络业务数据反复传输，也不放宽真实值预算。按需模型视图的新增属性规则同样受本轮属性范围及依赖约束；完整创建授权只在编译快照中保留，不因宿主新增授权而把全部新增属性注入已限定的模型视图。
 
-1.2.73 将上述按需边界同步到整个 Native Capability 请求：`allowed_capabilities` 中的字段定义、字段澄清及无表单字段要求均只加载需求范围内组件的属性 Schema；已有表单不携无表单专用 `field_requirements`，不减少原有字段新增、混合修改或澄清能力。`original_input` 若为含 `user_input` 和平台编排键的信封，只投影用户原文；独立 `context` 仍是完整权威快照，内部计划不冒充用户要求。回归预算涵盖菜单、输入、提示和示例；不添加平台超时参数或心跳事件。
+1.2.73 将上述按需边界同步到整个 Native Capability 请求：`allowed_capabilities` 中的字段定义及字段澄清均只加载需求范围内组件的属性 Schema；不再注入旧槽位 `field_requirements`，不减少原有字段新增、混合修改或澄清能力。`original_input` 若为含 `user_input` 和平台编排键的信封，只投影用户原文；独立 `context` 仍是完整权威快照，内部计划不冒充用户要求。回归预算涵盖菜单、输入、提示和示例；不添加平台超时参数或心跳事件。
 
 1.2.74 将轻量需求分析注册为独立 internal Pipeline step，方案生成消费已校验 scope，不在同一步重复分析。普通场景答案的分析与复验也分步；检查点以完整归一化宿主指纹绑定原始业务要求，生成前仍从独立 `context` 核验完整最新画布、策略及授权。快照／要求不匹配返回 `form_requirement_analysis_stale`，不复用旧画布或降级授权。检查点不携完整画布、静态目录或令牌，不属于最终提案合同；平台自行产生真实步骤生命周期，Agent不发伪进度或心跳。时间驱动回归不代表真实模型或发布环境通过，验收边界见包README。
 

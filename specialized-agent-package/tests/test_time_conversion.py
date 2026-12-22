@@ -329,33 +329,3 @@ class TimeConversionTests(unittest.TestCase):
         del props["minTimeCondition"]
         action = self.ready(compile_changes([change("format", "YYYY")], context))[0]
         self.assertIn("年/月", str(action["display"]["effects"]))
-
-
-class TimeConversionModelTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_time_request_reaches_model_with_catalog_and_compiles_public_output(self):
-        request = "把时间组件的格式改为时:分，分钟步长设置为5"
-        context = SimpleNamespace(inputs=request, context=time_host(), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-
-        async def generate(**kwargs):
-            data = kwargs["input_data"]
-            self.assertEqual(data["user_input"], request)
-            self.assertIn("分钟步长", str(data))
-            self.assertIn("时:分", str(data))
-            return kwargs["compiler"]({"plan_items": [
-                {"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}},
-                change("格式", "HH:mm"), change("分钟步长", 5),
-            ]}, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        prepared = await self.agent.prepare_form_requirement(context)
-        context.inputs = prepared["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual([a["payload"]["property"] for a in proposal["actions"]], ["format", "minuteStep"])
-        context.clarification.request.assert_not_awaited()

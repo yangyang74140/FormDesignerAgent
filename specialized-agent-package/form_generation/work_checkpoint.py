@@ -113,7 +113,19 @@ class WorkCheckpoint:
         self.validate(self.state)
         self.replaying = False
         self._waiting = None
-        from .component_workflow import _native_answer
+        from .component_workflow import _answer_value, _native_answer
+        if method == "request_group" and _answer_value(answer, "kind") == "group":
+            key = _answer_value(answer, "group_key")
+            turn = _answer_value(answer, "round")
+            if isinstance(_answer_value(answer, "answers"), list) and (key is None or turn is None):
+                raise ValueError("题组回答缺少组键或轮次。")
+            if key is not None and key != wire_key:
+                raise ValueError("回答不属于当前题组。")
+            if turn is not None and (type(turn) is not int or not 1 <= turn <= kwargs["max_rounds"]):
+                raise ValueError("题组回答轮次无效。")
+            answer = _native_answer(answer)
+            if turn == kwargs["max_rounds"] and any(child.get("kind") == "text" for child in answer.get("answers", {}).values()):
+                raise ValueError("末轮不接受自定义文字。")
         self._answers.append({"question": question, "answer": _native_answer(answer)})
         self._answer_index += 1
         return answer

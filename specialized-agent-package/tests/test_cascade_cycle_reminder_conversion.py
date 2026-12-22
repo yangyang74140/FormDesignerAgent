@@ -395,7 +395,7 @@ class CascadeCycleReminderPublicTests(unittest.TestCase):
         selectors = ({"nodeId": "a"}, {"fieldId": "a"}, {"useSelection": True},
             {"targetFieldId": "a"}, {"fieldRef": "a"})
         for name in LABELS:
-            for action in DEFINITIONS[name].DEFERRED_EXTENSION_ACTIONS:
+            for action in ("form.set_formula", "form.upsert_linkage", "form.set_validation"):
                 for selector in selectors:
                     with self.subTest(component=name, action=action, selector=selector):
                         context = host(name)
@@ -404,7 +404,7 @@ class CascadeCycleReminderPublicTests(unittest.TestCase):
                         payload = {**selector, **({"formula": {"formulaContent": "manual-formula"}}
                             if action == "form.set_formula" else {"dataSourceId": "registered-source"})}
                         item = {"capability": action, "slots": {"payload": payload}}
-                        self.rejected(compile_changes([item], context, "form_actions"), "CONFIGURATION_DEFERRED")
+                        self.rejected(compile_changes([item], context, "form_actions"), "UNSUPPORTED_CAPABILITY")
 
     def test_raw_actions_and_generation_cannot_bypass_property_conversion(self):
         for name in LABELS:

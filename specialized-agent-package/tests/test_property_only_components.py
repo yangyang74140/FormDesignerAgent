@@ -24,23 +24,6 @@ AUXILIARY_COMPONENTS = {"CustomText", "CustomButton", "Divider", "CustomParagrap
 
 
 class PropertyOnlyComponentTests(unittest.TestCase):
-    def test_index_and_explanations_keep_generation_separate(self):
-        self.assertEqual(len(COMPONENTS.COMPONENT_LABELS), 37)
-        self.assertEqual(len(COMPONENTS.PROPERTY_COMPONENTS), 37)
-        self.assertEqual(len(PROPERTY_ONLY), 27)
-        self.assertEqual(len(COMPONENTS.FLOW_COMPONENTS), 10)
-        index = {item["componentName"]: item for item in REFERENCE.component_reference_index()}
-        for name, label in PROPERTY_ONLY.items():
-            self.assertIn(name, COMPONENTS.PROPERTY_COMPONENTS)
-            self.assertNotIn(name, COMPONENTS.FLOW_COMPONENTS)
-            self.assertEqual(index[name]["label"], label)
-            self.assertTrue(index[name]["propertyRulesRegistered"])
-            result = PROPOSAL.compile_form_proposal(describe(component_name=label), {})["output"]["form_proposal"]
-            self.assertEqual(result["status"], "no_change", result)
-            self.assertIn(f"`{name}`", result["summary"])
-            self.assertEqual(index[name]["creationRegistered"], name in COMPONENTS.FIELD_COMPONENTS)
-            self.assertEqual(index[name]["fieldGenerationRegistered"], name in COMPONENTS.FIELD_COMPONENTS)
-            assert_non_executable(self, result)
 
     def test_requested_component_labels_and_rule_metadata_are_registered(self):
         requested = {"关联流程", "人员选择", "部门选择", "关联表单", "关联文档", "富文本", "编号", "运算组件",
@@ -206,34 +189,6 @@ class PropertyOnlyComponentTests(unittest.TestCase):
         assert_non_executable(self, result)
 
 
-class PropertyOnlyPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_source_names_are_available_to_the_model_and_explanations_do_not_need_host_access(self):
-        for name, label in PROPERTY_ONLY.items():
-            request = f"告诉我{label}有哪些属性规则"
-            context = SimpleNamespace(inputs=request, context={}, event_publisher=AsyncMock(),
-                                      clarification=SimpleNamespace(request=AsyncMock()))
-
-            async def generate(**kwargs):
-                self.assertEqual(kwargs["input_data"]["user_input"], request)
-                index = {item["componentName"]: item for item in kwargs["input_data"]["component_reference"]}
-                self.assertEqual(index[name]["label"], label)
-                return kwargs["compiler"](describe(component_name=name), None)
-
-            context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-            prepared = await self.agent.prepare_form_requirement(context)
-            context.inputs = prepared["output"]
-            confirmed = await self.agent.collect_guidance(context)
-            context.inputs = confirmed["output"]
-            result = await self.agent.generate_confirmed_proposal(context)
-            proposal = result["output"]["form_proposal"]
-            self.assertEqual(proposal["status"], "no_change", proposal)
-            assert_non_executable(self, proposal)
-            self.assertIn(label, proposal["summary"])
-            context.clarification.request.assert_not_awaited()
 
 
 if __name__ == "__main__":

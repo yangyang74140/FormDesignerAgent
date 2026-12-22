@@ -313,7 +313,7 @@ class AssociationConversionTests(unittest.TestCase):
                     context["capabilities"]["actions"] = [action]
                     context["capabilities"]["dataSources"] = [{"id": "registered-source"}]
                     payload = {**selector, **({"formula": {"formulaContent": "manual"}} if action == "form.set_formula" else {"dataSourceId": "registered-source"})}
-                    self.rejected(compile_changes([{"capability": action, "slots": {"payload": payload}}], context, "form_actions"), "CONFIGURATION_DEFERRED")
+                    self.rejected(compile_changes([{"capability": action, "slots": {"payload": payload}}], context, "form_actions"), "UNSUPPORTED_CAPABILITY")
 
     def test_raw_create_update_and_field_ir_cannot_bypass_intrinsic_scope(self):
         for component in LABELS:
@@ -371,27 +371,3 @@ class AssociationConversionTests(unittest.TestCase):
             self.assertEqual(action["payload"]["value"], "来源标题")
             context["nodePolicies"]["b"]["canRead"] = False
             self.rejected(compile_changes([change("字段标题", operation="copy", source_node_id="b")], context), "QUERY_UNSUPPORTED")
-
-
-class AssociationConversionModelTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_public_pipeline_uses_real_metadata_without_remote_service(self):
-        request = "把项目ID的审计组ID开启"
-        context = SimpleNamespace(inputs=request, context=association_host("ProjectId"), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-
-        async def generate(**kwargs):
-            data = kwargs["input_data"]
-            self.assertEqual(data["user_input"], request)
-            self.assertIn("审计组ID", str(data))
-            return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, change("审计组ID", True)]}, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        context.inputs = (await self.agent.prepare_form_requirement(context))["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        proposal = (await self.agent.generate_confirmed_proposal(context))["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["actions"][0]["payload"]["property"], "isAuditGroup")
-        context.clarification.request.assert_not_awaited()

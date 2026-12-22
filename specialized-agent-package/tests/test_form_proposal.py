@@ -37,7 +37,7 @@ def host_context(**overrides):
                 "CheckboxGroup": {"writableProps": ["label", "name", "required", "options"]},
                 "Tabs": {},
             },
-            "actions": list(proposal.ACTION_KINDS),
+            "actions": [*proposal.ACTION_KINDS, "form.apply_property_change"],
             "componentConversion": {"contractVersion": "component_replacement.v1", "atomic": True},
             "catalogVersion": "component-properties.v1",
             "nodePolicies": {"draft-choice": {"canConvert": True, "bindingState": "temporary"}},
@@ -113,7 +113,7 @@ class FormProposalCompilerTests(unittest.TestCase):
         assert_non_executable(self, result)
         self.assertEqual(context.context, before)
 
-    def test_action_references_only_accept_prior_new_fields(self):
+    def test_unregistered_rule_cannot_be_authorized_by_a_created_field_reference(self):
         begin = {"capability": "proposal.begin", "slots": {"summary": "新增并设置校验", "result_kind": "form_actions"}}
         add = {"capability": "form.add_component", "slots": {"payload": {
             "clientRef": "note", "componentName": "Input", "props": {"label": "备注"}, "target": {"kind": "root"},
@@ -121,9 +121,12 @@ class FormProposalCompilerTests(unittest.TestCase):
         rule = {"capability": "form.set_validation", "slots": {"payload": {
             "fieldRef": "note", "validatorName": "required",
         }}}
-        self.assertEqual(compile_items([begin, add, rule])["status"], "unsupported")
-        with self.assertRaisesRegex(ValueError, "悬空引用"):
-            compile_items([begin, rule, add])
+        for entries in ([begin, add, rule], [begin, rule, add]):
+            with self.subTest(rule_first=entries[1] is rule):
+                result = compile_items(entries)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertEqual(result["diagnostics"][0]["code"], "UNSUPPORTED_CAPABILITY")
+                assert_non_executable(self, result)
 
     def test_clarification_has_no_executable_result(self):
         result = compile_items([{"capability": "proposal.needs_clarification", "slots": {
@@ -175,7 +178,7 @@ class FormProposalCompilerTests(unittest.TestCase):
             {"capability": "form.update_component", "slots": {"payload": {"fieldId": "reason", "changes": {"required": True}}}},
         ], context)
         self.assertEqual(result["status"], "unsupported")
-        self.assertEqual(result["diagnostics"][0]["code"], "CHANGE_CONTRACT_UNSUPPORTED")
+        self.assertEqual(result["diagnostics"][0]["code"], "ACTION_UNSUPPORTED")
         assert_non_executable(self, result)
 
     def test_conversion_only_accepts_explicitly_unsaved_field(self):
@@ -198,35 +201,25 @@ class FormProposalCompilerTests(unittest.TestCase):
         self.assertEqual(rejected["status"], "unsupported")
         self.assertEqual(rejected["diagnostics"][0]["code"], "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
 
-    def test_formula_and_rules_reject_dangling_references(self):
-        with self.assertRaisesRegex(ValueError, "悬空引用"):
-            compile_items([
-                {"capability": "proposal.begin", "slots": {"summary": "设置公式", "result_kind": "form_actions"}},
-                {"capability": "form.set_formula", "slots": {"payload": {
-                    "fieldId": "reason", "formula": {"function": "DATE_DIFF", "fieldRef": "missing-end"},
-                }}},
-            ])
-
-    def test_formula_rejects_direct_self_reference(self):
-        with self.assertRaisesRegex(ValueError, "目标字段自身"):
-            compile_items([
-                {"capability": "proposal.begin", "slots": {"summary": "设置公式", "result_kind": "form_actions"}},
-                {"capability": "form.set_formula", "slots": {"payload": {
-                    "fieldId": "reason", "formula": {"function": "DATE_DIFF", "fieldRef": "reason"},
-                }}},
-            ])
-
-    def test_rules_formulas_and_data_linkage_require_registered_resources(self):
-        for action, payload, message in (
-            ("form.set_validation", {"fieldId": "reason", "validator": {"name": "unknown-validator"}}, "校验器"),
-            ("form.set_formula", {"fieldId": "reason", "formula": {"function": "UNKNOWN"}}, "公式函数"),
-            ("form.upsert_linkage", {"fieldId": "reason", "dataSourceId": "missing-source"}, "数据源"),
+    def test_unregistered_extensions_reject_references_and_resource_claims_without_actions(self):
+        for action, payload in (
+            ("form.set_formula", {"fieldId": "reason", "formula": {"function": "DATE_DIFF", "fieldRef": "missing-end"}}),
+            ("form.set_formula", {"fieldId": "reason", "formula": {"function": "DATE_DIFF", "fieldRef": "reason"}}),
+            ("form.set_validation", {"fieldId": "reason", "validator": {"name": "unknown-validator"}}),
+            ("form.set_formula", {"fieldId": "reason", "formula": {"function": "UNKNOWN"}}),
+            ("form.upsert_linkage", {"fieldId": "reason", "dataSourceId": "missing-source"}),
         ):
-            with self.subTest(action=action), self.assertRaisesRegex(ValueError, message):
-                compile_items([
+            with self.subTest(action=action, payload=payload):
+                context = host_context()
+                before = deepcopy(context.context)
+                result = compile_items([
                     {"capability": "proposal.begin", "slots": {"summary": "配置规则", "result_kind": "form_actions"}},
                     {"capability": action, "slots": {"payload": payload}},
-                ])
+                ], context)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertEqual(result["diagnostics"][0]["code"], "UNSUPPORTED_CAPABILITY")
+                assert_non_executable(self, result)
+                self.assertEqual(context.context, before)
 
     def test_mapping_catalogs_are_supported(self):
         context = host_context(capabilities={

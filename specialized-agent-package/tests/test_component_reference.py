@@ -45,15 +45,6 @@ class ComponentReferenceTests(unittest.TestCase):
         self.assertIn("当前未登记基础字段生成", text)
         self.assertIn("宿主", text)
 
-    def test_business_component_aliases_share_registered_identity(self):
-        index = {item["componentName"]: item for item in
-                 load_compiler_module("reference").component_reference_index()}
-        for alias, component in (("人员类型", "PersonSelect"), ("部门类型", "DepartmentSelect"),
-                                 ("文件上传", "Upload")):
-            with self.subTest(alias=alias):
-                self.assertIn(alias, index[component]["aliases"])
-                text = self.explanation(self.compile(component_name=alias))
-                self.assertIn(f"`{component}`", text)
 
     def test_input_all_registered_rules_without_query_permission_or_value_leak(self):
         context = host()
@@ -162,54 +153,3 @@ class ComponentReferenceTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"][0]["code"], "QUERY_UNSUPPORTED")
         definition["readable"] = True
         self.assertEqual(run([query], context, "property_query")["status"], "ready")
-
-
-class ComponentReferenceIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_original_request_flows_through_pipeline_without_host_read_permission(self):
-        request = "现在将单行文本组件所有可以配置的属性告诉我"
-        context = SimpleNamespace(inputs=request, context={}, event_publisher=AsyncMock(),
-                                  clarification=SimpleNamespace(request=AsyncMock()))
-
-        async def generate(**kwargs):
-            self.assertEqual(kwargs["input_data"]["user_input"], request)
-            self.assertIn("form.component.describe", {item["capability"] for item in kwargs["allowed_capabilities"]})
-            self.assertIn("单行文本", str(kwargs["input_data"]["component_reference"]))
-            self.assertNotIn("customTitle", str(kwargs["input_data"]["component_reference"]))
-            return kwargs["compiler"](describe(component_name="Input"), None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        context.inputs = prepared["output"]
-        confirmed = await self.agent.collect_guidance(context)
-        context.inputs = confirmed["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "no_change", proposal)
-        self.assertIn("`customTitle`", proposal["summary"])
-        self.assertNotIn("actions", proposal)
-        context.native_capability.generate.assert_awaited_once()
-        context.clarification.request.assert_not_awaited()
-        context.event_publisher.assert_awaited_once_with("form.proposal.completed", {
-            "block_id": "form_proposal", "title": "表单设计提案", "status": "no_change", "proposal": proposal,
-        })
-
-    def test_platform_adapter_rejects_description_in_mutation_route(self):
-        ir = describe(component_name="Input")
-        ir["plan_items"][0]["slots"]["result_kind"] = "form_changes"
-        result = self.agent.compile_platform_proposal(ir, host())
-        self.assertEqual(result["status"], "failed", result)
-        self.assertNotIn("output", result)
-
-    def test_blank_form_description_does_not_start_field_guidance(self):
-        context = {"currentSchema": {"fields": []}, "canvas": {"isBlank": True}}
-        result = self.agent.compile_platform_proposal(describe(component_name="Input"), context,
-                                                       require_request_intent=True)
-        self.assertEqual(result["status"], "completed", result)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "no_change", proposal)
-        self.assertNotIn("clarificationKind", proposal)

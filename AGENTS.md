@@ -63,7 +63,9 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 
 2026-12-17 用户确认：可独立完成的需求不因同批另一项能力缺失被一并否决。例如移动字段暂不支持、修改标题已授权时，仍生成标题修改的待确认提案，并逐项说明移动未纳入及原因，不要求用户先额外接受“仅改名”。用户明确要求必须同时成立、创建必要约束、复合属性、引用依赖、附件完整性及安全校验失败不拆开；可交付动作仍须整批校验、最终确认与宿主复验，不自动应用或保存。
 
-字段移动本轮确认：PC Flow真实顶层普通字段可移至整个画布物理末尾、真实字段之前／之后；保留节点身份、配置及绑定，不因保存／入库拒绝只改顺序。动态`nodePolicies.canMove=true`独立授权，Agent对显式`canModify=false`仍保守拒绝。已有字段完整纯移动仅由ai-chat在当前实时调用完整成功、本地`formDraftCapabilities.autoApplyMoves=true`及安全门禁通过后调用原Apply，无需再次点击；历史／失败／未应用续改／混合／未全选／未纳入诊断不自动执行。新增并定位直接生成原add的目标位置，未应用草稿可明确续改add.target，身份与类型仍冻结，必须点击应用才创建。找不到源字段先原生确认是否准备新增，重名源或锚点先澄清；Agent不得提前称已移动／创建，聊天以真实宿主message总结，无变化不写事务，撤销与保存独立。此例外覆盖旧“所有动作均点击确认”及“新增草稿位置绝对冻结”表述，最终唯一actions、完整快照、授权和宿主原子复验不变。详见动作规范与三端接入说明；本地接入不代表部署。
+字段移动本轮确认：PC Flow真实顶层普通字段可移至整个画布物理末尾、真实字段之前／之后；保留节点身份、配置及绑定，不因保存／入库拒绝只改顺序。动态`nodePolicies.canMove=true`独立授权，Agent对显式`canModify=false`仍保守拒绝。已有字段完整纯移动仅由ai-chat在当前实时调用完整成功、本地`formDraftCapabilities.autoApplyMoves=true`及安全门禁通过后调用原Apply，无需再次点击，也不挂载`shared.form-change-confirm`确认组件；成功后整条回复只保留真实结果，例如 `已将“姓名”移动到表单最后。` 多字段按最终画布顺序说明，去向相同且相邻的合并，不同去向分别说明，不重复方案、确认要求或保存提醒。历史／失败／未应用续改／混合／未全选／未纳入诊断不自动执行。新增并定位直接生成原add的目标位置，未应用草稿可明确续改add.target，身份与类型仍冻结，必须点击应用才创建。找不到源字段先原生确认是否准备新增，重名源或锚点先澄清；Agent不得提前称已移动／创建，无变化不写事务，撤销与保存独立。此例外覆盖旧“所有动作均点击确认”及“新增草稿位置绝对冻结”表述，最终唯一actions、完整快照、授权和宿主原子复验不变。详见动作规范与三端接入说明；本地接入不代表部署。
+
+2026-12-22 开发期清理：只维护当前 `component-work.v3` 四阶段生成链，移除未注册的旧整批 handlers、旧字段引导状态机及专属兼容包装；有效业务测试迁至实际注册链或当前编译器。澄清不再接受旧 `field_draft`，旧 `fieldClarification` 恢复格式不保留。当前 profile 未授权的通用规则／联动／公式预留动作撤下注册，但属性自身的暂缓、安全拒绝、真实授权、完整候选校验、检查点及宿主复验保持；不得为清理重写生成能力数据／指纹、扩大功能或恢复旧入口。详见包 README 的开发期冗余清理说明。
 
 ## 2. 根目录文件导航
 
@@ -81,7 +83,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 
 上下文补充：纯提案讨论读取本轮完整草稿并返回无actions/baseProposalId的no_change，保留原卡；模型视图过滤已应用残留或不可用草稿，应用后依据最新真实画布。逐次开启会话历史不能代替显式草稿、快照和真实读取授权；内部状态不扩展宿主网络或Apply协议，详见包README。
 
-2026-12-14 用户要求打通未应用提案续改：`proposalDraft`承载本轮选定完整草稿，`proposalId/proposal_id`仅表示最近成功应用；草稿不替代真实currentSchema。2026-12-15 修复新增字段续改：模型仅提交相关动作的局部payload，Python按原载荷合并顶层项及props项，保留未提及配置；身份、类型和位置不借此改写，复合配置值仍整体校验。Python按冻结基准保留未修改动作、整批重编译并复验指纹/身份/依赖/before；空白新建与非空增量不混用。2026-12-17 补充空白画布规则：若真实画布仍为空且携带有效pending的replace_empty_form草稿，本轮明确为field_change且仅新增字段，则自动续改该草稿并保留全部原动作，不重复询问准备空白表单；明确创建另一表单、其他操作或无效草稿不自动关联。平台历史注入、聊天卡片回传及宿主Apply须分别验收，不把本地模拟当作上线。细节见包内动作规范“未应用提案续改”。
+2026-12-14 用户要求打通未应用提案续改：`proposalDraft`承载本轮选定完整草稿，`proposalId/proposal_id`仅表示最近成功应用；草稿不替代真实currentSchema。2026-12-15 修复新增字段续改：模型仅提交相关动作的局部payload，Python按原载荷合并顶层项及props项，保留未提及配置；身份和类型冻结，明确续改位置时另行复验目标及顺序，复合配置值仍整体校验。Python按冻结基准保留未修改动作、整批重编译并复验指纹/身份/依赖/before；续改继承原模式及确认卡。2026-12-17 补充空白画布规则：若真实画布仍为空且携带有效pending的replace_empty_form草稿，本轮明确为field_change且仅新增字段，则自动续改该草稿并保留全部原动作；明确创建另一表单、其他操作或无效草稿不自动关联。平台历史注入、聊天卡片回传及宿主Apply须分别验收，不把本地模拟当作上线。细节见包内动作规范“未应用提案续改”。
 
 2026-12-18 续改追加补充：本轮新增动作未提交`props.name`时复用现有命名器补齐，避开当前画布、保留草稿及本批显式名称；不重命名旧字段、不修补无效旧草稿、不覆盖显式非法值，辅助组件不强加name。允许方案未应用时连续追加，下一轮仍须回传选定最新完整草稿，生成新确认方案而非自动应用；本地10→11→12题回归不代表线上部署。
 
@@ -142,7 +144,8 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 
 - 最终 output 固定为 `{form_proposal: proposal}`；保留既有 `protocol/contractVersion`，`schemaVersion` 只作可选画布元数据。修改提案的 `mode/actionVersion/actions` 均位于 proposal 顶层，不再输出 `result`、`validation` 或重复字段/变更清单。
 - 每条动作为 `{actionId, action, payload, dependsOn, display}`；`dependsOn` 是 actionId 数组，`display.selectedByDefault` 为布尔值。属性变更另有 `preconditions.before={exists,value?}`；原状态只保留在此处，新值只保留在 payload。可选 `display.effects` 仅解释派生影响，不复制目标新值或执行指令。属性动作的 `display.property={version:"1.0",label,options?,valueFormat?}` 由 Agent 规则确定性生成，仅提供中文展示元数据；ai-chat 通用投影，不再按组件重复维护属性翻译。普通字段修改的 `display.properties` 按原始属性键复用同结构规则，不维护另一份中文字典。实际新值仍只在 payload，宿主忽略展示元数据执行，独立打包的三端须分别更新。
-- 普通修改确认的 presentation 仅含 `kind/title`：新建使用 `shared.form-create-confirm`；已有表单的字段、属性和混合变更使用 `shared.form-change-confirm`。只读 `component_property_query` 保留 `readOnly/items` 且不含动作；`component_property_undo` 保留专用撤销展示，动作仍在顶层，不转普通确认卡。
+- 普通修改确认的 presentation 仅含 `kind/title`：整表推荐使用 `shared.form-create-confirm`；局部字段、属性和混合变更使用 `shared.form-change-confirm`。只读 `component_property_query` 保留 `readOnly/items` 且不含动作；`component_property_undo` 保留专用撤销展示，动作仍在顶层，不转普通确认卡。
+- 2026-12-22 用户进一步明确：`shared.form-create-confirm` 的逐新增字段配置摘要区和按钮下普通状态／成功段落应直接移除，空表与 append 均一致；即使有真实额外配置、显式位置或宿主 message 也不恢复、不改短或挪到字段行内。保留组件前正文、字段表格、编辑／勾选／放大、按钮、顶部真实状态与独立错误／缺宿主警告，混合提案的已有修改和容器主差异表不删除。Agent 仍不重复生成 label/required/options 或内部 name 的新增展示元数据；额外配置元数据、完整 props／target、内部回执及校验不删减，变更卡及纯移动不受影响。不修改唯一 payload、summary、诊断、授权、最终确认或保存契约；此决定覆盖先前“额外配置仍留摘要／仅空表成功改短”的中间方案，详见包 README 与三端接入说明。
 - 2026-12-08 用户确认：下拉复选“最多选择数”在原差异表用“是否开启／最多选择数量／提示内容”三行展示，不改样式。Agent 提供同源展示描述，ai-chat 通用投影；仍是一条 selectionLimit 动作、一个勾选单位与成组校验／原子提交，不拆底层叶子，不把缺失或非法空对象当作关闭。详情见包内下拉规范。
 - 保留现有表单动作名称和语义，包括组件生命周期动作及 `form.apply_property_change`、`form.undo_property_transaction`；不另造同义名，不混用页面动作。模型输入 IR 不因输出调整而变化。
 - `set/copy` 的新值位于 payload.value；`clear/unset/reset` 不带 value，具体语义由已支持的组件规则与宿主处理器决定。不能附加 after 或第二份目标新值。
@@ -152,18 +155,21 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 删除未应用建议只移除草稿动作，并复验引用与顺序；删除已有画布节点须使用受支持的 `form.remove_component`。类型转换和完整候选校验交给已支持处理器，缺少能力明确拒绝。
 - 生成时校验不授权用户编辑后的草稿。宿主仍须复验固定目标、revision、能力、before、依赖、引用、顺序与最终候选状态，原子应用并执行独立 Apply 幂等、撤销和保存分离。
 - 不兼容旧输出、不维护双格式解析或迁移，不新增 FormSchema 版本门禁；真实平台事件名和最终 output 通道保持不变。
+- 用户可见进度只描述当前真实业务操作与状态，不展示内部计划模板、置信度、组件骨架、内部组号或检查点术语。Agent 已有受控需求规划与提案校验 Pipeline 时，关闭重复的平台 Plan，避免平台通用计划与实时画布状态冲突。提案进度须区分方案已生成、待确认／设计器校验、已应用和已保存；未收到真实 Apply 回执不得称画布已改变。平台通用意图记录、分类和置信度状态不能由 Agent 插件改名或隐藏。
 
 ### 2026-11-25 PC 双确认补充契约
 
-本节规定当前唯一可写契约。已协商的新建使用 `form_agent_proposal.v1` / `1.0`、`replace_empty_form`、`shared.form-create-confirm`，仅纯新增。已有表单变更使用 `form_change_proposal.v1` / `form_change_actions.v1`、`append`、`shared.form-change-confirm`，actions 仍是唯一草稿，不改变动作 payload、before 或 dependsOn；display.property 按前述纯展示扩展提供同源中文元数据，不承载执行值。
+本节规定当前唯一可写契约。空表整表纯字段新增使用 `form_agent_proposal.v1` / `1.0`（语义新增 `1.1`）、`replace_empty_form`、`shared.form-create-confirm`。增量使用 `form_change_proposal.v1` / `form_change_actions.v1`（语义新增 v2，含容器 v3）、`append`，按意图选卡。actions 仍是唯一草稿，不改变动作 payload、before 或 dependsOn；display.property 按前述纯展示扩展提供同源中文元数据，不承载执行值。
 
-统一变更需同时具备 `capabilities.supportedProposalContracts` 中的新契约、`capabilities.supportedPresentationKinds` 中的新 kind、`capabilities.supportedActionVersions` 中的新动作版本；2026-12-04 起均由本轮 `form_context.v2` 的 `profileRef` 恢复并受 `restrictions` 收窄，网络不再传这些列表或顶层动作版本。新建 kind 单独协商，新增动作仍需 1.0 授权。问题澄清与候选编译使用同一完整快照，能力不足保留原始诊断并返回 unsupported，不升级为普通校验失败，不回退旧契约、旧卡片或旧动作版本。查询与撤销保持独立专用路径；属性 rule/linkage 尚无已约定的新可写协议，明确拒绝。
+统一变更需同时具备 `capabilities.supportedProposalContracts` 中的新契约、`capabilities.supportedPresentationKinds` 中的新 kind、`capabilities.supportedActionVersions` 中的新动作版本；2026-12-04 起均由本轮 `form_context.v2` 的 `profileRef` 恢复并受 `restrictions` 收窄，网络不再传这些列表或顶层动作版本。整表增量除完整变更授权（含 change 展示授权）外还需 create 展示授权。空表替换需 create 展示授权和新增动作 1.0，扩展版本另行协商。问题澄清与候选编译使用同一完整快照，能力不足保留原始诊断并返回 unsupported，不升级为普通校验失败，不回退旧契约、旧卡片或旧动作版本。查询与撤销保持独立专用路径；属性 rule/linkage 尚无已约定的新可写协议，明确拒绝。
 
-新 IR `result_kind=form_changes` 支持既有字段动作及 `form.property.change`，保留动作相对顺序。统一变更要求 schemaId/baseRevision，formId 适用时保留，含属性才要求 catalogVersion；属性仅定位既有节点，新节点属性在已授权新增 props 中表达。同字段聚合和分组仅是 UI 投影，不复制执行清单或重排动作。不能证明安全的重叠整批拒绝，规则与样例见包内动作规范和三端接入说明。
+新 IR `result_kind=form_changes` 支持既有字段动作及 `form.property.change`，保留动作相对顺序。统一变更要求 schemaId/baseRevision，formId 适用时保留，含属性、语义新增或容器动作时要求 catalogVersion；属性仅定位既有节点，新节点属性在已授权新增 props 中表达。同字段聚合和分组仅是 UI 投影，不复制执行清单或重排动作。不能证明安全的重叠整批拒绝，规则与样例见包内动作规范和三端接入说明。
 
-### 2026-11-27 无表单实例时的字段操作
+### 空表单与同名字段
 
-当前宿主以 `currentSchema.fields=[]` 且 `canvas.isBlank=true` 表示无表单实例，不据 formId 或缺失上下文推断。无表单时新增/删除/修改字段必须先通过原生澄清引导确认；2026-11-27 用户进一步确认当前仅准备空白表单的非执行草稿，不直接创建真实表单或改宿主 state。确认后字段信息不足则依名称→组件类型→已授权且新增可表达的属性逐题循环，模糊回答继续追问，不默认 Input/required=false；足够才生成初始表单提案。用户延后编辑仅跳过可选信息，核心名称、类型、真实 options 仍缺则保留非执行草稿；取消结束，暂停保存 pending。已有表单继续原路径；新需求排队不覆盖旧字段，跨需求切换和恢复 UI 需消费端接入。无表单时模型状态槽位 request_intent 以及 field_change 的 field_requirements 必填，Python 冻结明确值并执行澄清循环，不只写提示词。此引导不新增宿主动作、应用卡或平台事件，不授权应用和保存；完整规则见动作规范的“无表单实例的前置引导”和“确认后的逐题字段澄清循环”。
+进入设计器即已有表单，`currentSchema.fields=[]` 表示空表单，不先询问是否创建表单。缺失快照不等于空表。用户说“新建学生表”是按业务场景推荐字段，不是创建物理实例。确认卡取决于业务意图，不由字段数或 `isBlank` 推断；续改继承原模式和卡片。此决定覆盖旧的空画布前置引导约定。
+
+整表推荐与局部新增都要按真实普通字段标题检查同名。用原生普通题组提供保留已有、更新已有、新增同名及自由文字输入；多目标先选定，改名后复查，不能静默覆盖。结构缺口照常补齐，澄清不等于应用授权。仅明确的已有字段纯移动可按既定条件自动应用；整表推荐和新增均需最终点击确认。详见[动作规范](./specialized-agent-package/specs/actions.md#空表单与同名字段)。
 
 ## 6. 按任务阅读与验证
 

@@ -11,7 +11,8 @@ def component_action_display(action: str, payload: Mapping[str, Any], node: Mapp
     if component not in PROPERTY_COMPONENTS:
         return display
     if action == "form.add_component":
-        keys = payload.get("props", {})
+        # 基础字段已在确认表格展示，内部命名不计入额外业务配置。
+        keys = [key for key in payload.get("props", {}) if key not in {"name", "label", "required", "options"}]
     elif action == "form.update_component":
         keys = payload.get("changes", {})
     elif action == "form.update_component_options":

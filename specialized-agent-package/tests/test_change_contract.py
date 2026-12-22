@@ -13,10 +13,13 @@ def context():
     value["capabilities"].update(
         supportedProposalContracts=["form_change_proposal.v1"],
         supportedPresentationKinds=["shared.form-create-confirm", "shared.form-change-confirm"],
-        actions=list(proposal.ACTION_KINDS),
+        actions=[*proposal.ACTION_KINDS, "form.apply_property_change", "form.undo_property_transaction"],
     )
     value["capabilities"]["components"]["Input"]["writableProps"] = ["name", "label", "placeholder", "required"]
-    value["supportedActionVersions"] = ["1.0", "form_change_actions.v1"]
+    value["capabilities"].pop("supportedActionVersions", None)
+    value["supportedActionVersions"] = {
+        action: ["1.0", "form_change_actions.v1"] for action in value["capabilities"]["actions"]}
+    value["supportedActionVersions"]["form.undo_property_transaction"] = ["form_property_actions.v1"]
     value["currentSchema"]["fields"].append({"id": "b", "componentName": "Input", "isSaved": False, "props": {"label": "待删", "name": "old"}})
     return value
 
@@ -39,6 +42,72 @@ def define_field(name, label):
 
 
 class ChangeContractTests(unittest.TestCase):
+    def test_original_intent_selects_card_and_corrects_conflicting_mode(self):
+        for empty in (False, True):
+            ctx = context()
+            ctx["canvas"]["isBlank"] = empty
+            if empty:
+                ctx["currentSchema"]["fields"] = []
+            for intent in ("field_change", "form_creation"):
+                with self.subTest(empty=empty, intent=intent):
+                    replace = empty and intent == "form_creation"
+                    work = [define_field("new_note", "备注")]
+                    result = compile_work(work, ctx, "form_fields", "append" if replace else "replace_empty_form",
+                                          request_intent=intent)
+                    self.assertEqual(result["status"], "ready", result)
+                    self.assertEqual(result["presentation"]["kind"], "shared.form-create-confirm" if intent == "form_creation"
+                                     else "shared.form-change-confirm")
+                    self.assertEqual(result["mode"], "replace_empty_form" if replace else "append")
+                    self.assertEqual(result["contractVersion"], "form_agent_proposal.v1" if replace else "form_change_proposal.v1")
+                    self.assertEqual(result["actionVersion"], "1.0" if replace else "form_change_actions.v1")
+                    self.assertEqual(result["actions"][0]["payload"]["target"], {"kind": "root", "index": 0 if empty else 2})
+
+    def test_whole_form_incremental_paths_keep_actions_and_authorization(self):
+        field = define_field("new_note", "备注")
+        update = {"capability": "form.update_component", "slots": {"payload": {
+            "nodeId": "a", "changes": {"label": "新名称"}}}}
+        for kind, work in (("form_fields", [field, change()]), ("form_fields", [field, update]),
+                           ("form_actions", [update]), ("property_changes", [change()]),
+                           ("form_changes", [add(), change(), remove()])):
+            with self.subTest(kind=kind, work=work):
+                result = compile_work(work, kind=kind, mode="replace_empty_form", request_intent="form_creation")
+                self.assertEqual(result["status"], "ready", result)
+                self.assertEqual(result["presentation"]["kind"], "shared.form-create-confirm")
+                baseline = compile_work(work, request_intent="field_change")
+                for key in ("mode", "contractVersion", "actionVersion"):
+                    self.assertEqual(result[key], baseline[key])
+                self.assertEqual(len(result["actions"]), len(baseline["actions"]))
+                for actual, expected in zip(result["actions"], baseline["actions"]):
+                    self.assertEqual(actual, {**expected, "actionId": actual["actionId"]})
+                for missing in ("shared.form-create-confirm", "shared.form-change-confirm"):
+                    ctx = context()
+                    ctx["capabilities"]["supportedPresentationKinds"].remove(missing)
+                    blocked = compile_work(work, ctx, kind, request_intent="form_creation")
+                    self.assertEqual(blocked["status"], "unsupported", blocked)
+                    self.assertNotIn("actions", blocked)
+                    self.assertNotIn("presentation", blocked)
+        ctx = context()
+        ctx["capabilities"]["supportedPresentationKinds"].remove("shared.form-create-confirm")
+        self.assertEqual(compile_work([field], ctx, request_intent="field_change")["status"], "ready")
+
+    def test_mixed_whole_form_does_not_bypass_revision_conflict(self):
+        ctx = context()
+        ctx["executionResult"] = {"status": "conflict"}
+        result = compile_work([define_field("new_note", "备注"), remove()], ctx, "form_fields",
+                              mode="replace_empty_form", request_intent="form_creation")
+        self.assertEqual(result["status"], "unsupported", result)
+        self.assertEqual(result["diagnostics"][0]["code"], "REVISION_CONFLICT")
+        self.assertNotIn("actions", result)
+
+    def test_empty_canvas_missing_fields_still_requests_business_information(self):
+        ctx = context()
+        ctx["currentSchema"]["fields"] = []
+        ctx["canvas"]["isBlank"] = True
+        result = compile_work([], ctx, "form_fields", "replace_empty_form", request_intent="field_change")
+        self.assertEqual(result["status"], "needs_clarification", result)
+        self.assertNotIn("actions", result)
+        self.assertNotIn("准备空白表单", result["question"])
+
     def test_mixed_order_single_source_and_snapshot_isolation(self):
         ctx = context()
         before = deepcopy(ctx)
@@ -52,18 +121,18 @@ class ChangeContractTests(unittest.TestCase):
         self.assertEqual(result["catalogVersion"], "properties.v1")
         self.assertEqual(ctx, before)
 
-    def test_nested_versions_are_authoritative_with_top_level_fallback(self):
+    def test_per_action_versions_require_exact_current_grants(self):
         ctx = context()
-        ctx["capabilities"]["supportedActionVersions"] = ["form_change_actions.v1"]
-        ctx.pop("supportedActionVersions")
         self.assertEqual(compile_work([add(), change(), remove()], ctx)["status"], "ready")
-        ctx["supportedActionVersions"] = ["form_change_actions.v1"]
         for denied in ([], ["1.0"], None, "unknown"):
-            ctx["capabilities"]["supportedActionVersions"] = denied
-            result = compile_work([remove()], ctx)
+            scoped = deepcopy(ctx)
+            scoped["supportedActionVersions"]["form.remove_component"] = denied
+            result = compile_work([remove()], scoped)
             self.assertEqual(result["status"], "unsupported", result)
-        ctx["capabilities"].pop("supportedActionVersions")
-        self.assertEqual(compile_work([remove()], ctx)["status"], "ready")
+            self.assertNotIn("actions", result)
+        scoped = deepcopy(ctx)
+        scoped["supportedActionVersions"].pop("form.remove_component")
+        self.assertEqual(compile_work([remove()], scoped)["status"], "unsupported")
 
     def test_overlap_is_nonexecutable(self):
         for work in ([remove("a"), change()], [change(), remove("a")], [change(), change()], [change(), {"capability": "form.update_component", "slots": {"payload": {"nodeId": "a", "changes": {"label": "新名"}}}}]):
@@ -80,7 +149,7 @@ class ChangeContractTests(unittest.TestCase):
             self.assertEqual(legacy["status"], "unsupported")
             self.assertNotIn("actions", legacy)
         ctx = context()
-        ctx["supportedActionVersions"].remove("form_change_actions.v1")
+        ctx["supportedActionVersions"]["form.apply_property_change"].remove("form_change_actions.v1")
         self.assertEqual(compile_work([add(), change()], ctx)["status"], "unsupported")
 
     def test_pure_paths_upgrade_and_catalog_is_conditional(self):
@@ -183,22 +252,29 @@ class ChangeContractTests(unittest.TestCase):
                 self.assertEqual(result["status"], "unsupported", result)
                 self.assertNotIn("actions", result)
                 self.assertNotIn("presentation", result)
-        ctx = context()
-        ctx["supportedActionVersions"] = {"form.apply_property_change": ["form_property_actions.v1"]}
-        result = compile_work([change()], ctx, "property_changes")
+        from compiler_package import load_compiler_module as raw_module
+        from test_capability_profile import host as current_host
+        ctx = current_host()
+        ctx["capabilities"]["restrictions"] = {"supportedActionVersions": {
+            "form.apply_property_change": []}}
+        result = raw_module("proposal").compile_form_proposal({"plan_items": [
+            {"capability": "proposal.begin", "slots": {"summary": "修改提示。", "result_kind": "property_changes"}},
+            change(node_id="existing"),
+        ]}, ctx)["output"]["form_proposal"]
         self.assertEqual(result["status"], "unsupported", result)
+        self.assertEqual(result["diagnostics"][0]["code"], "ACTION_VERSION_UNSUPPORTED")
         self.assertNotIn("actions", result)
 
-    def test_create_nested_version_authority_and_no_old_kind_fallback(self):
+    def test_create_requires_exact_action_version_and_no_old_kind_fallback(self):
         ctx = context()
         ctx["currentSchema"]["fields"] = []
         field = {"capability": "form.field.define", "slots": {"client_ref": "note", "component_name": "Input", "label": "备注", "name": "note_new"}}
         for declaration in (None, [], ["form_change_actions.v1"], ["form_actions.v2"]):
-            ctx["capabilities"]["supportedActionVersions"] = declaration
+            ctx["supportedActionVersions"]["form.add_component"] = declaration
             result = compile_work([field], ctx, "form_fields", "replace_empty_form")
             self.assertEqual(result["status"], "unsupported", result)
             self.assertNotIn("presentation", result)
-        ctx["capabilities"]["supportedActionVersions"] = ["1.0"]
+        ctx["supportedActionVersions"]["form.add_component"] = ["1.0"]
         self.assertEqual(compile_work([field], ctx, "form_fields", "replace_empty_form")["status"], "ready")
         ctx["capabilities"]["supportedPresentationKinds"] = ["shared.table-field-confirm"]
         result = compile_work([field], ctx, "form_fields", "replace_empty_form")

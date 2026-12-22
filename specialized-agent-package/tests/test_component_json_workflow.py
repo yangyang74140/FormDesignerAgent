@@ -2,6 +2,7 @@
 import json
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 from compiler_package import load_compiler_module
 from test_capability_profile import host
@@ -32,7 +33,7 @@ class JsonSourceHelperTests(unittest.TestCase):
             {"componentName": "Radio.Group", "props": {"label": "状态", "name": "status", "required": True,
                 "options": [{"label": "在职", "value": "0"}, {"label": "离职", "value": "1"}]}}
         ]})
-        frozen = source_workflow.freeze_json_source(raw, host())
+        frozen = source_workflow.freeze_attachment_source("json", raw, host(), original_input={"json_source": raw})
         requirements, seeds = frozen["requirements"], frozen["seeds"]
         self.assertEqual(requirements["status"], "ready")
         self.assertEqual(seeds[0]["name"], "person_name")
@@ -50,7 +51,7 @@ class JsonSourceHelperTests(unittest.TestCase):
             {"status": "unsupported", "request_intent": "form_creation", "question": "JSON含有不支持配置。"},
         ):
             with self.subTest(status=raw["status"], complete=raw.get("complete")):
-                frozen = source_workflow.freeze_json_source(raw, host())
+                frozen = source_workflow.freeze_attachment_source("json", raw, host(), original_input={"json_source": raw})
                 self.assertIn(frozen["requirements"]["status"], {"unavailable", "unsupported"})
                 self.assertEqual(frozen["seeds"], [])
                 self.assertEqual(frozen["ir"]["plan_items"][0]["capability"], "proposal.unsupported")
@@ -78,13 +79,14 @@ class JsonSourceHelperTests(unittest.TestCase):
         raw = source({"fields": [{"componentName": "Input", "props": {"label": "姓名"}}]})
         original = {"original_request": "根据附件新增字段", "json_source": raw}
         self.assertEqual(source_workflow.frozen_json_source(original), raw)
-        with self.assertRaisesRegex(ValueError, "遗漏或改写"):
-            source_workflow.assert_frozen_json_source(original, None)
+        with self.assertRaisesRegex(ValueError, "缺少 JSON 来源材料"):
+            source_workflow.freeze_attachment_source("json", None, host(), original_input=original)
         changed = deepcopy(raw)
         changed["content"] = json.dumps({"fields": []})
-        with self.assertRaisesRegex(ValueError, "遗漏或改写"):
-            source_workflow.assert_frozen_json_source(original, changed)
-        source_workflow.assert_frozen_json_source(original, deepcopy(raw))
+        with self.assertRaisesRegex(ValueError, "不能更换或改写来源材料"):
+            source_workflow.freeze_attachment_source("json", changed, host(), original_input=original)
+        frozen = source_workflow.freeze_attachment_source("json", deepcopy(raw), host(), original_input=original)
+        self.assertEqual(frozen["requirements"]["source"], raw)
 
     def test_json_source_transition_requires_real_user_confirmation(self):
         original = source(nested_document(), target={"kind": "root", "index": 2})
@@ -135,7 +137,8 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "items": [plan_item()], "json_source": raw}}
         run = self.runner(plan_ir, [])
         run.step.inputs = {"original_request": "根据JSON整理字段。", "json_source": raw}
-        result = await self.run_workflow(run)
+        with patch.object(source_workflow, "extract_json_requirements", wraps=source_workflow.extract_json_requirements) as extract:
+            result = await self.run_workflow(run)
         self.assertEqual(result["status"], "completed", result)
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
@@ -143,6 +146,7 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["actions"][0]["payload"]["props"]["name"], "person_name")
         self.assertTrue(proposal["actions"][0]["payload"]["props"]["required"])
         self.assertEqual(len(run.calls), 1)
+        self.assertEqual(extract.call_count, 1)
 
     async def test_json_more_than_twenty_fields_preserves_order_and_single_proposal(self):
         raw = source({"fields": [{"componentName": "Input", "props": {
@@ -187,13 +191,34 @@ class JsonComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         answered_plan["slots"]["json_source"] = flattened
         run = self.runner(plan_ir, [answered_plan], answers=[{"kind": "text", "text": "同意，仅提取为平级字段"}])
         run.step.inputs = {"original_request": "根据JSON整理字段。", "json_source": raw}
-        result = await self.run_workflow(run)
+        with patch.object(workflow, "freeze_attachment_source", wraps=workflow.freeze_attachment_source) as freeze:
+            result = await self.run_workflow(run)
         self.assertEqual(result["status"], "completed", result)
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], "联系人")
         self.assertEqual(len(run.calls), 2)
         self.assertEqual(run.step.clarification.request.await_count, 1)
+        self.assertEqual(freeze.call_count, 2)
+        self.assertEqual(freeze.call_args.kwargs["previous_source"], raw)
+        self.assertEqual(freeze.call_args.kwargs["clarification_answer"], "同意，仅提取为平级字段")
+
+    async def test_historical_flatten_agreement_cannot_authorize_current_vague_answer(self):
+        raw = source(nested_document())
+        plan_ir = {"capability": "form.work.plan", "slots": {"summary": "根据JSON整理字段。",
+            "request_intent": "form_creation", "mode": "append", "clarification_required": False,
+            "items": [plan_item()], "json_source": raw}}
+        answered_plan = deepcopy(plan_ir)
+        answered_plan["slots"]["json_source"]["flatten_nested"] = True
+        run = self.runner(plan_ir, [answered_plan], answers=[{"kind": "text", "text": "继续"}])
+        run.step.inputs = {"original_request": "根据JSON整理字段。", "json_source": raw,
+                           "clarification_answer": {"text": "同意，仅提取为平级字段"}}
+        original = deepcopy(run.step.inputs)
+        result = await self.run_workflow(run)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertFalse(run.delivered)
+        self.assertEqual(raw, original["json_source"])
+        self.assertEqual(len(run.calls), 2)
 
     async def test_refusing_nested_flattening_stops_without_replanning_or_actions(self):
         raw = source(nested_document())

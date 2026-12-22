@@ -6,10 +6,6 @@ from typing import Any, Mapping
 from ..common import PropertyRule, number
 from ..validation import reject
 
-DEFERRED_EXTENSION_ACTIONS = {
-    "form.set_formula": "进度条函数公式配置依赖函数和字段资料接口，当前暂缓，不能通过通用公式动作绕过。",
-    "form.upsert_linkage": "进度条关联来源配置依赖真实表单及字段接口，当前暂缓，不能借通用联动动作手填来源或公式。",
-}
 
 COMMON_PROPERTY_NAMES = (
     "label", "enableCustomTitle", "customTitle", "description", "descriptionDisplay",

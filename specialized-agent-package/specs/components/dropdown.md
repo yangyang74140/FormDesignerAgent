@@ -32,7 +32,7 @@
 | 两者 | `relatedParentField` | 自定义选项／关联父字段 | 本表既有四类顶层选项字段的静态关系；专用处理器绑定真实父节点 ID/name 与父子业务 value，clear/reset/null 删除关系，未知选项配置保持；指定本地宿主已接入专用 handler |
 | 两者 | `relatedField` | 选择关联表单字段 | 配置本身需要接口提供来源表单／字段；按当前约定暂缓，现有条件规则不代表已接入 |
 
-`options` 的“选项名称／状态／颜色”通过同一个 patch 语义修改，`activeKey` 通过默认值语义修改；不开放任意数组路径。真实 semantic 目录每项 patch 仅允许 `primaryKey` 与至少一个 `label/disabled/color`，最多 1000 项；label 非空且不全为空白，最长 200；color 字符串最长 50。新增、删除、改业务 value、重建 primaryKey、迁移关联关系均不由此入口授权。完整 dataSource 对象只在宿主 schema 明确授权该结构时校验，不得据此覆盖真实补丁目录。
+`options` 的“选项名称／状态／颜色”通过同一个 patch 语义修改，`activeKey` 通过默认值语义修改；不开放任意数组路径。真实 semantic 目录每项 patch 仅允许 `primaryKey` 与至少一个 `label/disabled/color`，最多 1000 项；label 非空且不全为空白，最长 200；color 字符串最长 50。新增、删除、改业务 value、重建 primaryKey、迁移关联关系均不由此入口授权。当前写入只接受真实有界补丁数组，旧完整 dataSource 对象修改分支已移除；实际 Schema 对象存储仍读取并保留，不能据此覆盖真实补丁目录。
 
 ## 最多选择数
 

@@ -116,9 +116,13 @@ def target_node_id(payload: Mapping[str, Any], context: Mapping[str, Any]) -> st
     return ""
 
 
-def explicitly_unsaved(node: Mapping[str, Any]) -> bool:
-    from .persistence import binding_state
-    return binding_state(node, {}) == "unbound"
+def require_action_version(context: Mapping[str, Any], action: str, version: str) -> None:
+    actions = context.get("capabilities", {}).get("actions")
+    versions = context.get("supportedActionVersions", {})
+    versions = versions.get(action) if isinstance(versions, Mapping) else None
+    if (not isinstance(actions, list) or action not in actions
+            or not isinstance(versions, list) or version not in versions):
+        raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"宿主未授权 {action} 的 {version}。")
 
 
 def _text(value: Any, fallback: str = "") -> str:

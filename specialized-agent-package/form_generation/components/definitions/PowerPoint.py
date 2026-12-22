@@ -10,10 +10,6 @@ from ..common import COMMON_PROPERTIES, PropertyRule, boolean, enum, number
 from ..validation import reject, validate_schema
 from ._shared import helper
 
-DEFERRED_EXTENSION_ACTIONS = {
-    "form.set_formula": "幻灯片隐藏公式配置依赖接口资料，当前暂缓，不能通过通用公式动作增加任意图片来源或公式。",
-    "form.upsert_linkage": "幻灯片没有已约定的可写联动协议，图片来源必须经过真实上传或素材库选择接口，不能借通用联动对象绕过。",
-}
 
 COMMON_PROPERTY_NAMES = helper.COMMON_PROPERTY_NAMES
 TRANSITION_OPTIONS = (("fade", "淡入淡出"), ("slideHorizontal", "左右滑动"), ("slideVertical", "上下滑动"), ("cube3d", "方块"), ("flow3d", "3d流"), ("rotate3d", "3d旋转"), ("multi", "多图展示"))

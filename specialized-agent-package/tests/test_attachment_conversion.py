@@ -263,31 +263,3 @@ class AttachmentConversionTests(unittest.TestCase):
         self.rejected(compile_changes([change("自定义标题", True, selected=False), change("自定义标题文字", "资料")]), "SELECTION_DEPENDENCY")
         self.ready(compile_changes([change("必填", True), change("必填提示", "请上传")]))
         self.rejected(compile_changes([change("必填提示", "请上传")]), "PROPERTY_CONDITION_UNMET")
-
-
-class AttachmentConversionModelTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_request_catalog_and_public_pipeline_without_upload_service(self):
-        request = "把附件上传格式设为文档类，上传大小改成20MB"
-        context = SimpleNamespace(inputs=request, context=attachment_host(), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-
-        async def generate(**kwargs):
-            data = kwargs["input_data"]
-            self.assertEqual(data["user_input"], request)
-            for term in ("附件", "上传格式", "文档类", "20MB"):
-                self.assertIn(term, str(data))
-            return kwargs["compiler"]({"plan_items": [
-                {"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}},
-                change("上传格式", "document"), change("上传大小", "20"),
-            ]}, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        context.inputs = (await self.agent.prepare_form_requirement(context))["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        proposal = (await self.agent.generate_confirmed_proposal(context))["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual([action["payload"]["property"] for action in proposal["actions"]], ["uploadFormat", "uploadSizeLimit"])
-        context.clarification.request.assert_not_awaited()

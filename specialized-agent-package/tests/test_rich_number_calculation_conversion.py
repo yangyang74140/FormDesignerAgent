@@ -263,7 +263,7 @@ class RichNumberCalculationTests(unittest.TestCase):
                     with self.subTest(component=component, target=target, formula=formula):
                         payload = {**target, "formula": formula}
                         items = [{"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "request_intent": "other"}}, {"capability": "form.set_formula", "slots": {"payload": payload}}]
-                        self.rejected(compile_items(items, context), "CONFIGURATION_DEFERRED")
+                        self.rejected(compile_items(items, context), "UNSUPPORTED_CAPABILITY")
             self.assertEqual(context, before)
 
     def test_generic_linkage_and_validation_cannot_bypass_local_semantics(self):
@@ -282,8 +282,7 @@ class RichNumberCalculationTests(unittest.TestCase):
                     with self.subTest(component=component, action=action, target=target):
                         payload = {**target, **configuration}
                         items = [{"capability": "proposal.begin", "slots": {"result_kind": "form_actions", "request_intent": "other"}}, {"capability": action, "slots": {"payload": payload}}]
-                        expected = "UNSUPPORTED_CAPABILITY" if action == "form.set_validation" else "CONFIGURATION_DEFERRED"
-                        self.rejected(compile_items(items, context), expected)
+                        self.rejected(compile_items(items, context), "UNSUPPORTED_CAPABILITY")
                 self.assertEqual(context, before)
 
     def test_historical_missing_numbering_digits_follow_real_preview_default(self):

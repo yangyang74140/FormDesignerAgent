@@ -335,35 +335,6 @@ class RangeConversionTests(unittest.TestCase):
             self.rejected(compile_changes([query], context, "property_query"))
 
 
-class RangeConversionModelTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_original_request_model_catalog_and_final_output(self):
-        request = "把日期区间改成年-月，默认值设置为2024年1月至12月"
-        context = SimpleNamespace(inputs=request, context=range_host(), event_publisher=AsyncMock(),
-            clarification=SimpleNamespace(request=AsyncMock()))
-
-        async def generate(**kwargs):
-            data = kwargs["input_data"]
-            self.assertEqual(data["user_input"], request)
-            self.assertIn("日期格式", str(data))
-            self.assertIn("年-月", str(data))
-            self.assertIn("dateFormat", str(data))
-            return kwargs["compiler"]({"plan_items": [
-                {"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}},
-                change("日期格式", "YYYY-MM"), change("默认值", {"mode": "custom", "value": ["2024-01", "2024-12"]}),
-            ]}, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        context.inputs = (await self.agent.prepare_form_requirement(context))["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual([action["payload"]["property"] for action in proposal["actions"]], ["dateFormat", "defaultValue"])
-        context.clarification.request.assert_not_awaited()
 
 
 if __name__ == "__main__":

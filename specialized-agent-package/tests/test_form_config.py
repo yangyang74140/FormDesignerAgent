@@ -16,10 +16,10 @@ def config_item(prop, value):
     return {"capability": CONFIG.ACTION, "slots": {"payload": {"changes": {prop: value}}}}
 
 
-def compile_config(items, host=None, kind="form_actions"):
+def compile_config(items, host=None, kind="form_actions", intent="other"):
     return PROPOSAL.compile_form_proposal({"plan_items": [
         {"capability": "proposal.begin", "slots": {
-            "summary": "调整表单容器", "request_intent": "other", "result_kind": kind, "mode": "append"}},
+            "summary": "调整表单容器", "request_intent": intent, "result_kind": kind, "mode": "append"}},
         *items,
     ]}, host or compact_host())["output"]["form_proposal"]
 
@@ -170,12 +170,19 @@ class FormConfigTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(len(result["actions"]), 1)
         self.assertNotIn("formCreationGuidance", result)
-        mixed = compile_config([config_item("columns", 3), {
-            "capability": "form.field.define", "slots": {
-                "client_ref": "name", "component_name": "Input", "label": "姓名", "name": "name"}}],
-            host, kind="form_changes")
-        self.assertEqual(mixed["status"], "needs_clarification", mixed)
-        self.assertNotIn("actions", mixed)
+        for intent, kind in (("field_change", "shared.form-change-confirm"),
+                             ("form_creation", "shared.form-create-confirm")):
+            mixed = compile_config([config_item("columns", 3), {
+                "capability": "form.field.define", "slots": {
+                    "client_ref": "name", "component_name": "Input", "label": "姓名", "name": "name"}}],
+                host, kind="form_changes", intent=intent)
+            self.assertEqual(mixed["status"], "ready", mixed)
+            self.assertEqual(mixed["presentation"]["kind"], kind)
+            self.assertEqual(mixed["mode"], "append")
+            self.assertEqual(mixed["contractVersion"], "form_change_proposal.v1")
+            self.assertEqual(mixed["actionVersion"], "form_change_actions.v3")
+            self.assertEqual([action["action"] for action in mixed["actions"]],
+                             [CONFIG.ACTION, "form.add_component"])
 
 
 if __name__ == "__main__":

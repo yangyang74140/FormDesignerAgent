@@ -210,30 +210,6 @@ class SwitchRatingTests(unittest.TestCase):
             self.rejected(compile_requests([change("默认值", True if component == "Switch" else 0)], missing), "MISSING_PROPERTY_CATALOG")
 
 
-class SwitchRatingPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_natural_language_gets_source_labels_and_single_proposal(self):
-        for component, label in (("Switch", "开关"), ("Rating", "评分")):
-            request = f"将{label}的默认值改成{'开启' if component == 'Switch' else '3.5分'}"
-            context = SimpleNamespace(inputs=request, context=fixture(component), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-            async def generate(**kwargs):
-                self.assertEqual(kwargs["input_data"]["user_input"], request)
-                definitions = kwargs["input_data"]["host_context"]["capabilities"]["components"][component]["properties"]
-                self.assertEqual(definitions["defaultValue"]["label"], SOURCE_PROPERTIES[component]["defaultValue"])
-                return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, change("默认值", True if component == "Switch" else 3.5)]}, None)
-            context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-            prepared = await self.agent.prepare_form_requirement(context)
-            self.assertEqual(prepared["status"], "completed", prepared)
-            context.inputs = prepared["output"]
-            confirmed = await self.agent.collect_guidance(context)
-            context.inputs = confirmed["output"]
-            result = await self.agent.generate_confirmed_proposal(context)
-            self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-            self.assertEqual(set(result["output"]), {"form_proposal"})
-            context.clarification.request.assert_not_awaited()
 
 
 if __name__ == "__main__":

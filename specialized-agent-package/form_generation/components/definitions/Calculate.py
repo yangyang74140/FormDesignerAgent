@@ -12,13 +12,6 @@ COMMON_PROPERTY_NAMES = (
 )
 RAW_PROPERTY_NAMES = ()
 RAW_CREATE_PROPERTY_NAMES = ("label", "name")
-DEFERRED_EXTENSION_ACTIONS = {
-    "form.set_formula": "运算组件监控字段和函数公式配置按当前约定暂缓，不能通过通用公式动作配置或改写。",
-    "form.upsert_linkage": "运算组件监控字段和函数公式配置按当前约定暂缓，不能通过通用联动配置公式或未登记数据来源。",
-}
-UNSUPPORTED_EXTENSION_ACTIONS = {
-    "form.set_validation": "运算组件面板排除必填等人工校验入口，尚无已核验的独立校验处理器，不能通过通用动作配置额外规则。",
-}
 
 PROPERTIES = {
     "precision": PropertyRule({"type": "integer", "minimum": 0, "maximum": 15}, default=0, has_default=True,

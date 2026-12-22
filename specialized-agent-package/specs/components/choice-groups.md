@@ -45,7 +45,7 @@
 
 选项主体复用 `_shared/choice.py`，两组件只显式选用真实适用的规则。指定本地宿主已为两组接入 `option-patches.v1`，使用 `[{primaryKey,label?,disabled?,color?}]`；默认值、颜色、父关系分别走真实专用处理器。其他宿主仍需单独声明两组能力，不能因为下拉 handler 存在就合成分组授权。
 
-- options 快照支持真实数组或 `dataSource` 对象，保持原形态、顺序、`primaryKey/value`、未知键、`nextValueSeed` 和关系数据。补丁只引用已存在的唯一 primaryKey，不新增／删除／换业务 value；全对象形态仅在宿主明确提供对应有界 schema 时使用，并复验原有身份和关系。历史 `customOption/options.options` 虽被 Renderer 读取，本地属性处理器缺少安全快照时明确拒绝，不自动迁移。
+- options 快照支持真实数组或 `dataSource` 对象，保持原形态、顺序、`primaryKey/value`、未知键、`nextValueSeed` 和关系数据。补丁只引用已存在的唯一 primaryKey，不新增／删除选项；数字编码迁移只按[option-patches.v2](./choice.md#生成与修改的选项形态)的真实授权与完整校验执行。当前写入只接受有界补丁数组，旧完整对象修改分支已移除，存储对象形态不授予整包覆盖权限。历史 `customOption/options.options` 虽被 Renderer 读取，本地属性处理器缺少安全快照时明确拒绝，不自动迁移。
 - 设置默认值仅接受真实业务 value，不以标签、序号或猜测 ID 代替。选中项同步 `activeKey=true` 和 `disabled=false`，其余项清激活；仅当快照原有 `defaultValueConfig` 时同步 custom/undefined。单选最多一项；多选不重复；不能停用默认项或把所有选项停用。
 - 单选 clear/reset 删除局部 defaultValue，并清空激活项；复选 clear/reset 写 `[]`，并清空激活项。unset 不适用；set/copy 新值只在 payload.value，clear/reset 不带 value。
 - `enableColor` 需要 handler/schema，保存后仍可按语义修改。标准 `dataSource` 对象开启时保留已有合法色值；缺色返回 `OPTION_COLORS_REQUIRED` 澄清，不复制设计器随机配色行为。可先用同批 options 补丁给出明确色值，颜色动作依赖该补丁；用户缺选依赖时阻止。关闭同步两个开关且逐项 color=null。历史数组迁移缺专用处理器时拒绝。

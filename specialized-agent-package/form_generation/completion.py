@@ -45,16 +45,6 @@ def _paths(ir, target):
                 yield prefix + ["slots"]
             elif capability == "form.field.define" and slots.get("props") == target:
                 yield prefix + ["slots", "props"]
-        elif capability == "proposal.needs_clarification":
-            draft = slots.get("field_draft", {})
-            for field_index, field in enumerate(draft.get("fields", [])):
-                if field == target:
-                    yield prefix + ["slots", "field_draft", "fields", field_index]
-            for group_index, group in enumerate(draft.get("groups", [])):
-                for option_index, option in enumerate(group.get("options", [])):
-                    if option.get("patch") == target:
-                        yield prefix + ["slots", "field_draft", "groups", group_index,
-                                        "options", option_index, "patch"]
         elif capability in {"form.add_component", "form.update_component", "form.update_component_options"}:
             payload = slots.get("payload", {})
             suffix = {"form.add_component": ["props"], "form.update_component": ["changes"],
@@ -77,7 +67,7 @@ def _field_at(ir, path):
     return field
 
 
-def freeze_completion(ir, host, error, *, form_creation_confirmed, preserve_unspecified_properties):
+def freeze_completion(ir, host, error, *, preserve_unspecified_properties):
     from .proposal import _compile_form_proposal, _positive_int
 
     if not isinstance(ir.get("plan_items"), list):
@@ -88,7 +78,7 @@ def freeze_completion(ir, host, error, *, form_creation_confirmed, preserve_unsp
     if len(paths) != 1:
         raise ValueError("待补齐字段不能唯一定位，请重新生成结构化需求")
     state = {"ir": deepcopy(ir), "path": paths[0], "slot": error.slot,
-             "hostFingerprint": _digest(host), "formCreationConfirmed": form_creation_confirmed,
+             "hostFingerprint": _digest(host),
              "preserveUnspecifiedProperties": preserve_unspecified_properties, "round": 0}
     state["draftId"] = "completion-" + _digest(state)[:24]
     field = _field_at(ir, paths[0])
@@ -123,18 +113,7 @@ def _value(answer, key):
 
 
 def _fill_slot(ir, state, value):
-    path, slot = state["path"], state["slot"]
-    _at(ir, path)[slot] = value
-    if slot != "options" or path[2:5] != ["slots", "field_draft", "fields"]:
-        return
-    draft = _at(ir, path[:4])
-    draft["groups"] = [group for group in draft["groups"]
-                       if not (group["field"] == path[5] and group["slot"] == "data_source")]
-    if not draft["groups"]:
-        ir["plan_items"] = [
-            {"capability": "proposal.begin", "slots": draft["begin"]},
-            *({"capability": "form.field.define", "slots": field} for field in draft["fields"]),
-        ]
+    _at(ir, state["path"])[state["slot"]] = value
 
 
 async def collect_completion(context, data):
@@ -183,8 +162,7 @@ async def collect_completion(context, data):
             try:
                 path = state["path"]
                 item = state["ir"]["plan_items"][path[1]]
-                field = (_field_at(state["ir"], path) if item["capability"] == "form.field.define"
-                         or path[2:5] == ["slots", "field_draft", "fields"] else None)
+                field = _field_at(state["ir"], path) if item["capability"] == "form.field.define" else None
                 value = _parse("label" if slot == "fields" else slot, text, components, field=field)
                 if slot == "options":
                     from .proposal import _normalize_options
@@ -209,7 +187,6 @@ async def collect_completion(context, data):
             else:
                 _fill_slot(ir, state, value)
             result = compile_form_proposal(ir, host,
-                form_creation_confirmed=state["formCreationConfirmed"],
                 preserve_unspecified_properties=state["preserveUnspecifiedProperties"])
             proposal = result["output"]["form_proposal"]
             if "formCompletion" not in proposal:
@@ -217,9 +194,6 @@ async def collect_completion(context, data):
             proposal["formCompletion"]["round"] = state["round"]
             error = ""
         data["proposal"] = proposal
-        if "fieldGuidance" in proposal:
-            from .field_guidance import collect_field_guidance
-            return await collect_field_guidance(context, data)
         return {"status": "completed", "output": data}
     except (ValueError, TypeError, KeyError) as exc:
         return {"status": "failed", "error_code": "form_completion_invalid", "summary": str(exc), "abort_run": True}

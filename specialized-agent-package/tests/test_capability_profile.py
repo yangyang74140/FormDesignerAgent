@@ -248,9 +248,14 @@ class CapabilityProfileTests(unittest.TestCase):
                 self.assertTrue(definition["savedLock"], definition)
 
     def test_pre_fix_profile_reference_requires_coordinated_host_upgrade(self):
-        context = host()
-        context["capabilities"]["profileRef"] = "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed"
-        self.refused(compile_proposal(context), "CAPABILITY_PROFILE_MISMATCH")
+        for ref in (
+            "sha256:64a3811a150756e92acd02227d2f44837718179414a269c10403d2a553ea3bed",
+            "sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742",
+        ):
+            with self.subTest(profileRef=ref):
+                context = host()
+                context["capabilities"]["profileRef"] = ref
+                self.refused(compile_proposal(context), "CAPABILITY_PROFILE_MISMATCH")
 
     def test_model_view_exposes_effective_saved_editability(self):
         for component in ("SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup"):
@@ -302,7 +307,7 @@ class CapabilityProfileTests(unittest.TestCase):
     def test_current_designer_student_form_passes_reference_only_authorization(self):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
-        # 固定本次设计器导出的引用，避免随包内旧快照一起回退而掩盖失配。
+        # 固定本次设计器真实导出的引用，避免随包内旧快照一起回退而掩盖失配。
         context["capabilities"]["profileRef"] = "sha256:a1afeee4d3198e21fb5b79b6015ef0beb0309fcd1f8d29d5b7a6ce2dd9492690"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
@@ -320,7 +325,7 @@ class CapabilityProfileTests(unittest.TestCase):
             *({"capability": "form.field.define", "slots": field} for field in fields),
         ]}
         before = deepcopy(context)
-        actions = self.ready(compile_proposal(context, ir, form_creation_confirmed=True))
+        actions = self.ready(compile_proposal(context, ir))
         self.assertEqual([action["action"] for action in actions], ["form.add_component"] * 3)
         self.assertEqual([action["payload"]["props"]["label"] for action in actions], ["姓名", "性别", "兴趣"])
         for action, field in zip(actions[1:], fields[1:]):
@@ -339,17 +344,17 @@ class CapabilityProfileTests(unittest.TestCase):
                 ir = field_ir(mode=mode)
                 ir["plan_items"][1]["slots"].update(
                     component_name="Input.TextArea", properties={"rows": 5, "description": "填写兴趣说明"})
-                result = compile_proposal(context, ir, form_creation_confirmed=True)
+                result = compile_proposal(context, ir)
                 actions = self.ready(result)
                 self.assertEqual(result["actionVersion"], version)
                 self.assertEqual(len(actions), 1)
                 self.assertEqual(actions[0]["payload"]["props"]["rows"], 5)
                 self.assertEqual(actions[0]["payload"]["props"]["description"], "填写兴趣说明")
                 disabled = restrict(deepcopy(context), {"componentCreation": {"atomic": False}})
-                self.refused(compile_proposal(disabled, ir, form_creation_confirmed=True))
+                self.refused(compile_proposal(disabled, ir))
                 old_versions = restrict(deepcopy(context), supportedActionVersions={
                     "form.add_component": ["1.0", "form_change_actions.v1"]})
-                self.refused(compile_proposal(old_versions, ir, form_creation_confirmed=True))
+                self.refused(compile_proposal(old_versions, ir))
 
     def test_real_profile_replacement_keeps_node_permission_and_persistence_gates(self):
         """快照同步授予转换协议，但不能替代节点许可或绕过已保存身份。"""
@@ -665,20 +670,20 @@ class CapabilityProfileTests(unittest.TestCase):
         self.assertEqual([item["disabled"] for item in result_items], [False, False])
         self.assertTrue(result_options["isColor"])
 
-    def test_context_trace_distinguishes_missing_profile_from_profile_mismatch(self):
+    def test_normalization_preserves_profile_mismatch_without_granting_missing_capabilities(self):
         context = host()
         context["capabilities"]["profileRef"] = "sha256:unknown"
-        trace = PROPOSAL.host_context_diagnostic(context, "handler")
-        self.assertTrue(trace["present"]["capabilities"])
-        self.assertEqual(trace["capability_resolution"], "CAPABILITY_PROFILE_MISMATCH")
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertEqual(normalized["capabilities"].diagnostic[0], "CAPABILITY_PROFILE_MISMATCH")
+        self.assertEqual(PROPOSAL._supported_actions(normalized), set())
         context["capabilities"].pop("profileRef")
-        trace = PROPOSAL.host_context_diagnostic(context, "handler")
-        self.assertTrue(trace["present"]["capabilities"])
-        self.assertEqual(trace["capability_resolution"], "CAPABILITY_PROFILE_MISMATCH")
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertEqual(normalized["capabilities"].diagnostic[0], "CAPABILITY_PROFILE_MISMATCH")
+        self.assertEqual(PROPOSAL._supported_actions(normalized), set())
         context.pop("capabilities")
-        trace = PROPOSAL.host_context_diagnostic(context, "handler")
-        self.assertFalse(trace["present"]["capabilities"])
-        self.assertEqual(trace["capability_resolution"], "missing")
+        normalized = PROPOSAL.normalize_host_context(context)
+        self.assertEqual(normalized["capabilities"], {})
+        self.assertEqual(PROPOSAL._supported_actions(normalized), set())
 
     def test_missing_mismatched_or_malformed_reference_never_grants_actions(self):
         for reference in (None, "", "sha256:unknown", BASELINE.PROFILE_REF.upper(),
@@ -747,7 +752,7 @@ class CapabilityProfileTests(unittest.TestCase):
         context = host()
         context["currentSchema"] = {"fields": []}
         context["canvas"]["isBlank"] = True
-        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form"), form_creation_confirmed=True))
+        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form")))
 
     def test_sparse_omissions_and_empty_restrictions_inherit_without_erasing_grants(self):
         baseline = PROPOSAL.normalize_host_context(host())
@@ -923,7 +928,7 @@ class CapabilityProfileTests(unittest.TestCase):
         self.refused(compile_proposal(context, field_ir()), "ACTION_VERSION_UNSUPPORTED")
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
-        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form"), form_creation_confirmed=True))
+        self.ready(compile_proposal(context, field_ir(mode="replace_empty_form")))
 
     def test_property_editing_false_denies_semantics_but_not_creation_or_raw_changes(self):
         context = restrict(host(), {"propertyEditing": {"enabled": False}})

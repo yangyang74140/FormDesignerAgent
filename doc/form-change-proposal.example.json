@@ -32,13 +32,7 @@
       },
       "dependsOn": [],
       "display": {
-        "selectedByDefault": true,
-        "properties": {
-          "label": {
-            "version": "1.0",
-            "label": "字段标题"
-          }
-        }
+        "selectedByDefault": true
       }
     },
     {
@@ -83,5 +77,5 @@
     "kind": "shared.form-change-confirm",
     "title": "表单变更"
   },
-  "snapshotFingerprint": "8491684a79a8d6e0b4ba59ecd9114b47a1b4e96d721716144fc5bad28c61a7ed"
+  "snapshotFingerprint": "ecd0f70da9eea52ecd33c9c8ba83410d1bc550e1788e0a8c265412c366604147"
 }

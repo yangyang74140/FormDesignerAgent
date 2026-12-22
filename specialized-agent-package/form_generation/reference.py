@@ -29,15 +29,6 @@ def reference_capabilities() -> list[dict[str, Any]]:
     }]
 
 
-def component_reference_index() -> list[dict[str, Any]]:
-    return [{"componentName": name, "label": COMPONENT_LABELS[name],
-             "aliases": [alias for alias, component in COMPONENT_ALIASES.items() if component == name and alias not in (name, COMPONENT_LABELS[name])],
-             "fieldGenerationRegistered": name in FIELD_COMPONENTS,
-             "componentCategory": get_component_rules(name).creation_category if name in PROPERTY_COMPONENTS else "field",
-             "propertyRulesRegistered": name in PROPERTY_COMPONENTS,
-             "creationRegistered": name in FIELD_COMPONENTS} for name in COMPONENT_LABELS]
-
-
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 

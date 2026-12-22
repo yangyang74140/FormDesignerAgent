@@ -99,14 +99,6 @@ def traced_step(step):
     return decorate
 
 
-def trace_retry(reason):
-    if reason not in {"knowledge_scope_mismatch", "field_guidance_structure_missing"}:
-        return
-    trace = ACTIVE_TRACE.get()
-    if trace is not None:
-        trace.emit("retry", "started", reason=reason)
-
-
 def _request_fields(kwargs, profile):
     fields = {"generationProfile": profile} if profile in {"existing_properties", "general"} else {}
     try:

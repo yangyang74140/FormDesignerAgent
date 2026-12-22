@@ -87,9 +87,9 @@
 
 后续恢复除真实接口外，还需核验公式结构、参数与返回类型、允许的函数和字段引用、循环依赖、错误语义、模式切换清理、宿主处理器及适用契约。不得透传任意 JavaScript、字符串化公式对象或凭函数名称构造调用。
 
-历史组件保留通用 `form.set_formula` 的资源引用检查，这是既有扩展入口，不等于默认值公式已支持。2026-12-01 新17类组件按同名定义的 `DEFERRED_EXTENSION_ACTIONS` 拒绝对应目标的公式／关联通用扩展绕行；此局部门禁不移除旧组件入口，也不是覆盖所有公式路径的统一禁止校验。后续若要统一禁用或接入，须另行同步实现、测试和规范。
+历史实现曾保留通用 `form.set_formula` 的资源引用检查及17类组件的局部扩展拒绝，不等于默认值公式已支持。2026-12-22 开发期清理已将当前四模式 profile 未授权的通用规则／联动／公式预留动作连同局部扩展声明撤下注册；未知动作明确未支持，各属性自身的暂缓与公式拒绝继续保留。本次没有接入公式能力、远程服务或解除任何暂缓项；未来恢复仍须重新核验真实授权和处理器。
 
-证据入口：[默认值历史结构](./doc/component-property-inventory.md#61-文本--数字--日期--时间)、[文本规则](./specialized-agent-package/specs/components/text.md)、[数字规则](./specialized-agent-package/specs/components/number.md)、[日期时间规则](./specialized-agent-package/specs/components/temporal.md)、[既有扩展校验](./specialized-agent-package/form_generation/action_rules/extensions.py)。
+证据入口：[默认值历史结构](./doc/component-property-inventory.md#61-文本--数字--日期--时间)、[文本规则](./specialized-agent-package/specs/components/text.md)、[数字规则](./specialized-agent-package/specs/components/number.md)、[日期时间规则](./specialized-agent-package/specs/components/temporal.md)、[当前动作与未支持扩展边界](./specialized-agent-package/specs/actions.md#表单配置规则与公式)。
 
 ### 3.3 监控字段及其他接口属性
 

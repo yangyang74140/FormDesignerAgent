@@ -50,7 +50,7 @@ class ComponentReplacementTests(unittest.IsolatedAsyncioTestCase):
         context.inputs = {"proposal": result}
         context.clarification = SimpleNamespace(request=AsyncMock(return_value={
             "kind": "selected", "selected_option_id": "continue"}))
-        result = (await load_fixture_compiler_module("guidance").collect_guidance(context))["output"]["proposal"]
+        result = (await load_fixture_compiler_module("conversion_guidance").collect_conversion_guidance(context, context.inputs))["output"]["proposal"]
         self.assertEqual(result["status"], "ready", result)
         self.assertEqual(context.context, before)
         self.assertEqual(len(result["actions"]), 1)

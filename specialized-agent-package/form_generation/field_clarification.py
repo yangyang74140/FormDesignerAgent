@@ -1,7 +1,5 @@
-"""Replayable, single-question collection of partial fields in a creation draft."""
+"""Shared field requirement schemas, authorized types and business answers."""
 
-from copy import deepcopy
-import hashlib
 import json
 import re
 
@@ -9,10 +7,6 @@ from .components import COMPONENT_ALIASES, COMPONENT_LABELS as STANDARD_COMPONEN
 from .creation import requires_name
 from .host import CapabilityUnavailable, component_names, writable_props
 from .creation import FIELD_KEYS, field_properties_schema, validate_field_shape
-from .components.definitions._shared.choice import default_choice_component, field_options
-
-MAX_ROUNDS = 128
-MAX_QUESTIONS = 120
 COMPONENT_LABELS = {
     **STANDARD_COMPONENT_LABELS,
     "Input": "单行输入框", "Input.TextArea": "多行输入框", "DatePicker": "日期",
@@ -21,8 +15,6 @@ COMPONENT_LABELS = {
 }
 ALIASES = COMPONENT_ALIASES
 VAGUE = {"随便", "随便一个框", "普通的", "就普通的", "都行", "不知道", "字段", "一个字段", "生成一个字段", "新增一个字段"}
-LATER = {"先这样", "先这样，剩下我后面在设计器改", "剩下我后面在设计器改", "后面我自己改"}
-PAUSE = {"暂停", "先把上一个字段放一放", "先把这个字段放一放"}
 
 
 def requirements_schema(context=None, *, components=None, properties=None):
@@ -48,25 +40,6 @@ def validate_fields(fields):
         validate_field_shape(field, index=index)
 
 
-def freeze_requirements(value, proposal_id, fingerprint):
-    value = {"fields": [{}]} if value is None else value
-    if not isinstance(value, dict) or set(value) - {"fields", "unsupported_reason"}:
-        raise ValueError("field_requirements 必须包含部分 fields 和可选 unsupported_reason")
-    validate_fields(value.get("fields"))
-    reason = value.get("unsupported_reason", "")
-    if not isinstance(reason, str):
-        raise ValueError("unsupported_reason 必须为文本")
-    fields = deepcopy(value["fields"])
-    for field in fields:
-        component = default_choice_component(field)
-        if component:
-            field["component_name"] = component
-    return {"draftId": proposal_id + ":fields", "hostFingerprint": fingerprint,
-            "fields": fields, "deferred": [[] for _ in fields], "unsupportedReason": reason,
-            "status": "awaiting_confirmation", "isClarifyingField": False, "hasCurrentForm": False,
-            "draftFormSchema": {"fields": []}, "round": 0, "queuedRequests": []}
-
-
 def available_components(host):
     from .modes import require_flow
 
@@ -86,21 +59,6 @@ def available_components(host):
         if minimum <= writable:
             result.append(component)
     return result
-
-
-def _slot(field, deferred, host):
-    for key in ("label", "component_name"):
-        if key not in field:
-            return key
-    writable = writable_props(field["component_name"], host.get("capabilities"), creation=True, context=host)
-    if field["component_name"] in OPTION_COMPONENTS and not field_options(field):
-        return "options"
-    for key in ("required", "placeholder"):
-        if key == "placeholder" and field["component_name"] == "Switch":
-            continue
-        if key in writable and key not in field and key not in deferred:
-            return key
-    return None
 
 
 def _binary_gender(field):
@@ -162,212 +120,3 @@ def _parse(slot, text, components, *, field=None):
             raise ValueError("选项不能为空且业务值不能重复。")
         return options
     return text
-
-
-def _value(answer, key):
-    return answer.get(key) if isinstance(answer, dict) else getattr(answer, key, None)
-
-
-def _hold(data, state, summary):
-    state = deepcopy(state)
-    state["originalRequest"] = deepcopy(data["original_input"])
-    result = deepcopy(data)
-    result.pop("formCreationConfirmation", None)
-    result["proposal"].update(status="needs_clarification", clarificationKind="field_metadata",
-                              summary=summary, fieldClarification=deepcopy(state))
-    for key in ("question", "choices", "clarificationOptions"):
-        result["proposal"].pop(key, None)
-    result["proposal"]["diagnostics"] = [{"code": "FIELD_METADATA_PENDING", "message": summary}]
-    return {"status": "completed", "output": result}
-
-
-def resume_requirements(proposal, host):
-    from .guidance import FORM_CREATION_KIND, FORM_CREATION_OPTIONS, form_creation_fingerprint, has_no_form
-
-    if (not isinstance(proposal, dict) or proposal.get("status") != "needs_clarification"
-            or proposal.get("clarificationKind") != "field_metadata"
-            or any(key in proposal for key in ("actions", "presentation", "mode", "actionVersion"))):
-        raise ValueError("恢复需要上次未完成的字段澄清提案")
-    state = deepcopy(proposal.get("fieldClarification"))
-    if (not isinstance(state, dict) or state.get("status") not in {"paused", "incomplete", "collecting"}
-            or "originalRequest" not in state
-            or state.get("resumeFingerprint") != form_creation_fingerprint({**host, "requestId": ""})
-            or not has_no_form(host)):
-        raise ValueError("待澄清草稿或宿主快照已失效，不能恢复")
-    validate_fields(state["fields"])
-    if (not isinstance(state.get("deferred"), list) or len(state["deferred"]) != len(state["fields"])
-            or any(not isinstance(keys, list) or any(key not in {"required", "placeholder"} for key in keys)
-                   for keys in state["deferred"])):
-        raise ValueError("恢复草稿的延后属性记录非法")
-    state.update(round=0, status="awaiting_confirmation", isClarifyingField=False,
-                 hostFingerprint=form_creation_fingerprint(host))
-    result = deepcopy(proposal)
-    result["requestId"] = host.get("requestId", "")
-    result.update(clarificationKind=FORM_CREATION_KIND, fieldClarification=state,
-                  question="是否恢复上次待生成草稿，继续逐题补齐字段信息？",
-                  clarificationOptions=deepcopy(FORM_CREATION_OPTIONS),
-                  formCreationFingerprint=state["hostFingerprint"])
-    return {"status": "completed", "output": {"original_input": deepcopy(state["originalRequest"]),
-            "proposal": result, "diagnostics": []}}
-
-
-def compile_collected(state, context):
-    from .proposal import compile_form_proposal, normalize_host_context
-    from .guidance import form_creation_fingerprint
-
-    host = normalize_host_context(context)
-    if state.get("hostFingerprint") != form_creation_fingerprint(host):
-        raise ValueError("宿主快照已变化，请基于最新画布恢复字段澄清")
-    validate_fields(state["fields"])
-    if state.get("status") != "complete":
-        raise ValueError("字段澄清尚未完成，不能生成提案")
-    fields = deepcopy(state["fields"])
-    names, refs = {f["name"] for f in fields if "name" in f}, {f["client_ref"] for f in fields if "client_ref" in f}
-    for index, field in enumerate(fields):
-        if not field.get("label") or not field.get("component_name"):
-            raise ValueError("至少确认字段名称与组件类型后才能生成，不能猜测缺失元信息")
-        if field["component_name"] in OPTION_COMPONENTS and not field_options(field):
-            raise ValueError("选项组件必须先提供真实选项，不生成空选项字段")
-        for key, used in (("name", names), ("client_ref", refs)):
-            if key not in field and (key != "name" or requires_name(field["component_name"])):
-                number = index + 1
-                while f"field_{number}" in used or f"field_{number}" in host.get("fieldNameRules", {}).get("reserved", []):
-                    number += 1
-                field[key] = f"field_{number}"
-                used.add(field[key])
-    result = compile_form_proposal({"plan_items": [
-        {"capability": "proposal.begin", "slots": {"summary": "已根据逐题确认的信息生成表单提案。", "request_intent": "field_change",
-                                                    "result_kind": "form_fields", "mode": "replace_empty_form"}},
-        *[{"capability": "form.field.define", "slots": f} for f in fields],
-    ]}, host, form_creation_confirmed=True, preserve_unspecified_properties=True)
-    proposal = result["output"]["form_proposal"]
-    if proposal["status"] == "ready" and any(state["deferred"]):
-        proposal["summary"] += " 部分属性待后续在设计器编辑，未推断其值。"
-    if state.get("queuedRequests"):
-        proposal["summary"] += " 另有待处理需求（尚未执行）：" + "；".join(state["queuedRequests"])
-    return proposal
-
-
-async def collect_field_metadata(context, data):
-    from .proposal import normalize_host_context
-    from .guidance import _cancelled, form_creation_fingerprint
-
-    state = deepcopy(data["proposal"]["fieldClarification"])
-    host = normalize_host_context(context)
-    try:
-        if state["hostFingerprint"] != form_creation_fingerprint(host):
-            raise ValueError("宿主快照已变化，请重新发起字段需求")
-        validate_fields(state["fields"])
-        if state["unsupportedReason"]:
-            state.update(status="unsupported", isClarifyingField=False)
-            result = _hold(data, state, state["unsupportedReason"])
-            result["output"]["proposal"].update(status="unsupported", diagnostics=[{
-                "code": "UNSUPPORTED_FIELD_REQUIREMENT", "message": state["unsupportedReason"]}])
-            return result
-        components = available_components(host)
-        if not components:
-            raise CapabilityUnavailable("MISSING_COMPONENT_CATALOG", "没有同时具备新增属性授权的可用组件，无法继续字段澄清。")
-        for field in state["fields"]:
-            if "component_name" in field and field["component_name"] not in components:
-                raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", "所需组件当前不能新增：" + field["component_name"])
-        request = getattr(getattr(context, "clarification", None), "request", None)
-        state.update(status="collecting", isClarifyingField=True)
-        error, switching = "", None
-        for turn in range(MAX_QUESTIONS + 1):
-            index = next((i for i, f in enumerate(state["fields"]) if _slot(f, state["deferred"][i], host)), None)
-            if index is None:
-                state.update(status="complete", isClarifyingField=False)
-                proposal = compile_collected(state, context)
-                result = deepcopy(data)
-                result["proposal"] = proposal
-                result.pop("formCreationConfirmation", None)
-                return {"status": "completed", "output": result}
-            if turn == MAX_QUESTIONS:
-                break
-            state["pendingIndex"] = index
-            field = state["fields"][index]
-            slot = _slot(field, state["deferred"][index], host)
-            question, options = _question(field, slot, components)
-            options += [{"id": "later", "label": "剩下稍后编辑"}]
-            if switching is not None:
-                question, options = "还在收集上一个字段的信息，是否先完成这个字段？", [
-                    {"id": "continue", "label": "先完成当前字段"}]
-            state["round"] += 1
-            state["question"], state["options"] = question, deepcopy(options)
-            if not callable(request):
-                return _hold(data, state, "字段信息尚未补齐，当前环境缺少原生澄清入口。")
-            key = state["draftId"] + ":" + hashlib.sha256(json.dumps(
-                [state["round"], index, slot, field, switching, error], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
-            answer = await request(key=key, question=(error + "\n" if error else "") + question,
-                                   options=options, allow_free_text=switching is None, max_rounds=MAX_ROUNDS)
-            if form_creation_fingerprint(normalize_host_context(context)) != state["hostFingerprint"]:
-                raise ValueError("回答期间宿主快照已变化，不能继续生成")
-            kind, selected = _value(answer, "kind"), _value(answer, "selected_option_id")
-            if kind == "cancelled" or (kind == "selected" and selected == "cancel"):
-                result = _cancelled(data)
-                result["output"]["proposal"].pop("fieldClarification", None)
-                return result
-            if kind == "exhausted":
-                state.update(status="paused", isClarifyingField=False)
-                return _hold(data, state, "平台澄清轮次已耗尽，已保留待补齐字段；未生成或应用变更。")
-            if kind == "selected" and selected not in {o["id"] for o in options} and selected != "pause":
-                raise ValueError("选项不属于当前字段问题，不能使用旧问题答案")
-            text = _value(answer, "text") if kind == "text" else ""
-            if not isinstance(text, str):
-                raise ValueError("字段回答必须是文本或本题选项")
-            text = text.strip().rstrip("。")
-            if (selected == "pause" or text in PAUSE
-                    or re.match(r"^先把(上一个|这个)字段放一放[，,]", text)):
-                state.update(status="paused", isClarifyingField=False)
-                if re.match(r"^先把(上一个|这个)字段放一放[，,]", text):
-                    state["queuedRequests"].append(re.split("[，,]", text, maxsplit=1)[1])
-                return _hold(data, state, "已暂停并保留当前字段草稿；尚未创建表单或写入字段，新需求须携带最新上下文处理。")
-            if switching is not None:
-                if kind != "selected" or selected != "continue":
-                    raise ValueError("请先决定是否完成当前字段")
-                switching, error = None, ""
-                continue
-            if kind == "text" and re.match(r"^(新增|添加|再加|修改|更改|删除|调整).*(字段|表单|标题)", text):
-                state["queuedRequests"].append(text)
-                switching, error = text, ""
-                continue
-            if selected == "later" or text in LATER:
-                if slot in {"label", "component_name", "options"}:
-                    state.update(status="incomplete", isClarifyingField=False)
-                    return _hold(data, state, "已停止追问并保留草稿；缺少名称、具体组件类型或真实选项时不能安全生成字段，请补齐后继续。")
-                for remaining in range(index, len(state["fields"])):
-                    state["deferred"][remaining] = sorted(set(state["deferred"][remaining]) | {"required", "placeholder"})
-                if any(_slot(f, state["deferred"][i], host) in {"label", "component_name", "options"}
-                       for i, f in enumerate(state["fields"])):
-                    state.update(status="incomplete", isClarifyingField=False)
-                    return _hold(data, state, "已停止追问并保留草稿；其他待新增字段仍缺少必需信息，不能猜测生成。")
-                error = ""
-                continue
-            if kind == "selected":
-                text = selected.removeprefix("component:") if selected.startswith("component:") else {
-                    "required:yes": "true", "required:no": "false"}.get(selected, "")
-            elif kind != "text":
-                raise ValueError("字段回答类型不合法")
-            try:
-                value = _parse(slot, text, components, field=field)
-                candidate = deepcopy(field)
-                candidate[slot] = value
-                validate_fields([candidate])
-                if slot == "options":
-                    from .proposal import _normalize_options
-                    _normalize_options(value, host)
-                state["fields"][index] = candidate
-                error = ""
-            except CapabilityUnavailable:
-                raise
-            except (ValueError, TypeError) as exc:
-                error = str(exc)
-        state.update(status="paused", isClarifyingField=False)
-        return _hold(data, state, "已保留字段草稿，达到本轮安全轮次预算；未生成或应用变更，请继续补齐。")
-    except CapabilityUnavailable as exc:
-        state.update(status="unsupported", isClarifyingField=False)
-        result = _hold(data, state, str(exc))
-        result["output"]["proposal"].update(status="unsupported", diagnostics=[{"code": exc.code, "message": str(exc)}])
-        return result
-    except (ValueError, TypeError, KeyError) as exc:
-        return {"status": "failed", "error_code": "field_metadata_invalid", "summary": str(exc), "abort_run": True}

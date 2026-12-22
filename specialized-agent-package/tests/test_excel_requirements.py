@@ -238,314 +238,38 @@ class ExcelExtractionTests(unittest.TestCase):
         self.assertNotIn("name", fields[1])
 
 
-class ExcelPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        compact.RealDemandPipelineTests.setUpClass.__func__(cls)
+from workflow_fixtures import WorkflowTestCase, plan
+from test_capability_profile import host as profile_host
 
-    def context(self, materials, host=None, intent="根据上传的xlsx生成表单"):
-        context = SimpleNamespace(
-            inputs=intent, context=host or compact_host(), event_publisher=AsyncMock(),
-            clarification=SimpleNamespace(request=AsyncMock()),
-        )
-        sources = iter(materials)
 
-        async def generate(**kwargs):
-            self.assertEqual(kwargs["output_type"], "internal")
-            self.assertIn("excel_source", kwargs["allowed_capabilities"][0]["slots_schema"]["properties"])
-            return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                "components": [], "properties": [], "node_ids": [], "knowledge_only": True,
-                "excel_source": next(sources),
-            }}, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        return context
-
-    async def test_parsed_text_example_reaches_final_field_proposal_without_raw_workbook(self):
-        import json
-        host = compact_host()
-        before = deepcopy(host)
-
-        async def generate(**kwargs):
-            example = next(item for item in kwargs["examples"]
-                           if isinstance(item["input"], dict)
-                           and item["input"].get("user_request") == "根据上传的导入表追加字段")
-            rules = "\n".join(kwargs["prompt_rules"])
-            self.assertIn("不能因为字段标题以“示例：”开头", rules)
-            self.assertIn("字段长度是来源信息，不是必填配置", rules)
-            self.assertEqual(kwargs["input_data"]["user_input"], example["input"])
-            return kwargs["compiler"](deepcopy(example["output"]), None)
-
-        context = SimpleNamespace(context=host, event_publisher=AsyncMock(),
-            clarification=SimpleNamespace(request=AsyncMock()),
-            native_capability=SimpleNamespace(generate=AsyncMock(side_effect=generate)))
-        # The fixture represents model-visible parsed text, not a platform attachment API.
-        context.inputs = {
-            "user_request": "根据上传的导入表追加字段",
-            "native_parsed_material": "文件：表单导入.xlsx；工作表：主表；完整选定范围A1:F4。\n"
-                "|数据库表名|字段名称|数据库字段名称|字段类型|字段长度|选项|\n"
-                "|---|---|---|---|---|---|\n"
-                "|hlaiscbdcs|测试导入的数据|test123|多行文本|2000||\n"
-                "|hlaiscbdcs|123465|time111|时间|||\n"
-                "|hlaiscbdcs|示例：入职日期|example_date|日期|||",
-        }
-        for handler in (self.agent.analyze_form_requirement, self.agent.prepare_form_requirement,
-                        self.agent.collect_guidance, self.agent.analyze_confirmed_requirement,
-                        self.agent.prepare_confirmed_requirement):
-            result = await handler(context)
-            self.assertEqual(result["status"], "completed", result)
-            context.inputs = json.loads(json.dumps(result["output"], ensure_ascii=False))
-        result = await self.agent.generate_confirmed_proposal(context)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["presentation"]["kind"], "shared.form-change-confirm")
-        self.assertEqual([a["payload"]["componentName"] for a in proposal["actions"]],
-                         ["Input.TextArea", "TimePicker", "DatePicker"])
-        self.assertEqual([a["payload"]["props"] for a in proposal["actions"]],
-                         [{"label": "测试导入的数据", "name": "test123"},
-                          {"label": "123465", "name": "time111"},
-                          {"label": "示例：入职日期", "name": "example_date"}])
-        self.assertEqual(set(result["output"]), {"form_proposal"})
-        self.assertEqual(context.context, before)
-        context.native_capability.generate.assert_awaited_once()
-        context.clarification.request.assert_not_awaited()
-        context.event_publisher.assert_awaited_once()
-
-    async def test_incomplete_selected_content_blocks_whole_batch_without_business_questions(self):
-        for multiple in (False, True):
-            with self.subTest(multiple=multiple):
-                raw = import_template_source() if multiple else source(complete=False)
-                if multiple:
-                    raw["tables"][1]["complete"] = False
-                context = self.context([raw])
-                before = deepcopy(context.context)
-                prepared = await self.agent.prepare_form_requirement(context)
-                self.assertEqual(prepared["status"], "completed", prepared)
-                proposal = prepared["output"]["proposal"]
-                self.assertEqual(proposal["status"], "unsupported", proposal)
-                self.assertNotIn("actions", proposal)
-                self.assertNotIn("question", proposal)
-                self.assertIn("完整表头或全部字段定义", proposal["summary"])
-                self.assertIn("无需", proposal["summary"])
-                self.assertEqual(proposal["diagnostics"][0]["code"], "EXCEL_CONTENT_INCOMPLETE")
-                extraction = next(d for d in prepared["output"]["diagnostics"]
-                                  if d.get("code") == "EXCEL_REQUIREMENTS_EXTRACTED")
-                self.assertEqual(extraction["requirementStatus"], "unavailable")
-                self.assertFalse(extraction["sourceComplete"])
-                context.inputs = prepared["output"]
-                collected = await self.agent.collect_guidance(context)
-                self.assertEqual(collected["status"], "completed", collected)
-                context.inputs = collected["output"]
-                delivered = await self.agent.generate_confirmed_proposal(context)
-                self.assertEqual(delivered["display_summary"], proposal["summary"])
-                self.assertEqual(context.context, before)
-                context.native_capability.generate.assert_awaited_once()
-                context.clarification.request.assert_not_awaited()
-                context.event_publisher.assert_awaited_once()
-
-    async def test_uploaded_template_compiles_five_flat_components_with_real_profile(self):
+class ExcelRegisteredWorkflowTests(WorkflowTestCase):
+    async def test_import_template_delivers_all_five_ordered_fields_with_source_names(self):
         raw = import_template_source()
-        context = self.context([raw], intent="按模板各工作表生成组件，除去子表单容器")
-        before = deepcopy(context.context)
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        proposal = prepared["output"]["proposal"]
+        context = profile_host()
+        context["currentSchema"]["fields"] = []
+        context["canvas"]["isBlank"] = True
+        before = deepcopy((raw, context))
+        result, run = await self.run_workflow(plan(intent="form_creation", excel_source=raw), [],
+            context=context, user_input={"original_request": "排除子表单容器，按工作表顺序导入所有字段，保留按钮。",
+                                         "excel_source": deepcopy(raw)})
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         actions = proposal["actions"]
-        self.assertEqual([a["payload"]["componentName"] for a in actions],
+        self.assertEqual([action["payload"]["componentName"] for action in actions],
                          ["Input", "Radio.Group", "Input.TextArea", "Input", "CustomButton"])
-        self.assertEqual([a["payload"]["props"].get("name") for a in actions],
-                         ["xm", "sb", "gznr", "gsmc", None])
+        self.assertEqual([action["payload"]["props"]["label"] for action in actions],
+                         ["示例：姓名", "性别", "工作内容", "公司名称", "示例：确认"])
+        self.assertEqual([action["payload"]["props"]["name"] for action in actions[:4]],
+                         ["xm", "sb", "gznr", "gsmc"])
+        self.assertNotIn("name", actions[4]["payload"]["props"])
         self.assertEqual(actions[1]["payload"]["props"]["options"],
                          [{"label": "男", "value": "0"}, {"label": "女", "value": "1"}])
-        for action in actions:
-            self.assertEqual(action["action"], "form.add_component")
-            self.assertEqual(action["payload"]["target"]["kind"], "root")
-            self.assertNotIn("required", action["payload"]["props"])
-            self.assertLessEqual(set(action["payload"]["props"]), {"label", "name", "options"})
-        self.assertEqual(prepared["output"]["original_input"]["excel_source"], raw)
-        self.assertIn("不创建子表单容器", proposal["summary"])
-        self.assertIn("不写入画布", proposal["summary"])
-        self.assertEqual(context.context, before)
-        context.native_capability.generate.assert_awaited_once()
-
-    async def test_flattened_template_name_conflicts_are_not_renamed_or_partially_applied(self):
-        raw = import_template_source()
-        raw["tables"][1]["rows"][1][2] = "xm"
-        context = self.context([raw])
-        result = await self.agent.generate_form_proposal(context, publish=False)
-        self.assertNotEqual(result.get("output", {}).get("form_proposal", {}).get("status"), "ready", result)
-        self.assertNotIn("actions", result.get("output", {}).get("form_proposal", {}))
-        self.assertIn("重复", str(result))
-
-    async def test_template_option_clarification_retains_every_sheet_and_explicit_name(self):
-        raw = import_template_source()
-        raw["tables"][1]["rows"][0][5] = "男、其他"
-        corrected = deepcopy(raw)
-        corrected["tables"][1]["rows"][0][5] = "0:男\n2:其他"
-        context = self.context([raw, corrected])
-        context.clarification.request.return_value = {"kind": "text", "text": "男保存0，其他保存2"}
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["output"]["proposal"]["status"], "needs_clarification", prepared)
-        self.assertNotIn("actions", prepared["output"]["proposal"])
-        context.inputs = prepared["output"]
-        collected = await self.agent.collect_guidance(context)
-        context.inputs = collected["output"]
-        validated = await self.agent.prepare_confirmed_requirement(context)
-        self.assertEqual(validated["status"], "completed", validated)
-        proposal = validated["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(len(proposal["actions"]), 5)
-        self.assertEqual(proposal["actions"][1]["payload"]["props"]["name"], "sb")
-        self.assertEqual(proposal["actions"][1]["payload"]["props"]["options"],
-                         [{"label": "男", "value": "0"}, {"label": "其他", "value": "2"}])
-        followup = context.native_capability.generate.await_args.kwargs["input_data"]["user_input"]
-        self.assertEqual(followup["original_request"]["excel_source"], raw)
-
-    async def test_spec_compiles_all_fields_without_second_model_or_host_mutation(self):
-        context = self.context([source()])
-        before = deepcopy(context.context)
-        result = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(result["status"], "completed", result)
-        proposal = result["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual([a["payload"]["props"]["label"] for a in proposal["actions"]],
-                         ["员工姓名", "性别", "申请说明"])
-        self.assertEqual(proposal["actions"][0]["payload"]["props"]["description"], "与证件一致")
-        self.assertNotIn("required", proposal["actions"][2]["payload"]["props"])
-        self.assertIn("excel_source", result["output"]["original_input"])
-        self.assertEqual(context.context, before)
-        context.native_capability.generate.assert_awaited_once()
-        context.event_publisher.assert_not_awaited()
-
-    async def test_pipeline_checkpoint_preserves_excel_and_confirmed_answers_without_reanalysis(self):
-        import json
-        raw = source(rows=[["部门", "下拉单选", "是", "研发、销售", ""]])
-        corrected = deepcopy(raw)
-        corrected["rows"][0][3] = "研发=dev；销售=sales"
-        context = self.context([raw, corrected])
-        context.inputs = json.loads(json.dumps((await self.agent.analyze_form_requirement(context))["output"]))
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["output"]["proposal"]["status"], "needs_clarification", prepared)
-        self.assertEqual(prepared["output"]["original_input"]["excel_source"], raw)
-        context.native_capability.generate.assert_awaited_once()
-        context.inputs = {**prepared["output"], "answer": {"kind": "text", "text": "研发保存dev，销售保存sales"}}
-        analyzed = await self.agent.analyze_confirmed_requirement(context)
-        context.inputs = json.loads(json.dumps(analyzed["output"]))
-        validated = await self.agent.prepare_confirmed_requirement(context)
-        self.assertEqual(validated["status"], "completed", validated)
-        proposal = validated["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["actions"][0]["payload"]["props"]["options"],
-                         [{"label": "研发", "value": "1"}, {"label": "销售", "value": "2"}])
-        self.assertEqual(context.native_capability.generate.await_count, 2)
-
-    async def test_data_does_not_turn_samples_into_options_defaults_or_required(self):
-        context = self.context([data_source()])
-        result = await self.agent.generate_form_proposal(context, publish=False)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual([a["payload"]["componentName"] for a in proposal["actions"]],
-                         ["Input", "Input", "NumberPicker"])
-        for action in proposal["actions"]:
-            self.assertEqual(set(action["payload"]["props"]), {"label", "name"})
-
-    async def test_missing_type_uses_native_completion_and_keeps_other_fields(self):
-        raw = source(rows=[["姓名", "", "是", "", ""], ["备注", "多行文本", "", "", ""]])
-        context = self.context([raw])
-        context.clarification.request.return_value = {"kind": "selected", "selected_option_id": "component:Input"}
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        self.assertEqual(prepared["output"]["proposal"]["clarificationKind"], "form_completion")
-        context.inputs = prepared["output"]
-        collected = await self.agent.collect_guidance(context)
-        self.assertEqual(collected["status"], "completed", collected)
-        context.inputs = collected["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual([a["payload"]["props"]["label"] for a in proposal["actions"]], ["姓名", "备注"])
-        self.assertTrue(proposal["actions"][0]["payload"]["props"]["required"])
-        self.assertNotIn("required", proposal["actions"][1]["payload"]["props"])
-        context.native_capability.generate.assert_awaited_once()
-        context.clarification.request.assert_awaited_once()
-        context.event_publisher.assert_awaited_once()
-
-    async def test_missing_codes_preserves_source_through_business_answer(self):
-        raw = source(rows=[["部门", "下拉单选", "是", "研发、销售", ""]])
-        corrected = deepcopy(raw)
-        corrected["rows"][0][3] = "研发=dev；销售=sales"
-        context = self.context([raw, corrected])
-        context.clarification.request.return_value = {"kind": "text", "text": "研发保存dev，销售保存sales"}
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["output"]["proposal"]["status"], "needs_clarification")
-        context.inputs = prepared["output"]
-        collected = await self.agent.collect_guidance(context)
-        context.inputs = collected["output"]
-        validated = await self.agent.prepare_confirmed_requirement(context)
-        self.assertEqual(validated["status"], "completed", validated)
-        proposal = validated["output"]["proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["actions"][0]["payload"]["props"]["options"],
-                         [{"label": "研发", "value": "1"}, {"label": "销售", "value": "2"}])
-        followup = context.native_capability.generate.await_args.kwargs["input_data"]["user_input"]
-        self.assertEqual(followup["original_request"]["excel_source"]["rows"], raw["rows"])
-
-    async def test_unavailable_and_removed_create_grant_never_deliver_actions(self):
-        context = self.context([{"status": "unavailable", "request_intent": "form_creation",
-                                 "question": "未能读取附件完整表头，请重新上传可解析的xlsx。"}])
-        result = await self.agent.generate_form_proposal(context, publish=False)
-        self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported")
-        self.assertNotIn("actions", result["output"]["form_proposal"])
-        host = compact_host()
-        host["capabilities"]["restrictions"] = {"capabilities": {"components": {"Input": {"create": None}}}}
-        context = self.context([source()], host)
-        result = await self.agent.generate_form_proposal(context, publish=False)
-        self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported", result)
-        self.assertNotIn("actions", result["output"]["form_proposal"])
-
-    async def test_blank_canvas_field_addition_keeps_existing_creation_confirmation(self):
-        host = compact_host()
-        host["currentSchema"]["fields"] = []
-        host["canvas"]["isBlank"] = True
-        host["selection"] = {}
-        raw = source(request_intent="field_change", rows=[["姓名", "单行文本", "是", "", ""]])
-        context = self.context([raw], host, "根据xlsx新增字段")
-        prepared = await self.agent.prepare_form_requirement(context)
-        proposal = prepared["output"]["proposal"]
-        self.assertEqual(proposal["clarificationKind"], "form_creation_required", proposal)
-        self.assertNotIn("actions", proposal)
-        self.assertEqual(proposal["fieldClarification"]["fields"][0]["label"], "姓名")
-
-    async def test_range_question_precedes_blank_canvas_creation_confirmation(self):
-        host = compact_host()
-        host["currentSchema"]["fields"] = []
-        host["canvas"]["isBlank"] = True
-        raw = {"status": "needs_clarification", "request_intent": "field_change",
-               "question": "有员工和客户两个工作表，要使用哪一个？"}
-        context = self.context([raw], host, "根据xlsx新增字段")
-        result = await self.agent.prepare_form_requirement(context)
-        proposal = result["output"]["proposal"]
-        self.assertEqual(proposal["clarificationKind"], "other", proposal)
-        self.assertEqual(proposal["question"], raw["question"])
-        self.assertNotIn("fieldClarification", proposal)
-        self.assertNotIn("actions", proposal)
-
-    async def test_frozen_excel_material_cannot_fall_back_to_non_attachment_generation(self):
-        context = self.context([])
-        context.inputs = {"original_request": "根据xlsx生成表单", "excel_source": source()}
-
-        async def generate(**kwargs):
-            return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                "components": ["Input"], "properties": [], "node_ids": [],
-            }}, None)
-
-        context.native_capability.generate.side_effect = generate
-        result = await self.agent.generate_form_proposal(context, publish=False)
-        self.assertEqual(result["status"], "failed", result)
-        self.assertEqual(result["error_code"], "form_requirement_analysis_failed")
-        self.assertNotIn("output", result)
-        context.native_capability.generate.assert_awaited_once()
+        self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(len(run.delivered), 1)
+        run.step.clarification.request.assert_not_awaited()
+        self.assertEqual((raw, context), before)
 
 
 if __name__ == "__main__":

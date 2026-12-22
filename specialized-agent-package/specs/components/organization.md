@@ -26,7 +26,7 @@
 
 ## 接口配置暂缓
 
-以下均登记真实知识，并在组件 hooks 对 set/clear/unset/reset/copy 全部拒绝；宿主即使额外授权或提供 remoteMetadataAvailable 也不能恢复配置，不允许手填 ID、动态标记、对象或 JSON 绕过。三组件同名定义的 `DEFERRED_EXTENSION_ACTIONS` 同时声明拒绝 `form.set_formula` 与 `form.upsert_linkage`，由通用扩展在解析真实目标后调用 `ComponentRules.validate_extension(action)`：人员、部门的关联字段及范围不能借通用联动写入；单位本来没有关联字段面板，拒绝联动不新增该语义，也不允许绕过真实默认单位目录配置。顶层 nodeId/fieldId/targetFieldId 或 useSelection 均须命中相同组件限制。
+以下均登记真实知识，并在组件 hooks 对 set/clear/unset/reset/copy 全部拒绝；宿主即使额外授权或提供 remoteMetadataAvailable 也不能恢复配置，不允许手填 ID、动态标记、对象或 JSON 绕过。当前通用公式／联动动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知请求明确未支持。人员、部门的关联字段及范围仍不能借其他动作写入；单位没有关联字段面板，也不因此新增该语义或开放真实默认单位目录配置。
 
 | 组件 | 来源与面板标准名 | 事实与限制 |
 | --- | --- | --- |

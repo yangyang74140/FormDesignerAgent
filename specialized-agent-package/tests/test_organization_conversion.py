@@ -84,8 +84,6 @@ class OrganizationModuleTests(unittest.TestCase):
                 self.assertNotIn(prop, rules.properties)
         self.assertNotIn("relatedField", REGISTRY._compose(DEFINITIONS["CorrespondenceUnit"]).properties)
 
-
-@unittest.skipUnless(all(name in COMPONENTS.PROPERTY_COMPONENTS for name in LABELS), "Main-agent registry integration pending")
 class OrganizationCompilerTests(unittest.TestCase):
     def ready(self, result):
         self.assertEqual(result["status"], "ready", result)
@@ -279,9 +277,8 @@ class OrganizationCompilerTests(unittest.TestCase):
                     context["capabilities"]["actions"] = ["form.set_formula"]
                     result = run([{"capability": "form.set_formula", "slots": {"payload": {
                         **target, "formula": {"formulaContent": "manual"}}}}], context, "form_actions")
-                    self.rejected(result, "CONFIGURATION_DEFERRED")
-                    self.assertIn("接口", result["summary"])
-                    self.assertIn(label, result["summary"])
+                    self.rejected(result, "UNSUPPORTED_CAPABILITY")
+                    self.assertEqual(result["status"], "unsupported")
 
     def test_raw_linkage_cannot_bypass_directory_configuration(self):
         for component, label in LABELS.items():
@@ -292,9 +289,8 @@ class OrganizationCompilerTests(unittest.TestCase):
                     context["capabilities"]["dataSources"] = {"test-only.organization-directory": {}}
                     result = run([{"capability": "form.upsert_linkage", "slots": {"payload": {
                         **target, "dataSourceId": "test-only.organization-directory"}}}], context, "form_actions")
-                    self.rejected(result, "CONFIGURATION_DEFERRED")
-                    self.assertIn("接口", result["summary"])
-                    self.assertIn(label, result["summary"])
+                    self.rejected(result, "UNSUPPORTED_CAPABILITY")
+                    self.assertEqual(result["status"], "unsupported")
 
     def test_query_compound_storage_and_partial_existence(self):
         context = fixture("DepartmentSelect")
@@ -352,58 +348,6 @@ class OrganizationCompilerTests(unittest.TestCase):
             self.rejected(run([change("orgType", "invented")], fixture(component)), "UNSUPPORTED_PROPERTY")
         self.assertEqual(len(COMPONENTS.FLOW_COMPONENTS), 10)
 
-
-@unittest.skipUnless(all(name in COMPONENTS.PROPERTY_COMPONENTS for name in LABELS), "Main-agent registry integration pending")
-class OrganizationPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_add_approver_uses_personnel_component_without_business_clarification(self):
-        host = blank_context()
-        host["canvas"]["isBlank"] = False
-        host["currentSchema"]["fields"] = [{"id": "existing", "componentName": "Input",
-                                             "props": {"label": "姓名", "name": "name"}}]
-        host["capabilities"]["components"]["PersonSelect"] = {
-            "create": {"writableProps": ["label", "name", "required", "placeholder"]}}
-        context = SimpleNamespace(inputs="新增审批人，组件类型为人员类型", context=host,
-                                  event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-        async def generate(**kwargs):
-            capabilities = load_compiler_module("proposal").proposal_capabilities(host)
-            field = next(item for item in capabilities if item["capability"] == "form.field.define")
-            self.assertIn("PersonSelect", field["slots_schema"]["properties"]["component_name"]["enum"])
-            return kwargs["compiler"]({"plan_items": [
-                {"capability": "proposal.begin", "slots": {"result_kind": "form_fields", "mode": "append",
-                                                           "request_intent": "field_change"}},
-                {"capability": "form.field.define", "slots": {"client_ref": "approver", "name": "approver",
-                    "label": "审批人", "component_name": "PersonSelect"}},
-            ]}, None)
-        context.native_capability = SimpleNamespace(generate=generate)
-        result = await self.agent.generate_form_proposal(context)
-        self.assertEqual(set(result["output"]), {"form_proposal"})
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        assert_action_draft(self, proposal, "shared.form-change-confirm")
-        self.assertEqual(proposal["actions"][0]["payload"]["componentName"], "PersonSelect")
-        self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], "审批人")
-        self.assertEqual(proposal["actions"][0]["payload"]["target"], {"kind": "root", "index": 1})
-        context.clarification.request.assert_not_awaited()
-        self.assertEqual([node["id"] for node in host["currentSchema"]["fields"]], ["existing"])
-
-    async def test_native_input_receives_standard_names_and_unique_output(self):
-        context = SimpleNamespace(inputs="人员选择关闭单选并换行显示", context=fixture(), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-        async def generate(**kwargs):
-            self.assertEqual(kwargs["input_data"]["user_input"], context.inputs)
-            names = kwargs["input_data"]["host_context"]["capabilities"]["components"]["PersonSelect"]["properties"]
-            self.assertEqual(names["multiple"]["label"], "开启单选")
-            self.assertEqual(names["multipleContentDisplay"]["options"], [{"value": "wrap", "label": "换行显示"}, {"value": "space", "label": "空格分隔显示"}])
-            return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, change("multipleContentDisplay", "wrap")]}, None)
-        context.native_capability = SimpleNamespace(generate=generate)
-        result = await self.agent.generate_form_proposal(context)
-        self.assertEqual(set(result["output"]), {"form_proposal"})
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["actions"][0]["payload"]["property"], "multipleContentDisplay")
 
 
 if __name__ == "__main__":

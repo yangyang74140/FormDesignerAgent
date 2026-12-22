@@ -11,8 +11,9 @@ from .components.definitions._shared.choice import resolve_default_option
 from .components.definitions.NumberPicker import RANGE_PANEL_PROPERTIES, range_panel_values
 from .components.validation import Rejected, validate_schema
 from .creation import creation_availability, requires_name
+from .field_conflicts import resolve_creations, resolve_custom, resolve_revision, set_entries
 from .generation_trace import traced_generate, traced_step
-from .guidance import FORM_CREATION_OPTIONS, form_creation_fingerprint, has_no_form
+from .guidance import form_creation_fingerprint, is_empty_canvas
 from .host import node_index
 from .model_context import CONVERSATION_CONTEXT_RULE, model_host_context, requirement_context
 from .modes import CapabilityUnavailable
@@ -28,8 +29,7 @@ from .attachment_evidence import (evidence_is_incomplete, evidence_scope_questio
 from .document_requirements import (DOCUMENT_REQUIREMENTS_RULE, document_evidence_packet, document_source_schema,
                                     evidence_has_explicit_gap, evidence_has_messages,
                                     explicitly_references_document_or_image, requests_document_evidence)
-from .component_json_source import (freeze_attachment_source, frozen_json_source,
-                                    validate_planned_json_source)
+from .component_json_source import freeze_attachment_source, frozen_json_source
 
 MAX_GROUPS = 8
 MAX_REQUIREMENT_ROUNDS = 10
@@ -47,21 +47,44 @@ _CLARIFICATION_RULE = (
     "仅有确定的能力缺失且没有业务歧义时记录unsupported；可独立完成的其他需求继续生成待确认提案，不询问授权、内部标识或无效的执行确认。"
 )
 _MOVEMENT_RULE = (
-    "已有字段移动使用form.move_component，源和锚点必须来自本轮真实画布，且源canMove=true、动作获准；不删除重建，不修改身份、绑定或其他配置。"
+    "已有字段移动使用form.move_component，源和锚点必须来自本轮真实画布，且源canMove=true、动作获准；不删除重建，移动本身不修改身份、绑定或其他配置。"
     "表单最后指整个画布所有组件之后（包括按钮、说明），target={kind:root}不带index；前后为relative、anchorNodeId、before/after。"
-    "新增并定位只生成add到目标位置，规划在slots.target保留明确root或relative位置，不生成移动尚不存在节点的动作；新增名称或类型不全先业务补齐，最终仍须点击应用，未创建。"
+    "明确移动要求不能自行判为无变更，是否无需移动由完整快照编译器判断。"
+    "新增并定位只新增到目标位置，不移动尚不存在的节点；新增名称或类型不全先业务补齐，最终仍须点击应用，未创建。"
     "仅要求移动但画布找不到字段时，先问是否新增及补齐，不改选其他字段、不声称已创建；未应用草稿新增字段改位置仍续改原add.target并待应用。"
     "已有字段纯移动由实时消费端在真实宿主复验后直接执行；混合新增或其他修改仍整批确认。"
-    "Agent只说明已准备或无需移动，不能提前说已经移动/创建/保存，成功由真实宿主回执总结。"
-    "同一字段移动并修改属性规划为一个form_actions项，properties列真实语义属性；片段中移动用原动作、属性用form.property.change，整批form_changes。"
+    "生成阶段只简洁表达待移动意图，不提前声称已移动；收到真实applied回执后，简洁准确地说明实际完成结果，避免重复解释提案准备、执行过程和无关状态，不能声称已保存。"
+    "多字段按最终位置而非动作顺序说明，去向相同且相邻的合并，去向不同的分别说明。"
 )
+_MOVE_PLAN_RULE = (
+    "规划只用本轮host_index的真实节点，示例不提供身份或授权。已有字段移动用operation=form_actions、capability=form.move_component，"
+    "node_id取源nodeId，label与component_name保留当前标题与类型。每项requirements写清移动位置和全部其他要求。"
+    "新增定位或移动的统一位置仅放在顶层slots.target，不能给items成员添加target；位置不是语义属性。"
+    "纯移动properties和confirmed均为空数组。同一字段同时改标题时只规划一个可执行项，properties列label，confirmed用property=label、value为新标题。"
+)
+_MOVE_FRAGMENT_RULE = (
+    "移动工作项的currentSchema.fields保留完整根节点顺序，非当前项只展示轻量身份摘要，不授予其修改权限。"
+    "明确移动必须生成form.move_component，slots.payload包含真实nodeId和target，不能自行用proposal.no_change省略动作。"
+    "同一字段还要求修改属性时，在同一组另列form.property.change，不把属性写入移动动作。"
+)
+_MOVE_PLAN_EXAMPLE = {
+    "input": "示例画布中姓名是可移动且可改标题的Input，nodeId为example_field。将姓名移动到最后并改名为学生姓名。",
+    "output": {"capability": "form.work.plan", "slots": {
+        "summary": "将姓名移至表单最后并改为学生姓名。", "request_intent": "field_change", "mode": "append",
+        "clarification_required": False, "target": {"kind": "root"}, "items": [{
+            "operation": "form_actions", "capability": "form.move_component", "node_id": "example_field",
+            "label": "姓名", "component_name": "Input", "requirements": "将姓名移至所有组件之后并改名为学生姓名。",
+            "properties": ["label"], "confirmed": [{"property": "label", "value": "学生姓名"}],
+        }],
+    }},
+}
 _INDEPENDENT_REQUIREMENTS_RULE = (
     "将可独立完成的需求与未支持需求分别规划并保留，不因同一字段的一个能力缺失否决其他独立修改。"
     "例如“总体满意度移到最后，且标题叫满意度”：若移动未授权，仍为标题生成待确认提案，"
     "另用operation=unsupported、independent=true记录移动及真实原因，不再要求用户先接受只改名。"
     "independent用于可独立排除的能力缺失项及component_issues中的独立组件规划问题；用户明确要求两项必须同时成立、创建字段的必要约束、"
     "复合配置、引用依赖、附件完整性或安全校验失败不能拆开，不得用删除重建绕过移动或身份限制。"
-    "未纳入项必须在最终summary及diagnostics明确说明；可交付动作仍整批校验。含未纳入诊断、新增或其他修改时等待最终应用确认；完整纯移动仅由实时宿主复验后执行，Agent不应用或保存。"
+    "未纳入项与原因由Python汇总说明；可交付动作仍整批校验。含未纳入诊断、新增或其他修改时等待最终应用确认；完整纯移动仅由实时宿主复验后执行，Agent不应用或保存。"
 )
 _COMPONENT_PLANNING_RULE = (
     "组件规划中的局部不确定性不阻塞其他独立字段。无法确定具体组件、无法映射已登记类型或"
@@ -187,6 +210,69 @@ def _completed(data, summary="已保存内部组件工作检查点。"):
     return {"status": "completed", "output": _budget(data), "summary": summary}
 
 
+def _work_summary(previous, updated):
+    previous_items = {item["itemId"]: item for item in previous.get("items", [])}
+    changed = None
+    for item in updated.get("items", []):
+        before = previous_items.get(item["itemId"])
+        if before is not None and any(item.get(key) != before.get(key)
+                                      for key in ("completedGroups", "status", "operation")):
+            changed = item
+            break
+    pending = updated.get("pending")
+    if changed is None and isinstance(pending, Mapping):
+        index = pending.get("component")
+        items = updated.get("items", [])
+        changed = items[index] if isinstance(index, int) and 0 <= index < len(items) else None
+    label = changed.get("label") if isinstance(changed, Mapping) else None
+    operation = changed.get("operation") if isinstance(changed, Mapping) else None
+    if operation == "form_config":
+        return "已整理表单整体设置；尚未修改画布。"
+    if not label:
+        return "已整理本次表单变更；尚未修改画布。"
+    if operation == "create":
+        return f'已整理“{label}”字段配置；尚未创建。'
+    if operation == "form_actions" and changed.get("capability") == "form.move_component":
+        return f'正在处理“{label}”字段的位置调整。'
+    if operation == "form_actions" and changed.get("capability") == "form.remove_component":
+        return f'已整理“{label}”字段的删除方案；尚未删除。'
+    if operation == "form_actions" and changed.get("capability") == "form.convert_component":
+        return f'已整理“{label}”字段的类型调整；尚未修改画布。'
+    if operation == "property_undo":
+        return f'已整理“{label}”字段的撤销请求；尚未执行。'
+    if operation == "no_change":
+        return "当前无需修改表单。"
+    if operation == "unsupported":
+        return f'“{label}”字段的部分要求暂不支持；画布未修改。'
+    if operation == "property_query":
+        return f'已读取“{label}”字段的当前配置。'
+    if operation == "component_description":
+        return f'已整理“{label}”组件的配置说明。'
+    return f'已整理“{label}”字段的本次配置；尚未修改画布。'
+
+
+def _proposal_progress_summary(proposal):
+    status = proposal.get("status")
+    summary = proposal.get("summary") or ""
+    actions = proposal.get("actions") if isinstance(proposal.get("actions"), list) else []
+    if status == "ready":
+        if actions and all(isinstance(action, Mapping) and action.get("action") == "form.move_component"
+                           for action in actions):
+            return summary.strip()
+        if actions:
+            return f"方案已通过检查，等待确认应用：{summary}"
+        return f"结果已准备：{summary}".strip()
+    if status == "needs_clarification":
+        question = proposal.get("question")
+        detail = question if isinstance(question, str) and question else summary
+        return f"还需要补充信息：{detail} 画布未修改。".strip()
+    if status == "unsupported":
+        return f"{summary} 画布未修改。".strip()
+    if status == "no_change":
+        return summary or "当前无需修改表单。"
+    return "方案检查未完成；尚未修改画布或保存。"
+
+
 class _RoundLimit(ValueError):
     pass
 
@@ -237,8 +323,12 @@ class _UnknownPlanProperties(ValueError):
 
 class _UndeclaredSlots(ValueError):
     def __init__(self, path, unknown, allowed):
-        super().__init__(f"生成结果中有{len(unknown)}项配置不符合当前组件的结构要求；"
-                         "具体位置已记录诊断，未省略配置或生成部分表单。")
+        summary = (f"生成结果中有{len(unknown)}项配置不符合当前组件的结构要求；"
+                   "具体位置已记录诊断，未省略配置或生成部分表单。")
+        if isinstance(path, str) and path.startswith("form.work.plan.slots"):
+            summary = f"{summary} 位置：{path}。"
+            path = "$" + path[len("form.work.plan.slots"):]
+        super().__init__(summary)
         self.diagnostic = {"code": "FORM_COMPONENT_IR_SLOTS_INVALID", "validationRevision": "ir-slots.v1",
             "path": path, "unknownSlotCount": len(unknown), "allowedSlots": sorted(allowed)}
 
@@ -594,6 +684,8 @@ def _normalize_planned_option_default(item, node):
 def _canonical_item(value, host, index, *, defer_unknown=False):
     item = deepcopy(value)
     _normalize_creation_identity(item)
+    if item["operation"] == "form_actions" and item.get("capability") == "form.add_component":
+        raise ValueError("新增字段必须通过新增组件规划及同名检查。")
     if item.get("independent") and item["operation"] != "unsupported":
         raise ValueError("仅独立的未支持需求可标记independent，不能借此放宽可执行组件校验。")
     nodes = node_index(host.get("currentSchema", {}))
@@ -680,7 +772,7 @@ def _blocked_document_plan(host, user_input, evidence, summary, code):
 
 def _inherit_pending_blank_form(slots, host, source_key, document_evidence):
     if (slots.get("base_proposal_id") or source_key or document_evidence is not None
-            or slots.get("request_intent") != "field_change" or not has_no_form(host)):
+            or slots.get("request_intent") != "field_change" or not is_empty_canvas(host)):
         return
     items = slots.get("items")
     if not isinstance(items, list) or not items or any(
@@ -700,8 +792,9 @@ def _inherit_pending_blank_form(slots, host, source_key, document_evidence):
 
 
 def _freeze_plan(slots, host, user_input, document_evidence=None, *,
-                 previous_document_source=None, clarification_history=(), attachment_evidence=None):
-    _shape(slots, _PLAN_SCHEMA)
+                 previous_document_source=None, previous_json_source=None, json_clarification_answer=None,
+                 clarification_history=(), attachment_evidence=None):
+    _shape(slots, _PLAN_SCHEMA, path="form.work.plan.slots")
     slots = deepcopy(slots)
     previous_plan = user_input.get("previous_plan", {}) if isinstance(user_input, Mapping) else {}
     if isinstance(previous_plan, Mapping) and previous_plan.get("require_all_components") is True:
@@ -832,12 +925,14 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
             if attachment_evidence is None:
                 raise ValueError("JSON 字段只能来自本轮实际提供并冻结的附件材料。")
             validate_evidence_json_source(slots[source_key], attachment_evidence)
-        validate_planned_json_source(slots[source_key], user_input, defer_component_resolution=True)
     if source_key and any(item.get("independent") for item in slots["items"]):
         raise ValueError("附件材料须完整处理，不能独立排除其中要求后交付部分草稿。")
     if source_key:
         attachment = freeze_attachment_source("excel" if source_key == "excel_source" else "json",
-                                              slots[source_key], host, defer_component_resolution=True)
+                                              slots[source_key], host, original_input=user_input,
+                                              previous_source=previous_json_source,
+                                              clarification_answer=json_clarification_answer,
+                                              defer_component_resolution=True)
         requirements, ir = attachment["requirements"], attachment["ir"]
         component_issues.extend(requirements.get("component_issues", []))
         if requirements["status"] != "ready":
@@ -909,7 +1004,8 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
     return _budget(data)
 
 
-async def _plan(context, domain_rule, *, previous_document_source=None, clarification_history=()):
+async def _plan(context, domain_rule, *, previous_document_source=None, previous_json_source=None,
+                json_clarification_answer=None, clarification_history=()):
     raw_user_input = context.inputs
     host, user_input = normalize_host_context(context), _original(raw_user_input)
     if isinstance(user_input, Mapping) and "resume_component_workflow" in user_input:
@@ -1040,11 +1136,8 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
             while isinstance(material, Mapping):
                 if "excel_source" in material and "excel_source" not in ir["slots"]:
                     raise ValueError("已冻结的XLSX材料不能遗漏后改成普通生成。")
-                if "json_source" in material:
-                    if "json_source" not in ir["slots"]:
-                        raise ValueError("已冻结的JSON材料不能遗漏后改成普通生成。")
-                    from .component_json_source import assert_frozen_json_source
-                    assert_frozen_json_source(user_input, ir["slots"]["json_source"], defer_component_resolution=True)
+                if "json_source" in material and "json_source" not in ir["slots"]:
+                    raise ValueError("已冻结的JSON材料不能遗漏后改成普通生成。")
                 if "document_evidence" in material and document_evidence is None:
                     raise ValueError("已冻结的文档解析证据不能遗漏后改成普通字段生成。")
                 material = material.get("original_request", material.get("user_input"))
@@ -1054,7 +1147,8 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
                 raise ValueError("规划期间画布或授权发生变化，请基于最新上下文重新发起。")
             frozen = _freeze_plan(ir["slots"], host, user_input,
                 document_evidence=(document_evidence if "document_source" in ir["slots"] else None),
-                previous_document_source=previous_document_source, clarification_history=clarification_history,
+                previous_document_source=previous_document_source, previous_json_source=previous_json_source,
+                json_clarification_answer=json_clarification_answer, clarification_history=clarification_history,
                 attachment_evidence=document_evidence)
             if document_evidence is not None and "document_source" not in ir["slots"]:
                 frozen["attachmentEvidence"] = deepcopy(document_evidence)
@@ -1064,7 +1158,9 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
                 frozen["terminalIR"] = _document_terminal_ir(diagnostic[1], diagnostic[0])
             frozen["hostFingerprint"] = fingerprint
             frozen["snapshotBinding"] = _fingerprint(context, binding=True)
-            return _completed(frozen, "已规划组件顺序及稳定工作标识，尚未写入画布。")
+            summary = ("已整理本次表单需求；尚未修改画布。" if not frozen.get("question")
+                       else "已发现需要补充确认的信息；尚未修改画布。")
+            return _completed(frozen, summary)
         except (Rejected, CapabilityUnavailable, ValueError, KeyError, TypeError) as error:
             return _failed(error, "component_work_plan_invalid")
 
@@ -1089,21 +1185,26 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
         planner_input.pop("document_evidence", None)
         planner_input.pop("attachment_evidence", None)
         planner_input.pop("evidence_scope_pending", None)
+    host_index = requirement_context(host)
+    show_move_example = (document_evidence is None and not has_other_attachment_source
+                         and "form.move_component" in host_index["supportedActions"]
+                         and any(node.get("policy", {}).get("canMove") is True for node in host_index["nodes"]))
     result = _envelope(await traced_generate(context, purpose="work_plan", output_type="internal",
         include_conversation_context=True,
-        task=domain_rule + "规划当前需求的组件骨架、顺序及完整要求，不生成最终动作或提案。"
+        task=domain_rule + "规划当前需求的组件骨架、顺序及完整要求，不生成执行动作或提案。"
              "引用XLSX时必须把平台原生解析的完整选定表头、行列和来源转录到excel_source，"
              "允许items为空，由Python提取字段；不能用普通骨架规则跳过材料转录。"
              "document_evidence存在时，先按实际材料转换成唯一受控来源："
              "表格用excel_source，完整字段定义JSON用json_source，文档或图片用document_source.fields；"
              "文档中的业务JSON不是字段定义JSON，不直接导入或作为最终提案。",
-        input_data={"user_input": planner_input, "host_index": requirement_context(host),
+        examples=[deepcopy(_MOVE_PLAN_EXAMPLE)] if show_move_example else [],
+        input_data={"user_input": planner_input, "host_index": host_index,
                     **({"document_evidence": deepcopy(document_evidence)} if document_evidence is not None else {})},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": plan_schema}], compiler=compiler,
         prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
-            _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE, _CONVERSION_WORK_RULE, REVISION_RULE,
-            EXCEL_MATERIAL_RULE,
+            _MOVEMENT_RULE, _MOVE_PLAN_RULE, _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE,
+            _CONVERSION_WORK_RULE, REVISION_RULE, EXCEL_MATERIAL_RULE,
             "只输出form.work.plan及其slots，包含summary/request_intent/mode/items/clarification_required；附件需求仅填写本次slots_schema提供的excel_source、json_source或document_source，有证据时必须且只能选择一种；未提供document_source时不得从历史或文件卡片猜测文档字段。明确表单名保留在可选title。普通需求items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。来源由Python提取时items可为空，不重复生成字段；仅有业务问题时也可为空，但必须填写真实question。既无来源又无业务问题时items至少包含一项，不能只返回执行计划。不能输出schema/actions或执行任何写入。",
             "已核对的用户粘贴材料按普通items规划，不生成document_source或伪造平台coverage；"
             "只有本次提供document_evidence且菜单包含document_source时才使用文档来源。"
@@ -1117,17 +1218,18 @@ async def _plan(context, domain_rule, *, previous_document_source=None, clarific
             "仅独立组件规划不确定时写component_issues，不设置全局澄清问题。"
             "例如“会话”是否原意为“绘画”不能擅自纠正，应原生询问，即使同批选项增删暂不支持。"
             "已知答案不重复询问，不把正常最终确认应用当作业务缺口；仅场景推荐使用scenario_options。",
-            "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；items不承载最终字段值。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，同一组件的可执行要求仍放一项；可独立排除的未支持需求另列unsupported且independent=true，可引用同一node_id，但不能重复可执行节点。",
+            "按原请求顺序每个新增或已有组件一项，复杂组件的全部要求放同一项；已明确的语义属性值记入该项confirmed，不拼装最终字段。operation为create/property_changes/form_actions/property_query/property_undo/component_description/form_config/unsupported/no_change。properties逐项列出本次需要生成的语义键，不把仅保持不变的配置列为写入，同一组件的可执行要求仍放一项；可独立排除的未支持需求另列unsupported且independent=true，可引用同一node_id，但不能重复可执行节点。",
+            "删除已有画布字段用operation=form_actions、capability=form.remove_component，保留索引中的原始label和component_name。纯删除的properties和confirmed均为空数组；目标有歧义时node_id填null，不能按选中项猜测。移除未应用建议只续改草稿。",
             "用户明确要求对多个已有字段统一设置必填时，每个目标字段都规划为property_changes并列出required，包括尚未确认支持性的目标；Python解析真实节点后逐字段检查。不得因单个字段不支持、被锁定或缺少本轮授权而把整批标为unsupported，也不得为这些字段绕过授权生成动作。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
             "用户承接、修改或移除未应用提案建议时，base_proposal_id选择host_index.proposalDraft的真实proposalId；items只列本次相关要求和需要读取的规则，未修改动作由Python保留。若真实画布为空、存在有效pending的replace_empty_form草稿，且用户按field_change继续新增字段，必须按该完整草稿追加，不再询问是否准备空白表单；Python会在此严格条件下补绑基准，确保最终保留原动作并合入新增动作。明确新建另一张表单时request_intent=form_creation，不消费无关草稿。仅问这份提案有哪些字段、拟配置或选择理由时，同样选择该基准，items仅用no_change，request_intent=other，由后续只读步骤结合完整草稿回答，requirements保留用户问题而不是猜测答案；不是component_description或property_query。泛问组件规则仍用component_description且不选基准；问当前画布值仍用property_query，不把未应用值当作当前值。草稿新增节点仍不是画布已有节点，node_id填null，不把clientRef或actionId放入node_id；模式继承完整草稿。新需求、纯规则说明或修改已应用画布时省略base_proposal_id，不消费无关草稿。",
             "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。已有属性的面板选项使用已登记的真实value，不能把中文label当编码；描述显示方式平铺=text、问号=icon，不猜未登记映射。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property优先使用propertyIndex中的正式语义键，也可保留准确的面板名称或已登记别名，由Python按当前组件规则归一；新增或转换目标不在画布而未加载索引时，保留完整业务要求并在后续加载目标规则，不据此拒绝，不猜内部叶子键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements保留工作项完整要求；仅将模型明确标记为独立的unsupported需求从可执行项中分离，原文和独立拒绝项共同保留全部要求，不因能力不足静默删除。创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config，不能扫写全部字段。",
             "已有数字字段的最小值、最大值及对应开关、提示是一项numericRange，properties只列numericRange。confirmed可用minEnable/min/minMessage/maxEnable/max/maxMessage记录明确的子项值，这些不是独立修改权限；不要把只改一侧的部分范围冻结为整个范围。",
             "已有单选/多选字段设置默认值时，confirmed保留用户实际说出的选项名称或明确保存值；单选是字符串，多选是字符串数组。规划索引不含选项，不把名称猜成编码或序号。选项未同时修改时，Python基于绑定字段的真实选项解析后再冻结。",
-            "无表单仍按用户原意给request_intent。仅字段操作=field_change，后续先原生确认才准备草稿；form_creation不需重复场景确认。用途或字段范围未定可填question并保留完整已知要求，由独立回答解释步骤补齐计划，不把平台task_plan当成用户要求。",
+            "设计器内始终已有表单；currentSchema.fields为空表示空画布上的表单，不再询问是否准备表单。按原始业务意图区分整表推荐form_creation和局部增删改field_change，不依赖画布或最终动作。没有真实修改目标时说明或询问目标，不改成新增。整表推荐和字段新增遇到同标题仍完整列为create，保留明确配置，由Python接入原生同名字段澄清。用途或字段范围未定可填question并保留完整已知要求，不把平台task_plan当成用户要求。",
             "重新解释业务回答时，user_input.previous_plan是此前真实规划，不是新的用户要求。只按当前问题和累计回答补齐或调整待新增字段；用户明确要求保留文本写法时，可将此前规划的日期、数字等待新增类型改为本轮授权的文本类型。未涉及的字段、顺序和明确配置保留，数据库字段名称name不改写；已有节点不能借澄清切换身份、类型或改成删除重建。document_source也须遵守同一规则，保留原始证据与未涉及字段。",
             "XLSX必须用excel_source严格复用本轮平台原生解析的真实SOURCE_SCHEMA材料；JSON必须用json_source严格复用本轮平台原生解析的完整JSON文本，不读本地文件或虚构附件。两种来源互斥，已冻结材料不能遗漏或改写。字段说明表保留全部表头/字段行/选项原编码/明确必填，数据表完整表头作候选且最多5行样本只辅助类型，不据样本猜必填、选项、默认值。JSON仅支持已登记的字段子集；内容不完整或含未知配置整批阻断。仅独立组件的类型未登记或不唯一时保留真实原文，由Python记录component_issues，不把整份来源标成unsupported或猜测替代类型。JSON嵌套结构仅在用户明确确认后可提取为平级字段，并保留原始JSON内容。范围未定或材料缺失不能忽略附件走普通生成。多表顺序、子表展平确认、按钮来源name限制保持，字段数量按完整选定材料决定。",
-            *(["仅选择document_source时适用以下转换规则：" + DOCUMENT_REQUIREMENTS_RULE]
+            *( ["仅选择document_source时适用以下转换规则：" + DOCUMENT_REQUIREMENTS_RULE]
               if document_evidence is not None and "document_source" in plan_schema["properties"] else []),
             "文档澄清回答明确只导入所列基础字段、其余暂不导入时，按该范围完整生成，不继续用已排除的签字、工作交接等要求否决已选字段。"
             "previous_plan.document_source保留此前完整提取，fields仅列本次保留字段，排除项在excluded_requirements逐项写{requirement,clarification_answer}；"
@@ -1165,7 +1267,19 @@ def _native_answer(answer):
     value = {key: _answer_value(answer, key) for key in ("kind", "text", "selected_option_id", "answers")
              if _answer_value(answer, key) is not None}
     if "answers" in value:
-        value["answers"] = {key: _native_answer(child) for key, child in value["answers"].items()}
+        children = value["answers"]
+        if isinstance(children, Mapping):
+            pairs = children.items()
+        elif isinstance(children, list):
+            pairs = ((_answer_value(child, "question_id"), child) for child in children)
+        else:
+            raise ValueError("题组回答格式无效。")
+        normalized = {}
+        for key, child in pairs:
+            if not isinstance(key, str) or not key.strip() or key in normalized or not _answer_value(child, "kind"):
+                raise ValueError("题组回答缺少有效题号、类型或含重复题号。")
+            normalized[key] = _native_answer(child)
+        value["answers"] = normalized
     return _json(value)
 
 
@@ -1211,7 +1325,7 @@ class _Questions:
             return saved
         request = getattr(getattr(self.context, "clarification", None), "request_group", None)
         if not callable(request):
-            raise ValueError("当前平台缺少原生题组能力，不能降级拆开同题字段标题和类型。")
+            raise ValueError("当前平台缺少原生题组能力，不能跳过字段澄清。")
         runtime = getattr(self.context, "_work_checkpoint", None)
         answer = await runtime.ask("request_group", request, **kwargs) if runtime else await request(**kwargs)
         self.check()
@@ -1219,6 +1333,7 @@ class _Questions:
             raise _Stop("cancelled")
         if _answer_value(answer, "kind") == "exhausted":
             raise _Stop("paused")
+        answer = _native_answer(answer)
         self.remember(kwargs, answer)
         return answer
 
@@ -1238,16 +1353,6 @@ async def _preflight(context):
         if data.get("halt") or data.get("terminalIR"):
             return _completed(data, "无需处理前置问题。")
         facade = _Questions(context, data["hostFingerprint"], data.setdefault("preflightAnswers", {}))
-        if (not data.get("base_proposal_id") and has_no_form(host)
-                and data["request_intent"] == "field_change" and not data.get("form_creation_confirmed")):
-            answer = await facade.request(key="component_work:form_creation", question="当前还没有表单。是否先准备包含本次字段需求的表单草稿？",
-                options=deepcopy(FORM_CREATION_OPTIONS), allow_free_text=False, max_rounds=128)
-            if _answer_value(answer, "selected_option_id") == "cancel":
-                raise _Stop("cancelled")
-            if _answer_value(answer, "selected_option_id") != "create-form":
-                raise ValueError("需要明确确认准备表单草稿，不能猜测同意。")
-            data["form_creation_confirmed"] = True
-            data["mode"] = "replace_empty_form"
         if data.get("question"):
             _check_requirement_budget(data)
             from .guidance import scenario_options
@@ -1313,6 +1418,7 @@ async def _preflight(context):
             item["node_id"], item["component_name"] = chosen["id"], chosen["componentName"]
             _normalize_planned_option_default(item, chosen)
             _group_item_properties(item)
+        await resolve_creations(facade, data, host, data["items"], "component_work:duplicates")
         _unique_targets(data["items"])
         required_items = [item for item in data["items"]
                           if item["operation"] == "property_changes" and "required" in item["properties"]]
@@ -1386,6 +1492,7 @@ async def _replan(context, domain_rule):
             original["previous_plan"]["document_source"] = deepcopy(data["documentSource"])
         result = await _plan(_PlanContext(context, original), domain_rule,
             previous_document_source=data.get("documentSource"),
+            previous_json_source=data.get("json_source"), json_clarification_answer=data.get("plan_answer"),
             clarification_history=data.get("clarificationHistory", []))
         if result.get("status") != "completed":
             return result
@@ -1396,10 +1503,6 @@ async def _replan(context, domain_rule):
             after = updated.get("json_source")
             if after is None:
                 raise ValueError("JSON回答解释不能丢弃已冻结来源材料。")
-            validate_planned_json_source(after, {"json_source": data["json_source"]},
-                                         previous_source=data["json_source"],
-                                         clarification_answer=data.get("plan_answer"),
-                                         defer_component_resolution=True)
         if data.get("excel_source"):
             before = data["excel_source"]
             after = updated.get("excel_source")
@@ -1487,7 +1590,8 @@ async def _replan(context, domain_rule):
                 item["status"] = "pending"
         updated["original_input"] = deepcopy(data["original_input"])
         updated["clarificationHistory"] = deepcopy(data.get("clarificationHistory", []))
-        updated["form_creation_confirmed"] = data.get("form_creation_confirmed", False)
+        if data["request_intent"] in {"field_change", "form_creation"}:
+            updated["request_intent"] = data["request_intent"]
         if updated.get("question"):
             _check_requirement_budget(updated)
         return _completed(updated, "已在独立步骤解释业务范围回答。")
@@ -1612,14 +1716,20 @@ def _scope(item, group, host):
     return scope
 
 
+def _may_move(item):
+    return item["operation"] == "form_actions" and item.get("capability") in (None, "form.move_component")
+
+
 def _visible_host(host, scope, item):
     visible = model_host_context(host, scope)
     target = item.get("target_component_name")
     if target in PROPERTY_COMPONENTS and target in visible["capabilities"]["components"]:
         visible["capabilities"]["components"][target]["propertyIndex"] = get_component_rules(target).property_name_index()
     allowed_nodes = set(scope["node_ids"])
-    visible["currentSchema"]["fields"] = [
-        node for node in visible["currentSchema"]["fields"] if node.get("id") in allowed_nodes]
+    # Movement needs the physical root order; out-of-scope nodes are already summaries.
+    if not _may_move(item):
+        visible["currentSchema"]["fields"] = [
+            node for node in visible["currentSchema"]["fields"] if node.get("id") in allowed_nodes]
     visible.pop("fieldClarificationComponents", None)
     visible["selection"] = {"nodeId": item["node_id"]} if item.get("node_id") else {}
     return visible
@@ -1657,6 +1767,9 @@ def _menu(item, group, host, group_index):
                 and rules.canonical_property(key) not in BASIC_PROPERTIES | set(semantic)}
             if group_index:
                 schema["properties"] = {"properties": schema["properties"]["properties"]}
+        elif entry["capability"] == "form.remove_component":
+            schema["properties"]["payload"]["description"] = (
+                "删除已有字段只写payload.nodeId，原样使用component_work.node_id字符串，不能转成数字或改用选中项。")
         elif entry["capability"] in {"form.property.change", "form.property.query"}:
             for key in ("node_label", "node_name", "use_selection"):
                 schema["properties"].pop(key, None)
@@ -1720,6 +1833,13 @@ def _clarification_entries(entries, schemas):
     return entries
 
 
+# Never echo arbitrary model keys (which can contain user data) in failure messages.
+_PLAN_DIAGNOSTIC_KEYS = frozenset(_PLAN_SCHEMA["properties"]) | frozenset(_ITEM_SCHEMA["properties"]) | {
+    "form", "work", "plan", "property", "value", "action", "actions", "actionId", "payload", "plan_items", "result_kind", "slots",
+    "nodeId", "componentName", "position", "index", "anchorNodeId", "kind", "draft_revision", "updates",
+}
+
+
 def _shape(value, schema, *, path="$"):
     """IR value slots are opaque until the whole-batch semantic compiler runs."""
     if not schema or not (set(schema) - {"description", "title"}):
@@ -1750,7 +1870,14 @@ def _shape(value, schema, *, path="$"):
         if set(schema.get("required", [])) - set(value):
             raise ValueError("片段缺少当前能力必填槽位。")
         if schema.get("additionalProperties") is False and set(value) - set(properties):
-            raise _UndeclaredSlots(path, set(value) - set(properties), properties)
+            unknown = set(value) - set(properties)
+            key = next(key for key in value if key in unknown)
+            safe_path = all(segment in _PLAN_DIAGNOSTIC_KEYS or segment.isdigit()
+                            for segment in path.replace("[", ".").replace("]", "").split("."))
+            location = f"{path}.{key}" if safe_path and key in _PLAN_DIAGNOSTIC_KEYS else path
+            if not safe_path:
+                location = path.rsplit(".", 1)[0]
+            raise _UndeclaredSlots(location, unknown, properties)
         for key, child in value.items():
             if key in properties:
                 _shape(child, properties[key], path=f"{path}.{key}")
@@ -2073,6 +2200,10 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                     normalized.setdefault(prop, deepcopy(value))
                 payload["props"] = normalized
                 seen.update(normalized)
+            elif capability == "form.update_component":
+                seen.update(_item_property(item, prop) for prop in slots["payload"].get("changes", {}))
+            elif capability == "form.update_component_options" and "options" in slots["payload"]:
+                seen.add("options")
     missing = set(group) - seen
     if item["operation"] == "create" and group_index == 0:
         if item["component_name"] in OPTION_COMPONENTS:
@@ -2097,8 +2228,8 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
     if item.get("target_component_name"):
         from .conversion import CONVERSION_QUESTIONS
         missing.difference_update(CONVERSION_QUESTIONS.get(item["target_component_name"], {}))
-    if not states and missing and (item["operation"] in {"create", "property_changes", "property_query", "form_config"}
-                                  or item.get("target_component_name")):
+    if not states and missing and item["operation"] in {
+            "create", "property_changes", "property_query", "form_config", "form_actions"}:
         raise _FragmentMissing(item, group_index, missing, seen)
     if (not states and item["operation"] == "form_actions" and item.get("capability")
             and not any(entry["capability"] == item["capability"] for entry in entries)):
@@ -2234,6 +2365,12 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                 "capability": "proposal." + item["operation"], "slots": {"summary": item["requirements"],
                 **({"code": "UNSUPPORTED_COMPONENT_REQUIREMENT"} if item["operation"] == "unsupported" else {})}}]}
             return _completed(data)
+        if item.get("duplicateDecision") and item["operation"] == "property_changes":
+            known = _known_values(item)
+            if group and all(prop in known for prop in group):
+                entries = set_entries(item["node_id"], {prop: known[prop] for prop in group})
+                data["pending"] = _make_pending(item, component_index, group_index, entries, host)
+                return _completed(data, "已整理同名字段的明确配置，等待校验。")
         if "seed" in item:
             seed = deepcopy(item["seed"])
             seed.pop("client_ref", None)
@@ -2246,11 +2383,6 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                                "entries": [{"capability": "form.field.define", "slots": seed}]}
             return _completed(data, "已从冻结的真实XLSX需求读取当前组件配置。")
         menu, scope = _menu(item, group, host, group_index)
-        visible = _visible_host(host, scope, item)
-        from .property_generation import property_generation_request
-        property_scope = {**scope, "proposal_kinds": ["property_changes"]}
-        property_request = property_generation_request(host, property_scope, data["original_input"], domain_rule,
-            component_group=True) if item["operation"] == "property_changes" else None
 
         def compiler(ir, _context):
             try:
@@ -2291,7 +2423,19 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                                             groupIndex=group_index)
                 return _failed(error, "component_fragment_scope_mismatch")
 
-        request = dict(purpose="component_generation", request_profile="existing_properties" if property_request else "general",
+        if (item["operation"] == "form_actions" and item.get("capability") == "form.remove_component"
+                and not group and not item.get("references")):
+            node_id = item["node_id"]
+            node = node_index(host["currentSchema"]).get(node_id)
+            if not node or (item["label"] and item["label"] != node.get("props", {}).get("label")):
+                raise ValueError("删除目标与当前画布字段不一致，不能改删其他字段。")
+            return compiler({"plan_items": [{"capability": item["capability"],
+                "slots": {"payload": {"nodeId": node_id}}}]}, None)
+
+        visible = _visible_host(host, scope, item)
+        from .property_generation import property_group_rules
+        property_rules = property_group_rules(scope, domain_rule) if item["operation"] == "property_changes" else []
+        request = dict(purpose="component_generation", request_profile="existing_properties" if property_rules else "general",
             include_conversation_context=True,
             task=domain_rule + "仅生成当前组件当前配置组的内部IR；每次独立处理一个组件，不重新生成整个表单。",
             input_data={"user_input": deepcopy(data["original_input"]), "component_work": {
@@ -2307,7 +2451,8 @@ async def _generate_group(context, component_index, group_index, domain_rule):
                 "clarification_history": deepcopy(data.get("clarificationHistory", []))},
             allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
             compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
-                *(property_request["prompt_rules"] if property_request else []),
+                *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
+                *property_rules,
                 _CONVERSION_WORK_RULE,
                 "新增使用当前组件create及form.field.define授权，不使用已有字段properties授权，也不要求画布先有该组件。不能把没有原始form.add_component菜单说成组件不可用；真实不支持的属性或值须给出具体约束原因，不冒充组件缺失。",
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。完整原文用于保留约束，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
@@ -2361,7 +2506,7 @@ async def _collect_field(facade, data, item, field, host):
         if field.get("name") not in (None, explicit_name):
             raise ValueError("生成片段不能改写用户明确的数据库字段名称。")
         field["name"] = explicit_name
-    for slot in ("label", "component_name", "options", "required", "placeholder"):
+    for slot in ("label", "component_name", "options"):
         if slot != "options" and (slot in field or slot in field.get("props", {}) or slot in field.get("properties", {})):
             continue
         if slot == "options":
@@ -2374,28 +2519,16 @@ async def _collect_field(facade, data, item, field, host):
                 continue
             except ValueError:
                 pass
-        if slot in {"required", "placeholder"}:
-            if not (has_no_form(host) and data["request_intent"] == "field_change"):
-                continue
-            from .host import writable_props
-            if slot not in writable_props(field["component_name"], host["capabilities"], creation=True, context=host):
-                continue
         error = ""
         for attempt in range(16):
             question, options = _question(field, slot, components)
-            if slot in {"required", "placeholder"}:
-                options.append({"id": "later", "label": "稍后手动编辑"})
             answer = await facade.request(key=f"{item['itemId']}:base:{slot}:r{attempt + 1}",
                 question=(error + "\n" if error else "") + question, options=options, allow_free_text=True, max_rounds=128)
-            if _answer_value(answer, "selected_option_id") == "later" and slot in {"required", "placeholder"}:
-                break
             selected = _answer_value(answer, "selected_option_id")
             text = _answer_value(answer, "text")
             if _answer_value(answer, "kind") == "selected":
                 if slot == "component_name" and selected in {option["id"] for option in options}:
                     text = selected.removeprefix("component:")
-                elif slot == "required" and selected in {"required:yes", "required:no"}:
-                    text = "是" if selected == "required:yes" else "否"
                 else:
                     raise ValueError("回答不属于当前字段的问题。")
             try:
@@ -2454,23 +2587,14 @@ def _component_ir(data, item, entries):
 
 
 async def _conversion_answer(facade, item, proposal, host):
-    from .components import get_component_rules
-    from .conversion import CONVERSION_QUESTIONS, conversion_definition
+    from .conversion_guidance import (conversion_answer_context, conversion_property_values,
+                                      defer_conversion_properties, set_conversion_property)
     from .field_property_questions import _collect
-    from .host import target_node_id
     from types import SimpleNamespace
 
     state = deepcopy(proposal["conversionGuidance"])
-    pending = state["pending"]
-    index, prop = pending["index"], pending["property"]
-    payload = state["ir"]["plan_items"][index]["slots"]["payload"]
-    component = payload.get("componentName", payload.get("targetComponentName"))
-    rules = get_component_rules(component)
+    index, prop, payload, component, rules, deferred = conversion_answer_context(state)
     optional = prop not in {"confirm", "label", "options"}
-    deferred = [prop]
-    for dependency in deferred:
-        deferred.extend(name for name, rule in rules.properties.items()
-                        if rule.prerequisite == dependency and name not in deferred)
 
     async def ask(**kwargs):
         options = list(kwargs.get("options") or [])
@@ -2508,36 +2632,15 @@ async def _conversion_answer(facade, item, proposal, host):
             else:
                 raise _Stop("incomplete")
         else:
-            definition = conversion_definition(component, prop, host)
-            schema = definition.get("valueSchema", definition.get("schema"))
-            if not isinstance(schema, dict):
-                raise ValueError("当前配置缺少真实值约束。")
-            values = [(entry["value"], entry["label"]) for entry in rules.property_metadata(prop).get("options", [])]
-            if prop in CONVERSION_QUESTIONS.get(component, {}):
-                values = []
-                for value in CONVERSION_QUESTIONS[component][prop]:
-                    try:
-                        validate_schema(value, schema)
-                        values.append((value, str(value)))
-                    except Rejected:
-                        pass
+            schema, values = conversion_property_values(component, prop, host)
             answered, value = await _collect(SimpleNamespace(request=ask), prefix, proposal["question"], schema, values)
             if not answered:
                 raise _Stop("cancelled")
-            props = payload.setdefault("props", {})
-            for key in list(props):
-                if rules.canonical_property(key) == prop:
-                    del props[key]
-            props[prop] = value
+            set_conversion_property(payload, rules, prop, value)
     except _Stop as stop:
         if stop.kind != "later":
             raise
-        node_id = target_node_id(payload, host)
-        state["deferred"].setdefault(node_id, []).extend(
-            name for name in deferred if name not in state["deferred"].get(node_id, []))
-        for key in list(payload.setdefault("props", {})):
-            if rules.canonical_property(key) in deferred:
-                del payload["props"][key]
+        defer_conversion_properties(state, payload, rules, deferred, host)
     return state
 
 
@@ -2607,7 +2710,6 @@ async def _resolve_component(facade, data, item, pending, ir, host):
     decisions = item.get("conversionDecisions")
     for attempt in range(120):
         preview = compile_form_proposal(ir, host,
-            form_creation_confirmed=data.get("form_creation_confirmed", False),
             preserve_unspecified_properties=True, _conversion_decisions=decisions)
         proposal = preview["output"]["form_proposal"]
         if "formCompletion" in proposal:
@@ -2656,6 +2758,8 @@ async def _resolve_component(facade, data, item, pending, ir, host):
                     ("question", "summary", "diagnostics", "clarificationKind") if key in proposal}
             else:
                 pending.pop("unresolvedProposal", None)
+                if item.get("duplicateDecision") and proposal.get("status") == "no_change":
+                    pending["unchanged"] = True
             return
         work = ir["plan_items"][1:]
         if item["operation"] == "create":
@@ -2942,6 +3046,7 @@ async def _accept_group(context, component_index, group_index, domain_rule):
                             "host_context": _visible_host(host, scope, item)},
                 allowed_capabilities=menu, allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
                 compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
+                    *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
                     "回答后的输出必须且只能是{plan_items:[{capability,slots},...]}；只使用本轮菜单中的能力，不输出解释文字、最终提案、actions或其他组件。"
                     "只补充当前题目缺失信息；保留当前组件已明确的值和所有前序片段。只输出当前组IR，不生成proposal.begin或最终提案。回答仍不足时返回needs_clarification，不能标记完成或猜值。",
                     _COMPONENT_IR_STATUS_RULE,
@@ -2975,7 +3080,7 @@ async def _accept_group(context, component_index, group_index, domain_rule):
             data["terminalIR"] = {"plan_items": entries}
             data.pop("pending")
             return _completed(data, "当前组件要求暂不支持，整批终止，不交付部分草稿。")
-        if state != "proposal.no_change":
+        if state != "proposal.no_change" and not pending.get("unchanged"):
             if item["operation"] == "create":
                 fragment = entries[0]["slots"]
                 if group_index == 0:
@@ -3011,7 +3116,17 @@ async def _accept_group(context, component_index, group_index, domain_rule):
         item["completedGroups"] += 1
         item["status"] = "complete" if item["completedGroups"] == len(item["groups"]) else "pending"
         data.pop("pending")
-        return _completed(data, f"第{component_index + 1}个组件的第{group_index + 1}组已填回内部骨架；尚未应用。")
+        label = item.get("label")
+        task = item.get("requirements", "").strip()
+        if label and task:
+            summary = f'已整理“{label}”的本次配置；尚未修改画布。'
+        elif label:
+            summary = f'已整理“{label}”字段；尚未修改画布。'
+        elif task:
+            summary = "已整理本次表单变更；尚未修改画布。"
+        else:
+            summary = "已完成一项字段配置；尚未修改画布。"
+        return _completed(data, summary)
     except (Rejected, ValueError, TypeError, KeyError) as error:
         return _failed(error)
 
@@ -3056,6 +3171,8 @@ def _validate_revision_additions(ir, data):
 async def _advance_revision(context, data, host, domain_rule):
     if data.get("revisionIR"):
         return _completed(data, "草稿续改已保存检查点，等待整批重编译。")
+    if data.get("pendingRevisionIR"):
+        return await resolve_revision(context, data, _Questions(context, data["hostFingerprint"]), host, domain_rule)
     question = data.get("revisionQuestion")
     if question:
         _check_requirement_budget(data)
@@ -3074,6 +3191,9 @@ async def _advance_revision(context, data, host, domain_rule):
     scope = data["revisionScope"]
     menu = proposal_capabilities(host, components=scope["components"], properties=scope["properties"])
     _state_question_menu(menu)
+    for entry in menu:
+        if entry["capability"] == "proposal.needs_clarification":
+            entry["slots_schema"]["properties"].pop("scenario_options", None)
     discussion = all(item["operation"] == "no_change" for item in data["items"])
     if discussion:
         menu = [entry for entry in menu if entry["capability"] in {
@@ -3114,6 +3234,8 @@ async def _advance_revision(context, data, host, domain_rule):
             if state["capability"] == "proposal.needs_clarification":
                 _check_requirement_budget(updated)
                 updated["revisionQuestion"] = deepcopy(state["slots"])
+            elif state["capability"] == "proposal.begin":
+                updated["pendingRevisionIR"] = deepcopy(ir)
             else:
                 updated.pop("revisionRepair", None)
                 updated["revisionIR"] = deepcopy(ir)
@@ -3147,7 +3269,7 @@ async def _advance_revision(context, data, host, domain_rule):
             *(["proposal.begin必须填写已冻结版本的draft_revision，"
                "未修改动作由Python保留；新增组件建议只对要求修改的actionId提供payload局部补丁，"
                "例如只改标题用payload={props:{label:新标题}}，不要重写name或未修改配置；其他动作仍提供完整payload。"
-               "删除建议不生成画布删除动作。"
+               "删除建议不生成画布删除动作。同名新增或改标题仍照实提交，由Python统一询问，不自行跳过或改写已有字段。"
                "新增建议走已授权动作与明确位置，引用及规则不得超出本轮requirement_scope。"
                "component_work中operation=create的每项都必须对应一条实际新增动作，按顺序保留明确标题、类型和数据库字段名称，"
                "不能只写已追加的summary、空draft_revision或no_change。"
@@ -3261,6 +3383,10 @@ async def _advance_work(context, domain_rule):
         if component_index is None:
             return _completed(data, "全部组件配置已完成，等待整批校验。")
         item = data["items"][component_index]
+        if item.get("duplicateDecision", {}).get("choice") == "custom":
+            result = await resolve_custom(context, data, _Questions(context, data["hostFingerprint"]),
+                                          normalize_host_context(context), item, domain_rule)
+            return result or _completed(data, "已按自定义回答整理同名字段。")
         if item["operation"] == "unsupported" and item.get("independent"):
             item["completedGroups"] = len(item["groups"])
             item["status"] = "complete"
@@ -3275,6 +3401,11 @@ async def _advance_work(context, domain_rule):
             item = data["items"][component_index]
         if item.get("unresolvedPlanProperties"):
             return await _resolve_plan_properties(context, data, component_index, domain_rule)
+        if data.get("pending") is None and item["operation"] == "create":
+            facade = _Questions(context, data["hostFingerprint"])
+            if await resolve_creations(facade, data, normalize_host_context(context), [item], f'{item["itemId"]}:duplicate'):
+                _unique_targets(data["items"])
+                return _completed(data, "已记录同名字段的处理选择。")
         group_index = item["completedGroups"]
         pending = data.get("pending")
         if pending is None:
@@ -3314,9 +3445,21 @@ def _result_kind(items):
     return "form_changes"
 
 
+def _batch_items(items):
+    # Keep checkpoint indices stable while placing custom edits immediately before their additions.
+    edits = {}
+    for index, item in enumerate(items):
+        if item.get("beforeItem"):
+            edits.setdefault(item["beforeItem"], []).append((index, item))
+    for index, item in enumerate(items):
+        if not item.get("beforeItem"):
+            yield from edits.get(item["itemId"], ())
+            yield index, item
+
+
 def _batch_conversion_decisions(items):
     state, offset = None, 0
-    for item in items:
+    for _, item in _batch_items(items):
         decisions = item.get("conversionDecisions")
         if decisions:
             if state is None:
@@ -3331,7 +3474,7 @@ def _batch_conversion_decisions(items):
 
 def _batch_owner(data, ir, index):
     offset = 1
-    for component_index, item in enumerate(data["items"]):
+    for component_index, item in _batch_items(data["items"]):
         count = int(bool(item.get("field"))) + len(item["fragments"])
         if offset <= index < offset + count:
             return component_index, item
@@ -3341,7 +3484,7 @@ def _batch_owner(data, ir, index):
 
 def _apply_batch_ir(data, ir):
     offset = 1
-    for item in data["items"]:
+    for _, item in _batch_items(data["items"]):
         if item.get("field"):
             item["field"] = deepcopy(ir["plan_items"][offset]["slots"])
             offset += 1
@@ -3476,7 +3619,7 @@ async def _assemble(context):
             if any(item["status"] != "complete" for item in data["items"]):
                 raise ValueError("骨架尚有未完成组件，不能汇总部分ready提案。")
             work = []
-            for item in data["items"]:
+            for _, item in _batch_items(data["items"]):
                 if item.get("field"):
                     work.append({"capability": "form.field.define", "slots": item["field"]})
                 work.extend(item["fragments"])
@@ -3487,7 +3630,10 @@ async def _assemble(context):
                 explanations = "\n".join(dict.fromkeys(
                     item["requirements"] for item in data["items"] if item["operation"] == "no_change"
                 ))
-                slots = {"summary": unsupported["requirements"] if unsupported else explanations or data["summary"],
+                unchanged_summary = ("保留已有字段，无需新增或修改。" if any(
+                    item.get("duplicateDecision") for item in data["items"]
+                ) else explanations or data["summary"])
+                slots = {"summary": unsupported["requirements"] if unsupported else unchanged_summary,
                          "request_intent": "other"}
                 if unsupported:
                     slots["code"] = "UNSUPPORTED_COMPONENT_REQUIREMENT"
@@ -3504,8 +3650,9 @@ async def _assemble(context):
                     begin["target"] = data["target"]
                 ir = {"plan_items": [{"capability": "proposal.begin", "slots": begin}, *work]}
         for _ in range(120):
-            result = compile_form_proposal(ir, host, form_creation_confirmed=data.get("form_creation_confirmed", False),
-                preserve_unspecified_properties=True, _conversion_decisions=data.get("batchDecisions") or _batch_conversion_decisions(data["items"]))
+            result = compile_form_proposal(
+                ir, host, preserve_unspecified_properties=True,
+                _conversion_decisions=data.get("batchDecisions") or _batch_conversion_decisions(data["items"]))
             if result.get("status") != "completed":
                 return {**result, "abort_run": True}
             proposal = result["output"]["form_proposal"]
@@ -3594,7 +3741,10 @@ async def _assemble(context):
             data = {"version": _VERSION, "original_input": "内部已完成的可恢复草稿交付", "items": [
                 {"itemId": item["itemId"], "operation": item["operation"]} for item in data["items"]],
                 "hostFingerprint": data["hostFingerprint"], "proposalChunks": data["proposalChunks"]}
-        return _completed(data, "全部片段已按原顺序整批校验；尚未应用或保存。")
+        summary = _proposal_progress_summary(proposal)
+        if omitted:
+            summary += "\n仍有未纳入方案的需求，详情见下方说明。"
+        return _completed(data, summary)
     except _Stop as stop:
         data["halt"] = stop.kind
         return await _assemble(_PlanContext(context, data))
@@ -3643,6 +3793,8 @@ async def _serial_tasks(context, domain_rule, *, assemble=False):
             if result.get("status") != "completed":
                 return result
             updated = result["output"]
+            if stage == "work" and isinstance(updated, Mapping):
+                result = {**result, "summary": _work_summary(data, updated)}
             runtime.begin(next_stage, updated)
             await runtime.save()
             if assemble or next_stage == "done" or updated.get("halt") or updated.get("terminalIR"):
@@ -3660,8 +3812,17 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
     """Register static serial stages, independent of the number of tasks."""
     keys = []
 
+    stage_copy = {
+        WORK_PLAN_STEP: ("正在梳理本次表单需求", "本次表单需求已梳理"),
+        PROCESS_STEP: ("正在整理字段配置", "字段配置已整理"),
+        ASSEMBLE_STEP: ("正在检查整份方案", "方案检查完成"),
+        FORM_PROPOSAL_STEP: ("正在整理方案结果", "方案结果已整理"),
+    }
+
     def register(key, title, handler, *, original=False, final=False):
-        options = {"key": key, "title": title, "handler": traced_step(key)(handler),
+        running_title, completed_title = stage_copy[key]
+        options = {"key": key, "title": title, "running_title": running_title,
+                   "completed_title": completed_title, "handler": traced_step(key)(handler),
                    "input_from": "original_input" if original else "previous_step",
                    "output_type": "json" if final else "internal",
                    "output_visibility": "final_artifact" if final else "internal",
@@ -3691,8 +3852,8 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
     async def assemble(context):
         return await _serial_tasks(context, domain_rule, assemble=True)
 
-    register(WORK_PLAN_STEP, "规划组件骨架", plan, original=True)
-    register(PROCESS_STEP, "逐项完成本次组件配置", process)
-    register(ASSEMBLE_STEP, "统一校验整批草稿", assemble)
-    register(FORM_PROPOSAL_STEP, "生成表单设计提案", finish, final=True)
+    register(WORK_PLAN_STEP, "梳理本次表单需求", plan, original=True)
+    register(PROCESS_STEP, "整理字段配置", process)
+    register(ASSEMBLE_STEP, "检查整份方案", assemble)
+    register(FORM_PROPOSAL_STEP, "整理方案结果", finish, final=True)
     return keys

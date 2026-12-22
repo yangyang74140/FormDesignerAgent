@@ -32,17 +32,7 @@
       },
       "dependsOn": [],
       "display": {
-        "selectedByDefault": true,
-        "properties": {
-          "label": {
-            "version": "1.0",
-            "label": "字段标题"
-          },
-          "required": {
-            "version": "1.0",
-            "label": "必填"
-          }
-        }
+        "selectedByDefault": true
       }
     }
   ],
@@ -50,5 +40,5 @@
     "kind": "shared.form-create-confirm",
     "title": "新建表单"
   },
-  "snapshotFingerprint": "8d2ae8ab21f04743929c4affde771d4634ee69646c8deea92bcdc670268e707f"
+  "snapshotFingerprint": "11d2f954987a600476c1782688ce9927976f9b41610b22bb738ad6aeedf7b5d6"
 }

@@ -234,38 +234,6 @@ class DateConversionTests(unittest.TestCase):
         self.rejected(compile_changes([{"capability": "form.property.undo", "slots": {"transaction_id": "date-tx"}}], context, "property_undo"))
 
 
-class DateConversionPipelineTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_user_request_receives_date_names_and_compiles_selected_ir(self):
-        host = date_host()
-        request = "把日期字段的可选星期改为周一至周五"
-        context = SimpleNamespace(inputs=request, context=host, event_publisher=AsyncMock(),
-                                  clarification=SimpleNamespace(request=AsyncMock()))
-        ir = {"plan_items": [
-            {"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}},
-            change("可选星期", {"enabled": True, "days": ["1", "2", "3", "4", "5"]}),
-        ]}
-        calls = []
-
-        async def generate(**kwargs):
-            calls.append(kwargs)
-            return kwargs["compiler"](ir, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        prepared = await self.agent.prepare_form_requirement(context)
-        context.inputs = prepared["output"]
-        confirmed = await self.agent.collect_guidance(context)
-        context.inputs = confirmed["output"]
-        result = await self.agent.generate_confirmed_proposal(context)
-        proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        props = calls[0]["input_data"]["host_context"]["capabilities"]["components"]["DatePicker"]["properties"]
-        self.assertEqual(props["disabledDays"]["label"], "可选星期")
-        self.assertEqual(props["format"]["options"], [{"value": v, "label": label} for v, label in DATE_FORMATS])
-        self.assertEqual(proposal["actions"][0]["payload"]["property"], "disabledDays")
 
 
 if __name__ == "__main__":

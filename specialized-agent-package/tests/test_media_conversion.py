@@ -330,26 +330,3 @@ class MediaConversionTests(unittest.TestCase):
             raw = {"capability": "form.update_component", "slots": {"payload": {"nodeId": "a", "changes": {prop: value}}}}
             result = compile_changes([raw], context, "form_actions")
             self.rejected(result)
-
-
-class MediaConversionModelTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_real_request_passes_model_catalog_and_compiler_without_upload_service(self):
-        for component, request, items in (("ImageUpload", "图片上传改为卡片，隐藏图片标题", [change("上传类型", "card"), change("隐藏图片标题", True)]), ("CustomSlider", "轮播图切换速度改为0.5秒，轮播效果改为淡入淡出", [change("切换速度", 0.5), change("轮播效果", "fade")])):
-            context = SimpleNamespace(inputs=request, context=media_host(component), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-            async def generate(**kwargs):
-                data = kwargs["input_data"]
-                self.assertEqual(data["user_input"], request)
-                for item in items:
-                    self.assertIn(item["slots"]["property"], str(data))
-                return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, *items]}, None)
-            context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-            context.inputs = (await self.agent.prepare_form_requirement(context))["output"]
-            context.inputs = (await self.agent.collect_guidance(context))["output"]
-            proposal = (await self.agent.generate_confirmed_proposal(context))["output"]["form_proposal"]
-            self.assertEqual(proposal["status"], "ready", proposal)
-            self.assertEqual(len(proposal["actions"]), 2)
-            context.clarification.request.assert_not_awaited()

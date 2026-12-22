@@ -35,12 +35,12 @@ form_generation/
 ├── properties.py        # 属性提案编排、宿主授权、批次依赖
 ├── drafts.py            # 单一动作草稿、动作 ID 与依赖结构校验
 ├── completion.py        # 生成结构缺口的冻结 IR、原生补齐与整批复验
-├── guidance.py          # 场景澄清及字段引导路由
-├── field_guidance.py    # 既有非空表单的槽位分组映射、整体复验和回退
+├── guidance.py          # 场景推荐校验、宿主指纹及共享回答工具
+├── field_conflicts.py   # 新增及草稿续改的同名检查、原生题组和自定义回答
 ├── field_questions.py   # 简短业务标题、自定义字段同题表单与确定性回答解析
 ├── field_property_questions.py # 新增属性的枚举、数字、布尔和复合业务子题
 ├── creation.py          # 独立创建语义授权、版本、组件规则及字段配置诊断
-├── field_clarification.py # 无表单确认后的部分字段、逐题循环、暂停恢复与编译
+├── field_clarification.py # 部分字段结构、当前新增候选与共享业务解析
 ├── host.py              # 宿主目录和节点身份读取
 ├── persistence.py       # 真实入库证据、替换资格与原始存储写入保护
 ├── conversion.py        # 单动作原子替换授权、迁移及目标属性整批验证
@@ -48,13 +48,13 @@ form_generation/
 ├── modes.py             # 规范端/布局、默认值、冲突与能力范围
 ├── capability_profile.py # 已核验静态能力引用、仅收窄限制与完整快照契约
 ├── context_contract.py  # 内部已解析授权与包内执行定义解析
-├── requirements.py      # 第一阶段需求分析、规则范围及最终IR范围校验
+├── requirements.py      # 当前按需规则范围及草稿续改IR范围校验
 ├── model_context.py     # 轻量索引与第二阶段按需模型视图
 ├── reference.py         # 已登记组件／属性知识说明，不读取画布当前值
 ├── action_rules/
 │   ├── __init__.py      # 动作名称、能力声明与校验分派
 │   ├── component.py     # 新增、修改、选项、移动、删除、转换
-│   └── extensions.py    # 表单配置、规则、联动和公式
+│   └── extensions.py    # 当前已开放的表单容器配置校验
 └── components/
     ├── __init__.py      # 组件规则公开入口
     ├── registry.py      # 显式注册，组合公共与组件规则
@@ -113,7 +113,7 @@ form_generation/
 
 ## PC 双确认补充
 
-2026-11-25 新增能力协商的 PC 双确认：新建 `shared.form-create-confirm`；已有表单字段/属性混合变更 `shared.form-change-confirm`、`form_change_proposal.v1` / `form_change_actions.v1`。新增 `form_changes` IR 路由；`contracts.py` 管协商，`proposal.py` 管有序混合及重叠拒绝。所有可写路径均要求当前新能力，缺失明确拒绝；属性规则与联动暂不支持。详见[动作规范](./actions.md#2026-11-25-pc-双确认与统一变更)。单一 actions 和宿主复验边界保持不变。
+PC 双确认按意图选择：整表推荐 `shared.form-create-confirm`；局部字段或属性变更 `shared.form-change-confirm`。空表也能直接新增字段，非空整表推荐使用增量协议，遇到[同名字段](./actions.md#空表单与同名字段)先澄清。新增 `form_changes` IR 路由；`contracts.py` 管协商，`proposal.py` 管有序混合及重叠拒绝。所有可写路径均要求当前新能力，缺失明确拒绝；属性规则与联动暂不支持。详见[动作规范](./actions.md#2026-11-25-pc-双确认与统一变更)。单一 actions 和宿主复验边界保持不变。
 
 ## 单一动作输出契约与实施边界
 

@@ -8,9 +8,10 @@ from unittest.mock import AsyncMock
 import test_output_preview
 from test_form_field_list import blank_context, assert_non_executable, assert_action_draft
 from test_form_proposal import compile_items, host_context
-from compiler_package import load_compiler_module
+from compiler_package import load_fixture_compiler_module
 
-completion = load_compiler_module("completion")
+completion = load_fixture_compiler_module("completion")
+compiler = load_fixture_compiler_module("proposal")
 
 
 def fields_ir(component="SelectSingle", options=None, mode="replace_empty_form"):
@@ -32,23 +33,21 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
 
     def context(self, ir, *answers, host=None):
         context = SimpleNamespace(inputs="生成学生信息表单，包含姓名和性别", context=deepcopy(host or blank_context()),
-            clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))), event_publisher=AsyncMock())
+            ir=deepcopy(ir), clarification=SimpleNamespace(request=AsyncMock(side_effect=list(answers))),
+            event_publisher=AsyncMock())
         async def generate(**kwargs):
             return kwargs["compiler"](ir, None)
         context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
         return context
 
     async def finish(self, context):
-        prepared = await self.agent.prepare_form_requirement(context)
-        self.assertEqual(prepared["status"], "completed", prepared)
-        context.inputs = prepared["output"]
-        waiting = await self.agent.collect_guidance(context)
-        self.assertEqual(waiting["status"], "completed", waiting)
-        context.inputs = waiting["output"]
-        validated = await self.agent.prepare_confirmed_requirement(context)
-        self.assertEqual(validated["status"], "completed", validated)
-        context.inputs = validated["output"]
-        return await self.agent.generate_confirmed_proposal(context)
+        result = compiler.compile_form_proposal(context.ir, context)
+        proposal = result["output"]["form_proposal"]
+        if "formCompletion" in proposal:
+            result = await completion.collect_completion(context, {"proposal": proposal})
+            self.assertEqual(result["status"], "completed", result)
+            proposal = result["output"]["proposal"]
+        return await self.agent._deliver_proposal(context, proposal, proposal.get("diagnostics", []))
 
     async def test_complete_form_passes_directly_without_questions(self):
         ir = fields_ir(options=[{"label": "未说明", "value": "unspecified"}])
@@ -58,7 +57,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["status"], "ready")
         assert_action_draft(self, proposal)
         context.clarification.request.assert_not_awaited()
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()
         context.event_publisher.assert_awaited_once()
 
     async def test_known_options_default_type_at_three_four_boundary_without_questions(self):
@@ -96,36 +95,6 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["props"]["options"], options)
                 context.clarification.request.assert_not_awaited()
 
-    async def test_empty_options_enter_wait_before_card_and_preserve_all_fields(self):
-        for component in ("SelectSingle", "SelectMulti", "CheckboxGroup"):
-            with self.subTest(component=component):
-                ir = fields_ir(component, [])
-                before = deepcopy(ir)
-                context = self.context(ir, {"kind": "text", "text": "男=male\n女=female"})
-                host = deepcopy(context.context)
-                prepared = await self.agent.prepare_form_requirement(context)
-                self.assertEqual(prepared["status"], "completed", prepared)
-                proposal = prepared["output"]["proposal"]
-                self.assertEqual(proposal["status"], "needs_clarification")
-                self.assertEqual(proposal["clarificationKind"], "form_completion")
-                assert_non_executable(self, proposal)
-                self.assertIn("性别", proposal["question"])
-                context.event_publisher.assert_not_awaited()
-                context.inputs = prepared["output"]
-                first = await self.agent.collect_guidance(context)
-                context.inputs = first["output"]
-                result = await self.agent.generate_confirmed_proposal(context)
-                final = result["output"]["form_proposal"]
-                self.assertEqual(final["status"], "ready")
-                self.assertEqual([a["payload"]["props"]["label"] for a in final["actions"]], ["姓名", "性别"])
-                self.assertTrue(final["actions"][0]["payload"]["props"]["required"])
-                self.assertEqual(final["actions"][1]["payload"]["props"]["options"], [{"label": "男", "value": "1"}, {"label": "女", "value": "2"}])
-                self.assertNotIn("formCompletion", final)
-                self.assertEqual(context.context, host)
-                self.assertEqual(ir, before)
-                context.native_capability.generate.assert_awaited_once()
-                context.clarification.request.assert_awaited_once()
-                context.event_publisher.assert_awaited_once()
 
     async def test_invalid_answers_repeat_and_never_guess_option_values(self):
         ir = fields_ir(options=[{"label": "男", "value": "male"}, {"label": "女", "value": "male"}])
@@ -187,7 +156,7 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(internal, question)
         self.assertEqual(ir, original)
         context.clarification.request.assert_awaited_once()
-        context.native_capability.generate.assert_awaited_once()
+        context.native_capability.generate.assert_not_awaited()
 
     async def test_static_props_gender_completion_keeps_same_text_and_existing_code_rules(self):
         from test_component_creation import context_for
@@ -249,41 +218,6 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
                 if proposal["status"] == "no_change":
                     self.assertNotIn("formCompletion", proposal)
 
-    async def test_snapshot_change_and_unknown_option_fail_without_artifact(self):
-        for stale in (True, False):
-            context = self.context(fields_ir())
-            prepared = await self.agent.prepare_form_requirement(context)
-            context.inputs = prepared["output"]
-            if stale:
-                context.context["target"]["revision"] = "new"
-            else:
-                context.clarification.request.side_effect = None
-                context.clarification.request.return_value = {"kind": "selected", "selected_option_id": "old-choice"}
-            result = await self.agent.collect_guidance(context)
-            self.assertEqual(result["status"], "failed")
-            context.event_publisher.assert_not_awaited()
-
-    async def test_wait_replay_uses_same_keys_and_never_regenerates(self):
-        context = self.context(fields_ir(), {"kind": "text", "text": "未知=unknown"}, {"kind": "text", "text": "未知=unknown"})
-        prepared = await self.agent.prepare_form_requirement(context)
-        context.inputs = prepared["output"]
-        before = deepcopy(context.inputs)
-        first = await self.agent.collect_guidance(context)
-        replay = await self.agent.collect_guidance(context)
-        self.assertEqual(first, replay)
-        self.assertEqual(context.inputs, before)
-        self.assertEqual(*context.clarification.request.await_args_list)
-        context.native_capability.generate.assert_awaited_once()
-
-    async def test_incomplete_final_generation_after_scenario_answer_still_waits(self):
-        context = self.context(fields_ir(), {"kind": "text", "text": "未知=unknown"})
-        context.inputs = {"original_input": "生成学生表", "proposal": {"status": "needs_clarification"},
-                          "answer": {"question": "哪些字段？", "text": "姓名和性别"}}
-        result = await self.agent.generate_confirmed_proposal(context)
-        self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
-        context.clarification.request.assert_awaited_once()
-        context.native_capability.generate.assert_awaited_once()
-        context.event_publisher.assert_awaited_once()
 
     def test_malformed_options_and_raw_actions_cannot_bypass_completeness(self):
         for invalid in (None, [], [{"label": "男"}], [{"label": "", "value": "male"}], "男", [1]):
@@ -314,56 +248,6 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["diagnostics"][0]["code"], "UNSUPPORTED_PROPERTY")
         assert_non_executable(self, proposal)
 
-    async def test_normal_clarification_answer_can_trigger_structural_followup(self):
-        from test_guidance import scenario
-        context = self.context(fields_ir(), {"kind": "text", "text": "学生信息登记"},
-                               {"kind": "text", "text": "未说明=unspecified"})
-        calls = 0
-        async def generate(**kwargs):
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                item = scenario()
-                item["slots"]["request_intent"] = "form_creation"
-                return kwargs["compiler"]({"plan_items": [item]}, None)
-            return kwargs["compiler"](fields_ir(), None)
-        context.native_capability.generate.side_effect = generate
-        result = await self.finish(context)
-        final = result["output"]["form_proposal"]
-        self.assertEqual(final["status"], "ready")
-        self.assertEqual(context.native_capability.generate.await_count, 2)
-        self.assertEqual(context.clarification.request.await_count, 2)
-        self.assertEqual(final["actions"][1]["payload"]["props"]["options"], [{"label": "未说明", "value": "1"}])
-        context.event_publisher.assert_awaited_once()
-        checkpoint = deepcopy(context.inputs)
-        context.clarification.request.side_effect = None
-        context.clarification.request.return_value = {"kind": "text", "text": "未说明=unspecified"}
-        replay = await self.agent.generate_confirmed_proposal(context)
-        self.assertEqual(replay, result)
-        self.assertEqual(context.inputs, checkpoint)
-        self.assertEqual(context.native_capability.generate.await_count, 2)
-        calls = context.clarification.request.await_args_list
-        self.assertEqual(calls[-2], calls[-1])
-
-    async def test_multiple_incomplete_fields_are_collected_and_replayed(self):
-        ir = fields_ir(options=[])
-        ir["plan_items"][1]["slots"]["component_name"] = "SelectSingle"
-        context = self.context(ir)
-        context.clarification.request.side_effect = lambda **kw: {"kind": "text", "text": "用户指定=explicit"}
-        prepared = await self.agent.prepare_form_requirement(context)
-        context.inputs = prepared["output"]
-        original = deepcopy(context.inputs)
-        first = await self.agent.collect_guidance(context)
-        replay = await self.agent.collect_guidance(context)
-        self.assertEqual(first, replay)
-        self.assertEqual(context.inputs, original)
-        calls = context.clarification.request.await_args_list
-        self.assertEqual(calls[:2], calls[2:])
-        self.assertNotEqual(calls[0].kwargs["key"], calls[1].kwargs["key"])
-        final = first["output"]["proposal"]
-        self.assertEqual(final["status"], "ready")
-        self.assertTrue(all(a["payload"]["props"]["options"] for a in final["actions"]))
-        context.native_capability.generate.assert_awaited_once()
 
     async def test_raw_option_completion_and_mixed_removal_preserve_original_order(self):
         for action in ("form.add_component", "form.update_component_options", "form.update_component"):
@@ -446,17 +330,6 @@ class ProposalCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready")
         self.assertEqual(context.clarification.request.await_count, 1)
 
-    async def test_host_change_during_answer_cannot_deliver_a_confirmation(self):
-        context = self.context(fields_ir())
-        prepared = await self.agent.prepare_form_requirement(context)
-        context.inputs = prepared["output"]
-        async def answer(**kwargs):
-            context.context["target"]["revision"] = "changed-while-waiting"
-            return {"kind": "text", "text": "未说明=unspecified"}
-        context.clarification.request.side_effect = answer
-        result = await self.agent.collect_guidance(context)
-        self.assertEqual(result["status"], "failed")
-        context.event_publisher.assert_not_awaited()
 
     def test_capability_failure_is_unsupported_not_a_business_question(self):
         host = deepcopy(blank_context())

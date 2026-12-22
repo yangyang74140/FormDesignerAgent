@@ -54,7 +54,58 @@ class FieldMovementTests(unittest.TestCase):
                 self.assertEqual(action["payload"], {"nodeId": source["id"], "target": {
                     "kind": "relative", "anchorNodeId": context["currentSchema"]["fields"][4]["id"],
                     "position": position}})
+                position_text = "之前" if position == "before" else "之后"
+                self.assertEqual(proposal["summary"], f"将“姓名”移动到“班级”{position_text}。")
                 self.assertEqual(context, original)
+
+    def test_batch_summary_uses_final_positions_without_reordering_actions(self):
+        context = movement_context()
+        fields = context["currentSchema"]["fields"]
+        original = deepcopy(context)
+        end = {"kind": "root"}
+        before = {"kind": "relative", "anchorLabel": "班级", "position": "before"}
+        after = {**before, "position": "after"}
+        index = {"kind": "root", "index": 2}
+        for first, second, expected in (
+            (end, end, "将“姓名”、“学号”依次移动到表单最后。"),
+            (before, before, "将“姓名”、“学号”依次移动到“班级”之前。"),
+            (after, after, "将“学号”、“姓名”依次移动到“班级”之后。"),
+            (end, before, "将“学号”移动到“班级”之前，“姓名”移动到表单最后。"),
+            (index, index, "将“姓名”、“学号”依次移动到表单第2至第3位。"),
+        ):
+            with self.subTest(first=first, second=second):
+                ir = movement_ir(context, first)
+                ir["plan_items"].append({"capability": "form.move_component", "slots": {"payload": {
+                    "nodeId": fields[1]["id"], "target": second}}})
+                proposal = compile_movement(context, ir)
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual([a["payload"]["nodeId"] for a in proposal["actions"]], [f["id"] for f in fields[:2]])
+                self.assertEqual(proposal["summary"], expected)
+                self.assertEqual(context, original)
+
+    def test_move_to_end_is_not_grouped_across_a_later_insertion(self):
+        context = movement_context()
+        fields = context["currentSchema"]["fields"]
+        ir = movement_ir(context)
+        ir["plan_items"].extend([
+            {"capability": "form.move_component", "slots": {"payload": {
+                "nodeId": fields[1]["id"], "target": {"kind": "root"}}}},
+            {"capability": "form.move_component", "slots": {"payload": {
+                "nodeId": fields[2]["id"], "target": {
+                    "kind": "relative", "anchorNodeId": fields[1]["id"], "position": "before"}}}},
+        ])
+        proposal = compile_movement(context, ir)
+        self.assertEqual(proposal["summary"],
+                         "将“姓名”移动到表单第5个位置，“性别”移动到“学号”之前，“学号”移动到表单最后。")
+
+    def test_later_anchor_move_does_not_leave_a_stale_relative_destination(self):
+        context = movement_context()
+        anchor = context["currentSchema"]["fields"][4]["id"]
+        ir = movement_ir(context, {"kind": "relative", "anchorNodeId": anchor, "position": "after"})
+        ir["plan_items"].append({"capability": "form.move_component", "slots": {"payload": {
+            "nodeId": anchor, "target": {"kind": "root"}}}})
+        proposal = compile_movement(context, ir)
+        self.assertEqual(proposal["summary"], "将“姓名”移动到表单第4个位置，“班级”移动到表单最后。")
 
     def test_movement_rejects_non_pc_top_level_fields_and_unregistered_target_keys(self):
         for scenario in ("mobile", "container", "helper", "implicit_helper", "system", "nested", "unknown_target", "null_index", "missing_permission", "modify_forbidden"):
@@ -96,6 +147,7 @@ class FieldMovementTests(unittest.TestCase):
         moved = compile_movement(context, {"plan_items": [begin("form_actions", mode="append"),
             {"capability": "form.move_component", "slots": {"payload": {"nodeId": "existing", "target": {"kind": "root"}}}}]})
         self.assertEqual(moved["status"], "ready", moved)
+        self.assertEqual(moved["summary"], "将“原姓名”移动到表单最后。")
         self.assertEqual(moved["actions"][0]["payload"]["target"], {"kind": "root"})
         added = compile_movement(context, {"plan_items": [begin("form_fields", mode="append", target={"kind": "root"}),
             {"capability": "form.field.define", "slots": {"client_ref": "new_name", "component_name": "Input", "label": "新姓名", "name": "new_name"}}]})

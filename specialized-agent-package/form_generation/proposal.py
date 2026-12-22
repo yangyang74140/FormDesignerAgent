@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from copy import deepcopy
+from itertools import groupby
 from typing import Any, Mapping
 
 from .action_rules import ACTION_KINDS, CLIENT_REF_PATTERN, action_capabilities, validate_action
@@ -20,7 +21,7 @@ from .reference import DESCRIPTION_KIND, DESCRIPTION_CAPABILITY, reference_capab
 from .properties import compile_property_request, property_capabilities
 from .drafts import component_action_display, set_action_draft
 from .completion import FormInformationRequired, freeze_completion, normalize_field_options
-from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, CHANGE_KIND, change_enabled, declared
+from .contracts import CHANGE_CONTRACT, CHANGE_VERSION, CREATE_KIND, change_confirmation_kind, declared
 from .creation import (FieldConfigurationError, creation_version, field_properties_schema,
                        field_value_error, semantic_creation_in, validate_creation_properties,
                        validate_creation_action_versions)
@@ -64,9 +65,9 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
         {
             "capability": "proposal.begin",
             "semantics": (
-                "开始一个 ready 提案。空白表单使用 form_fields + replace_empty_form；"
-                "已有表单新增字段使用 form_fields + append，可用 target 指定插入位置；"
-                "其他修改使用 form_actions + append。"
+                "开始一个 ready 提案。仅整表生成且画布为空、只新增字段时可用 form_fields + replace_empty_form；"
+                "单独新增字段即使画布为空也用 form_fields + append，可用 target 指定插入位置；"
+                "其他修改用 append，混合变更用 form_changes。"
             ),
             "slots_schema": {
                 "type": "object",
@@ -131,37 +132,12 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
             "capability": "proposal.needs_clarification",
             "semantics": "缺失信息会改变结果或存在有损决策时发起澄清，本轮不交付动作。",
             "slots_schema": {
-                "type": "object",
+                "type": "object", "additionalProperties": False,
                 "required": ["summary", "question"],
                 "properties": {
                     "summary": {"type": "string"},
                     "question": {"type": "string"},
                     "clarification_kind": {"type": "string", "enum": ["field_addition", "property", "scenario", "target", "other"]},
-                    "field_draft": {
-                        "type": "object", "additionalProperties": False,
-                        "required": ["prefill", "begin", "fields", "groups"],
-                        "properties": {
-                            "prefill": {"type": "string"},
-                            "begin": {"type": "object", "description": "已有表单纯新增字段的 proposal.begin 槽位，form_fields 或 form_changes + append，保留插入位置"},
-                            "fields": {"type": "array", "items": {"type": "object"}, "description": "完整 form.field.define 槽位列表；明确值保留，无依据不猜必填等规则"},
-                            "groups": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
-                                "type": "object", "additionalProperties": False,
-                                "required": ["field", "slot", "reason", "options"],
-                                "properties": {
-                                    "field": {"type": "integer", "minimum": 0},
-                                    "slot": {"type": "string", "enum": ["semantics", "control", "validation", "data_source", "properties"],
-                                             "description": "字段名称已明确且仅类型待定时用 control；名称或用途未定才用 semantics，不重复询问已明确的字段名称。"},
-                                    "property": {"type": "string", "description": "properties 组可指定已授权的组件语义属性名；未指定时沿用占位提示。"},
-                                    "reason": {"type": "string"},
-                                    "options": {"type": "array", "maxItems": 20, "items": {
-                                        "type": "object", "additionalProperties": False,
-                                        "required": ["label", "patch"],
-                                        "properties": {"label": {"type": "string", "maxLength": 16}, "patch": {"type": "object"}},
-                                    }},
-                                },
-                            }},
-                        },
-                    },
                     "scenario_options": {
                         "type": "array", "minItems": 3, "maxItems": 3,
                         "items": {"type": "object", "required": ["label", "description"],
@@ -213,31 +189,13 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
     field_schema["properties"]["props"] = {"type": "object", "additionalProperties": False, "properties": merged_props}
     field_schema["oneOf"] = branches
     state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
-    field_schema = state_schemas[_FIELD_CAPABILITY]
-    state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["fields"]["items"] = deepcopy(field_schema)
-    draft_begin = state_schemas["proposal.needs_clarification"]["properties"]["field_draft"]["properties"]["begin"]
-    draft_begin.update(deepcopy(state_schemas["proposal.begin"]))
-    draft_begin["additionalProperties"] = False
-    draft_begin["required"] = ["summary", "result_kind", "mode"]
-    draft_begin["properties"]["result_kind"]["enum"] = ["form_fields", "form_changes"]
-    draft_begin["properties"]["mode"]["enum"] = ["append"]
-    draft_begin["properties"]["request_intent"] = {"type": "string", "enum": ["field_change"]}
-
-    from .guidance import has_no_form
-    from .field_clarification import requirements_schema
 
     for entry in capabilities:
         if entry["capability"] in _STATE_CAPABILITIES:
-            schema = entry["slots_schema"]
-            if context is None or has_no_form(context):
-                schema["properties"]["field_requirements"] = requirements_schema(
-                    context, components=components, properties=properties)
-            schema["properties"]["request_intent"] = {
+            entry["slots_schema"]["properties"]["request_intent"] = {
                 "type": "string", "enum": ["form_creation", "field_change", "other"],
                 "description": "根据原始需求分类：生成表单、增删改字段或其他；不能因画布为空将字段操作改判为生成表单。",
             }
-            if context is not None and has_no_form(context):
-                schema["required"].append("request_intent")
     if not components:
         capabilities = [entry for entry in capabilities if entry["capability"] != _FIELD_CAPABILITY]
     if context is not None and context.get("proposalDraft"):
@@ -253,46 +211,11 @@ def _host_context_source(step_context: Any) -> Any:
     return source
 
 
-def host_context_diagnostic(context: Any, stage: str) -> dict[str, Any]:
-    """Describe the boundary shape without serializing arbitrary keys or values."""
-    source = _host_context_source(context)
-    normalized = normalize_host_context(context)
-    known_keys = set(normalized) | {
-        "context", "host_context", "input_data", "user_input", "supportedProposalVersions", "snapshotScope",
-        "request_id", "schema_version", "current_form_schema", "current_page_schema", "form_schema",
-    }
-    keys = sorted(key for key in source if isinstance(key, str) and key in known_keys) if isinstance(source, Mapping) else []
-    capabilities = source.get("capabilities") if isinstance(source, Mapping) else None
-    resolved_capabilities = normalized.get("capabilities")
-    profile_diagnostic = getattr(resolved_capabilities, "diagnostic", None)
-    if not isinstance(source, Mapping) or "capabilities" not in source:
-        capability_resolution = "missing"
-    elif profile_diagnostic:
-        capability_resolution = profile_diagnostic[0]
-    elif isinstance(capabilities, Mapping) and capabilities.get("contextVersion") == "form_context.v2":
-        capability_resolution = "resolved"
-    else:
-        capability_resolution = "empty_or_legacy"
-    return {
-        "code": "FORM_HOST_CONTEXT_TRACE",
-        "stage": stage,
-        "input_type": type(context).__name__,
-        "context_type": type(source).__name__,
-        "keys": keys,
-        "present": {
-            key: key in source if isinstance(source, Mapping) else False
-            for key in ("requestId", "proposalId", "target", "currentSchema", "capabilities", "supportedActionVersions")
-        },
-        "capability_resolution": capability_resolution,
-    }
-
-
 def normalize_host_context(step_context: Any) -> dict[str, Any]:
     """Normalize the host snapshot without guessing missing canvas state."""
     source = _host_context_source(step_context)
     source = source if isinstance(source, Mapping) else {}
     capabilities = deepcopy(source.get("capabilities")) if isinstance(source.get("capabilities"), (Mapping, list)) else {}
-    nested_capabilities = capabilities if isinstance(capabilities, Mapping) else {}
     schema = _first_mapping(source, "currentSchema")
     from .capability_profile import ResolvedCapabilities, resolve_profile
     try:
@@ -327,11 +250,46 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     }
 
 
-def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_confirmed: bool = False,
+def _move_destination(fields: list, start: int, stop: int, target: Mapping[str, Any]) -> str:
+    if target["kind"] == "relative":
+        before = target["position"] == "before"
+        anchor = stop if before else start - 1
+        if 0 <= anchor < len(fields) and fields[anchor].get("id") == target["anchorNodeId"]:
+            label = _move_label(fields[anchor])
+            if label:
+                return f"“{label}”{'之前' if before else '之后'}"
+    elif "index" not in target and stop == len(fields):
+        return "表单最后"
+    if stop == start + 1:
+        return f"表单第{stop}个位置"
+    return f"表单第{start + 1}至第{stop}位"
+
+
+def _move_label(node: Mapping[str, Any]) -> str:
+    props = node.get("props") if isinstance(node.get("props"), Mapping) else {}
+    return _text(props.get("label") or node.get("fieldTitle"))
+
+
+def _move_proposal_summary(actions: list[Mapping[str, Any]], context: Mapping[str, Any], fields: list) -> str:
+    targets = {target_node_id(action["payload"], context): action["payload"]["target"] for action in actions}
+    summaries = []
+    # Only adjacent fields in the final candidate can share one destination.
+    for target, group in groupby(enumerate(fields), key=lambda entry: targets.get(entry[1].get("id"))):
+        if target is None:
+            continue
+        batch = list(group)
+        start, stop = batch[0][0], batch[-1][0] + 1
+        names = "、".join(f'“{_move_label(node) or "字段"}”' for _, node in batch)
+        destination = _move_destination(fields, start, stop, target)
+        summaries.append(f"{names}{'依次' if len(batch) > 1 else ''}移动到{destination}")
+    return "将" + "，".join(summaries) + "。"
+
+
+def compile_form_proposal(ir_payload: Any, step_context: Any, *,
                           preserve_unspecified_properties: bool = False, _conversion_decisions=None) -> dict[str, Any]:
     """Compile IR, explaining unavailable capabilities without executable actions."""
     try:
-        result = _compile_form_proposal(ir_payload, step_context, form_creation_confirmed=form_creation_confirmed,
+        result = _compile_form_proposal(ir_payload, step_context,
                                         preserve_unspecified_properties=preserve_unspecified_properties,
                                         conversion_decisions=_conversion_decisions)
         from .conversion_guidance import require_conversion_guidance
@@ -345,7 +303,7 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
                 for key in ("actions", "presentation", "mode", "actionVersion"):
                     proposal.pop(key, None)
             else:
-                proposal["summary"] = "已准备字段位置调整，等待设计器校验执行；尚未移动或保存。"
+                proposal["summary"] = _move_proposal_summary(proposal["actions"], context, candidate)
             result["summary"] = proposal["summary"]
         if result.get("output", {}).get("form_proposal", {}).get("status") == "ready":
             from .proposal_revision import snapshot_fingerprint
@@ -358,7 +316,6 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
             "code": "ANCHOR_FIELD_REQUIRED"}}]}, step_context)
     except FormInformationRequired as error:
         return freeze_completion(ir_payload, normalize_host_context(step_context), error,
-                                 form_creation_confirmed=form_creation_confirmed,
                                  preserve_unspecified_properties=preserve_unspecified_properties)
     except CapabilityUnavailable as error:
         from .conversion import ConversionInformationRequired
@@ -378,8 +335,8 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_c
         return result
 
 
-def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_confirmed: bool = False,
-                           preserve_unspecified_properties: bool = False, conversion_decisions=None) -> dict[str, Any]:
+def _compile_form_proposal(ir_payload: Any, step_context: Any, *, preserve_unspecified_properties: bool = False,
+                           conversion_decisions=None) -> dict[str, Any]:
     context = normalize_host_context(step_context)
     if conversion_decisions is not None:
         context["_conversion_decisions"] = conversion_decisions
@@ -394,6 +351,9 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     unknown = [item.get("capability") for item in items
                if not isinstance(item.get("capability"), str) or item["capability"] not in known]
     if unknown:
+        if any(capability in {"form.set_validation", "form.upsert_linkage", "form.set_formula"}
+               for capability in unknown if isinstance(capability, str)):
+            raise CapabilityUnavailable("UNSUPPORTED_CAPABILITY", "通用规则、联动和公式配置尚未开放，暂不支持生成这些配置。")
         raise ValueError(f"提案包含未注册能力: {unknown}")
 
     state_items = [item for item in items if _text(item.get("capability")) in _STATE_CAPABILITIES]
@@ -429,39 +389,18 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
             raise ValueError("组件说明只能介绍规则，不能同时请求字段操作或修改位置")
         return _completed(compile_component_description(items, context, base))
 
-    from .guidance import has_no_form, require_form_creation
-
     intent = slots.get("request_intent")
     if intent is not None and intent not in ("form_creation", "field_change", "other"):
         raise ValueError("request_intent 不合法")
-    only_form_config = state == "begin" and all(
-        item is state_item or item.get("capability") == FORM_CONFIG_ACTION for item in items
-    ) and any(item.get("capability") == FORM_CONFIG_ACTION for item in items)
-    needs_form = has_no_form(context) and not only_form_config and (
-        intent == "field_change"
-        or (state == "begin" and (slots.get("mode") == "append" or slots.get("result_kind") in ("form_actions", "form_changes", "property_changes")))
-        or (state == "needs_clarification" and (slots.get("clarification_kind") in ("field_addition", "property") or "field_draft" in slots))
-    )
-    if needs_form and not form_creation_confirmed:
-        requirements = deepcopy(slots.get("field_requirements"))
-        if any(item.get("capability") in {"form.remove_component", "form.move_component", "form.convert_component"} for item in items):
-            if requirements is None:
-                requirements = {"fields": [{}]}
-            if isinstance(requirements, dict):
-                requirements["unsupported_reason"] = "当前没有可删除、移动或转换的旧字段，不能把原操作改成新增；请先明确新的表单需求。"
-        return _completed(require_form_creation(base, context, requirements))
     if any(item.get("capability") in {"form.property.rule", "form.property.linkage"} for item in items):
         raise CapabilityUnavailable("PROPERTY_PROTOCOL_UNSUPPORTED", "规则和联动尚无已约定的统一变更协议，暂不支持。")
-    if has_no_form(context) and form_creation_confirmed and state == "no_change":
-        raise ValueError("确认生成表单后不能静默丢弃原始字段需求")
-    if has_no_form(context) and form_creation_confirmed and state == "begin" and (
-            slots.get("result_kind") != "form_fields" or slots.get("mode") != "replace_empty_form"):
-        raise ValueError("确认生成表单后必须生成包含原字段需求的初始表单，不能继续修改不存在的字段")
 
     non_state_items = [item for item in items if item is not state_item]
     if state != "begin" and non_state_items:
         raise ValueError(f"{state} 状态不能同时交付字段或动作")
     if state == "needs_clarification":
+        if set(slots) - {"summary", "question", "choices", "clarification_kind", "scenario_options", "code", "request_intent"}:
+            raise ValueError("澄清包含未登记槽位。")
         question = _text(slots.get("question"))
         if not question:
             raise ValueError("needs_clarification 必须包含 question")
@@ -472,19 +411,6 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
             if not isinstance(kind, str) or kind not in {"field_addition", "property", "scenario", "target", "other"}:
                 raise ValueError("clarification_kind 不合法")
             base["clarificationKind"] = kind
-        if "field_draft" in slots:
-            if kind not in {None, "field_addition"}:
-                raise ValueError("字段草稿与澄清意图不一致")
-            base["clarificationKind"] = "field_addition"
-            from .field_guidance import freeze_draft
-            from .field_questions import group_title
-
-            if "scenario_options" in slots or "choices" in slots:
-                raise ValueError("字段槽位引导不能混入场景菜单或普通 choices")
-            draft = freeze_draft(slots["field_draft"], context)
-            base["fieldGuidance"] = draft
-            base["question"] = group_title(draft["groups"])
-            base["summary"] = "选择新增字段类型。" if base["question"] == "选择字段类型" else "选择新增字段。"
         if "scenario_options" in slots:
             from .guidance import scenario_options
 
@@ -509,9 +435,15 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     base["status"] = "ready"
     result_kind = _text(slots.get("result_kind"))
     work_capabilities = {item.get("capability") for item in non_state_items}
+    if intent in ("field_change", "form_creation") and result_kind in ("form_fields", "form_actions", "form_changes", "property_changes"):
+        if _FIELD_CAPABILITY in work_capabilities and work_capabilities.intersection(ACTION_KINDS):
+            result_kind = "form_changes"
+        replace = (intent == "form_creation" and result_kind in ("form_fields", "form_changes")
+                   and work_capabilities == {_FIELD_CAPABILITY} and _is_blank_canvas(context))
+        if replace:
+            result_kind = "form_fields"
+        slots = {**slots, "mode": "replace_empty_form" if replace else "append"}
     if "form.property.change" in work_capabilities and work_capabilities.intersection(set(ACTION_KINDS) | {_FIELD_CAPABILITY}):
-        if not change_enabled(context):
-            raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主未协商统一变更能力，不支持混合修改。")
         result_kind = "form_changes"
     if result_kind == "property_changes" and work_capabilities == {"form.property.change"}:
         result_kind = "form_changes"
@@ -522,7 +454,6 @@ def _compile_form_proposal(ir_payload: Any, step_context: Any, *, form_creation_
     execution_result = context.get("executionResult") if isinstance(context.get("executionResult"), Mapping) else {}
     if _text(execution_result.get("status")).lower() == "conflict":
         raise ValueError("前次执行发生 revision conflict，必须刷新宿主上下文后生成新提案")
-    result_kind = _text(slots.get("result_kind"))
     if any(str(item.get("capability", "")).startswith("form.property.") for item in items):
         raise ValueError("属性 IR 必须使用 property_changes/property_query/property_undo")
     if result_kind == "form_fields":
@@ -567,13 +498,13 @@ def _compile_form_fields(
     insertion_index = _field_insertion_index(slots.get("target"), existing, context) if mode == "append" else 0
 
     if mode == "append":
-        if not change_enabled(context):
-            raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主未声明统一变更协议、展示组件及动作版本。")
+        kind = change_confirmation_kind(context, slots.get("request_intent"))
         _require_change_target(base)
         version = CHANGE_VERSION
     else:
         caps = context.get("capabilities", {})
-        if not declared(caps.get("supportedPresentationKinds"), CREATE_KIND):
+        kind = CREATE_KIND
+        if not declared(caps.get("supportedPresentationKinds"), kind):
             raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "宿主未声明新建表单确认组件。")
         versions = caps.get("supportedActionVersions", context.get("supportedActionVersions"))
         declaration = versions.get("form.add_component") if isinstance(versions, Mapping) and "form.add_component" in versions else versions
@@ -597,7 +528,8 @@ def _compile_form_fields(
     if other_items:
         raise ValueError("form_fields 提案不能混入增量 Action")
     if not field_items:
-        raise FormInformationRequired(slots, "fields", "完整表单至少包含一个字段")
+        begin = next(item for item in items if item.get("capability") == "proposal.begin")
+        raise FormInformationRequired(begin["slots"], "fields", "完整表单至少包含一个字段")
     max_fields = _positive_int(_field_name_rules(context).get("maxFields"), 32)
     actions: list[dict[str, Any]] = []
     candidate_fields = list(existing)
@@ -648,7 +580,7 @@ def _compile_form_fields(
         base["catalogVersion"] = context["capabilities"]["catalogVersion"]
     set_action_draft(
         base, actions, mode=mode, action_version=version,
-        kind=CHANGE_KIND if mode == "append" else CREATE_KIND, title=_proposal_title(slots, context),
+        kind=kind, title=_proposal_title({**slots, "mode": mode}, context),
     )
     if mode == "append":
         base["contractVersion"] = CHANGE_CONTRACT
@@ -705,7 +637,8 @@ def _field_insertion_index(value: Any, fields: list, context: Mapping[str, Any])
 
 def _proposal_title(slots: Mapping[str, Any], context: Mapping[str, Any]) -> str:
     schema = context.get("currentSchema", {})
-    return _text(slots.get("title") or schema.get("title"), "新表单" if _is_blank_canvas(context) else "表单字段")
+    fallback = "新表单" if slots.get("mode") == "replace_empty_form" else "表单字段"
+    return _text(slots.get("title") or schema.get("title"), fallback)
 
 
 def _compile_field(
@@ -818,8 +751,7 @@ def _compile_form_actions(
         raise ValueError("form_actions 提案不能混入字段定义")
     if not action_items:
         raise ValueError("ready 的 form_actions 提案至少包含一个动作")
-    if not change_enabled(context):
-        raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主未声明统一变更协议、展示组件及动作版本。")
+    kind = change_confirmation_kind(context, slots.get("request_intent"))
     version = CHANGE_VERSION
     has_form_config = any(item["capability"] == FORM_CONFIG_ACTION for item in action_items)
     semantic_creation = semantic_creation_in(action_items, context)
@@ -891,7 +823,7 @@ def _compile_form_actions(
         validate_form_config_candidate(actions, context)
     set_action_draft(
         base, actions, mode="append", action_version=version,
-        kind=CHANGE_KIND, title=(
+        kind=kind, title=(
             _text(slots.get("title"), "表单容器设置" if all(action["action"] == FORM_CONFIG_ACTION for action in actions) else "表单变更")
             if has_form_config else _proposal_title(slots, context)
         ),
@@ -945,8 +877,7 @@ def _reject_overlaps(actions):
 
 
 def _compile_changes(base, slots, items, context):
-    if not change_enabled(context):
-        raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主尚未声明统一变更协议、展示组件及动作版本，不能生成可执行变更提案。")
+    kind = change_confirmation_kind(context, slots.get("request_intent"))
     _require_change_target(base)
     if slots.get("mode", "append") != "append":
         raise ValueError("统一变更必须使用 append")
@@ -959,6 +890,8 @@ def _compile_changes(base, slots, items, context):
     fields = [item for item in work if item["capability"] == _FIELD_CAPABILITY]
     raw = [item for item in work if item["capability"] in ACTION_KINDS]
     properties = [item for item in work if item["capability"] == "form.property.change"]
+    if (fields or raw) and _text(context.get("executionResult", {}).get("status")).lower() == "conflict":
+        raise CapabilityUnavailable("REVISION_CONFLICT", "请刷新发生冲突的宿主快照。")
     structural = {item["capability"] for item in raw} & {
         "form.add_component", "form.remove_component", "form.move_component", "form.convert_component",
     }
@@ -1024,7 +957,7 @@ def _compile_changes(base, slots, items, context):
         version = FORM_CONFIG_VERSION
         base["catalogVersion"] = context["capabilities"]["catalogVersion"]
     set_action_draft(base, actions, mode="append", action_version=version,
-                     kind=CHANGE_KIND, title=(
+                     kind=kind, title=(
                          _text(slots.get("title"), "表单容器设置" if all(action["action"] == FORM_CONFIG_ACTION for action in actions) else "表单变更")
                          if version == FORM_CONFIG_VERSION else _proposal_title(slots, context)))
     base["contractVersion"] = CHANGE_CONTRACT
@@ -1147,37 +1080,15 @@ def _validate_existing_schema(schema: Mapping[str, Any]) -> None:
 
 
 def _require_profile_action_version(context: Mapping[str, Any], action: str, version: str) -> None:
-    if "propertyEditing" in context.get("capabilities", {}) and not declared(context.get("supportedActionVersions", {}).get(action), version):
+    if not declared(context.get("supportedActionVersions", {}).get(action), version):
         raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"本轮宿主未开放 {action} 的 {version}。")
 
 
 def _supported_actions(context: Mapping[str, Any]) -> set[str]:
     caps = context.get("capabilities", {})
-    if "propertyEditing" in caps:
-        versions = context.get("supportedActionVersions", {})
-        return {action for action in caps.get("actions", [])
-                if isinstance(versions, Mapping) and isinstance(versions.get(action), list) and versions[action]}
-    result: set[str] = set()
-    _collect_action_names(context.get("capabilities"), result)
-    _collect_action_names(context.get("supportedActionVersions"), result)
-    return result
-
-
-def _collect_action_names(value: Any, output: set[str]) -> None:
-    if isinstance(value, Mapping):
-        for key, child in value.items():
-            if isinstance(key, str) and key.startswith("form."):
-                output.add(key)
-            if key in {"action", "actionName"} and isinstance(child, str) and child.startswith("form."):
-                output.add(child)
-            elif key in {"actions", "supportedActions"}:
-                _collect_action_names(child, output)
-    elif isinstance(value, list):
-        for child in value:
-            if isinstance(child, str) and child.startswith("form."):
-                output.add(child)
-            else:
-                _collect_action_names(child, output)
+    versions = context.get("supportedActionVersions", {})
+    return {action for action in caps.get("actions", [])
+            if isinstance(versions.get(action), list) and versions[action]}
 
 
 def _field_name_rules(context: Mapping[str, Any]) -> dict[str, Any]:

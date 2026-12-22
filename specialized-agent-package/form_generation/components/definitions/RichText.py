@@ -15,13 +15,6 @@ COMMON_PROPERTY_NAMES = (
 )
 RAW_PROPERTY_NAMES = ()
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required", "placeholder")
-DEFERRED_EXTENSION_ACTIONS = {
-    "form.set_formula": "富文本函数公式配置按当前约定暂缓，不能通过通用公式动作配置或改写。",
-    "form.upsert_linkage": "富文本尚无已核验的独立联动处理器，不能通过通用联动配置暂缓公式或未登记数据来源。",
-}
-UNSUPPORTED_EXTENSION_ACTIONS = {
-    "form.set_validation": "富文本只开放已登记属性校验，尚无已核验的独立校验处理器，不能通过通用动作配置额外规则。",
-}
 
 PROPERTIES = {
     "placeholder": string(default="请输入", has_default=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),

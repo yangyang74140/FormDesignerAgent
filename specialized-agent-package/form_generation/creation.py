@@ -1,11 +1,11 @@
-"""Component-aware configuration for explicitly negotiated semantic creation."""
+"""Audited static Flow creation keys and explicitly negotiated semantic properties."""
 
 from copy import deepcopy
 from typing import Mapping
 
-from .components import PROPERTY_COMPONENTS, get_component_rules
+from .components import CREATION_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from .components.validation import Rejected, validate_schema
-from .host import CapabilityUnavailable, require_component, validate_writable_props, writable_props
+from .host import CapabilityUnavailable, require_action_version, require_component, validate_writable_props, writable_props
 from .modes import require_flow, validate_scope
 
 CREATION_CONTRACT = "component_creation_properties.v1"
@@ -138,16 +138,10 @@ def creation_version(context, mode):
     caps = context.get("capabilities", {})
     if not creation_enabled(context):
         raise CapabilityUnavailable("CREATION_PROPERTIES_UNSUPPORTED", "宿主未声明组件属性的原子新增能力。")
-    versions = caps.get("supportedActionVersions", context.get("supportedActionVersions"))
-    from .contracts import declared
-    declaration = versions.get("form.add_component") if isinstance(versions, Mapping) and "form.add_component" in versions else versions
-    if not declared(declaration, version):
+    versions = caps.get("supportedActionVersions")
+    if not isinstance(versions, list) or version not in versions:
         raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"宿主未授权扩展属性新增动作版本 {version}。")
-    actions = caps.get("actions")
-    if isinstance(actions, Mapping):
-        action = actions.get("form.add_component")
-        if isinstance(action, Mapping) and ("versions" in action or "schemaVersions" in action) and not declared(action, version):
-            raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"新增动作未授权扩展属性版本 {version}。")
+    require_action_version(context, "form.add_component", version)
     if not isinstance(caps.get("catalogVersion"), str) or not caps["catalogVersion"].strip():
         raise CapabilityUnavailable("MISSING_CATALOG_VERSION", "扩展属性新增缺少真实属性目录版本。")
     return version
@@ -164,20 +158,9 @@ def semantic_creation_in(items, context):
 
 
 def validate_creation_action_versions(actions, context, mode):
-    from .contracts import declared
-    caps = context.get("capabilities", {})
     version = creation_version(context, mode)
     for action in actions:
-        name = action["action"]
-        for source in (caps.get("supportedActionVersions"), context.get("supportedActionVersions")):
-            if isinstance(source, Mapping) and name in source and not declared(source[name], version):
-                raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"宿主未授权 {name} 的 {version} 版本。")
-        source = caps.get("actions")
-        declaration = source.get(name) if isinstance(source, Mapping) else None
-        if (isinstance(declaration, Mapping)
-                and ("versions" in declaration or "schemaVersions" in declaration)
-                and not declared(declaration, version)):
-            raise CapabilityUnavailable("ACTION_VERSION_UNSUPPORTED", f"宿主未授权 {name} 的 {version} 版本。")
+        require_action_version(context, action["action"], version)
 
 
 def creation_definitions(component, context):
@@ -205,7 +188,6 @@ def field_properties_schema(context=None, *, components=None, properties=None):
     for component in component_catalog(context.get("capabilities")):
         if component not in PROPERTY_COMPONENTS or components is not None and component not in components:
             continue
-        rules = get_component_rules(component)
         try:
             definitions = creation_definitions(component, context)
         except CapabilityUnavailable:
@@ -352,17 +334,7 @@ def validate_field_shape(field, *, index=None, complete=False):
             valid = isinstance(value, str) and bool(value.strip())
         if not valid:
             raise field_value_error(field, prop, "配置值的类型或内容不合法。", index=index)
-"""Audited static Flow creation keys, independent of legacy lifecycle rights.
 
-Source: host component-creation-catalog.ts (2026-12-02). Complex defaults
-remain the host meta's responsibility; they are never model-supplied patches.
-"""
-from copy import deepcopy
-from collections.abc import Mapping
-
-from .components import CREATION_COMPONENTS, OPTION_COMPONENTS
-from .components.validation import Rejected, validate_schema
-from .modes import CapabilityUnavailable
 
 RESTRICTED_COMPONENTS = frozenset({"Input", "Input.TextArea", "NumberPicker", "TimePicker"})
 AUXILIARY_COMPONENTS = frozenset({"CustomText", "CustomButton", "Divider", "CustomParagraph", "CustomSlider", "PowerPoint", "ProjectId"})

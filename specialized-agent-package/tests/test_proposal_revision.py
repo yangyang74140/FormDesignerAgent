@@ -15,11 +15,11 @@ requirements = load_fixture_compiler_module("requirements")
 model_context = load_fixture_compiler_module("model_context")
 
 
-def generate(context):
+def generate(context, intent="form_creation"):
     mode = "replace_empty_form" if context["canvas"]["isBlank"] else "append"
     return compiler.compile_form_proposal({"plan_items": [
         {"capability": "proposal.begin", "slots": {
-            "summary": "待确认字段", "result_kind": "form_fields", "mode": mode, "request_intent": "form_creation"}},
+            "summary": "待确认字段", "result_kind": "form_fields", "mode": mode, "request_intent": intent}},
         {"capability": "form.field.define", "slots": {
             "client_ref": "expense-type", "component_name": "Input", "label": "报销类型",
             "name": "expense_type", "required": False}},
@@ -66,10 +66,37 @@ class ProposalRevisionTests(unittest.TestCase):
                 self.assertNotEqual(result["proposalId"], original["proposalId"])
                 self.assertEqual(result["mode"], original["mode"])
                 self.assertEqual(result["contractVersion"], original["contractVersion"])
+                self.assertEqual(result["presentation"]["kind"], "shared.form-create-confirm")
                 self.assertEqual(result["actions"][0]["payload"], payload)
                 self.assertEqual(result["actions"][1]["payload"], original["actions"][1]["payload"])
                 self.assertEqual(host, before)
                 self.assertNotIn("formCreationFingerprint", result)
+
+    def test_empty_append_revision_keeps_original_intent_despite_follow_up(self):
+        host = blank_context()
+        original = generate(host, "field_change")
+        self.assertEqual(original["mode"], "append")
+        host["proposalDraft"] = deepcopy(original)
+        ir = revision_ir(original, [{"action_id": original["actions"][0]["actionId"],
+                                     "payload": {"props": {"label": "类型"}}}])
+        ir["plan_items"][0]["slots"].update(request_intent="form_creation", mode="replace_empty_form")
+        result = self.compile(host, ir)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["presentation"]["kind"], "shared.form-change-confirm")
+        self.assertEqual(result["mode"], "append")
+        self.assertEqual(result["contractVersion"], "form_change_proposal.v1")
+        self.assertEqual(result["baseProposalId"], original["proposalId"])
+        self.assertEqual(result["actions"][0]["payload"]["props"]["label"], "类型")
+        self.assertEqual(result["actions"][1]["payload"], original["actions"][1]["payload"])
+
+    def test_revision_rejects_inconsistent_or_unknown_confirmation_kind(self):
+        for existing, kind in ((False, "shared.form-change-confirm"), (True, "unknown")):
+            with self.subTest(existing=existing, kind=kind):
+                host, original = self.prepare(existing)
+                host["proposalDraft"]["presentation"]["kind"] = kind
+                result = self.compile(host, revision_ir(original))
+                self.assertEqual(result["diagnostics"][0]["code"], "INVALID_PROPOSAL_DRAFT")
+                assert_non_executable(self, result)
 
     def test_new_field_partial_update_preserves_unchanged_props_and_identity(self):
         for existing in (False, True):
@@ -445,7 +472,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                     ("事假", "病假", "年假", "婚假"), 1)]} if component == "SelectSingle" else {}),
             }} for index, (label, component) in enumerate(fields)],
         ]}
-        proposal = self.agent.compile_form_proposal(ir, host)["output"]["form_proposal"]
+        proposal = compiler.compile_form_proposal(ir, host)["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(len(proposal["actions"]), 8)
         host["proposalDraft"] = deepcopy(proposal)
@@ -542,6 +569,199 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["status"], "failed", result)
                 self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_ADDITIONS_MISMATCH")
                 run.step.event_publisher.assert_not_awaited()
+    async def test_revision_conflicts_only_for_new_or_relabelled_additions(self):
+        from test_component_workflow import ComponentWorkflowTests
+        for choice in ("keep", "update", "add", "custom"):
+            with self.subTest(choice=choice):
+                host = profile_host()
+                original = generate(host)
+                host["proposalDraft"] = deepcopy(original)
+                host["proposalDraft"]["actions"][1]["display"]["selectedByDefault"] = False
+                host["requestId"] = "conflicting-revision"
+                props = {"label": "原姓名", "required": True}
+                if choice == "keep":
+                    ir = revision_ir(original, updates=[{"action_id": original["actions"][0]["actionId"],
+                                                         "payload": {"props": props}}])
+                else:
+                    ir = revision_ir(original, additions=[{"capability": "form.add_component", "slots": {"payload": {
+                        "componentName": "Input", "clientRef": "extra", "target": {"kind": "root", "index": 3},
+                        "props": {**props, "name": "extra_name"}}}}])
+                responses = [ir]
+                answer = choice
+                if choice == "custom":
+                    responses.append({"capability": "form.conflict.resolve", "slots": {"choice": "add",
+                        "new_label": "学生姓名", "existing_changes": [{"property": "label", "value": "家长姓名"}]}})
+                    answer = {"kind": "text", "text": "原字段改为家长姓名，新增学生姓名"}
+                run = self.registered_runner(host, original, responses)
+                ComponentWorkflowTests().conflict_group(run, answer)
+                result = await self.finish_registered(run)
+                self.assertEqual(result["status"], "completed", result)
+                run.step.clarification.request_group.assert_awaited_once()
+                proposal = result["output"]["form_proposal"]
+                run.step.event_publisher.assert_awaited_once()
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
+                self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+                actions = proposal["actions"]
+                retained = actions[0 if choice == "keep" else 1]
+                self.assertEqual(retained["actionId"], original["actions"][1]["actionId"])
+                self.assertFalse(retained["display"]["selectedByDefault"])
+                self.assertEqual(len(run.calls), 3 if choice == "custom" else 2)
+                if choice == "keep":
+                    self.assertEqual(len(actions), 1)
+                elif choice == "update":
+                    self.assertEqual(actions[-1]["payload"]["nodeId"], "existing")
+                    self.assertIs(actions[-1]["payload"]["value"], True)
+                elif choice == "custom":
+                    self.assertEqual(actions[-2]["payload"]["value"], "家长姓名")
+                    self.assertEqual(actions[-1]["payload"]["props"]["label"], "学生姓名")
+                else:
+                    self.assertEqual(actions[-1]["payload"]["props"]["label"], "原姓名")
+
+    async def test_revision_conflict_rename_followups_share_business_round_limit(self):
+        from test_component_workflow import ComponentWorkflowTests, policy
+        for last_title in ("学生姓名", "新姓名"):
+            with self.subTest(last_title=last_title):
+                host = profile_host()
+                host["currentSchema"]["fields"].append({"id": "second", "componentName": "Input",
+                    "props": {"label": "学生姓名", "name": "student"}})
+                host["nodePolicies"]["second"] = policy("Input")
+                original = generate(host)
+                host.update(proposalDraft=deepcopy(original), requestId="rename-limit")
+                ir = revision_ir(original, updates=[{"action_id": original["actions"][0]["actionId"],
+                    "payload": {"props": {"label": "原姓名"}}}])
+                responses = [{"capability": "form.conflict.resolve", "slots": {"choice": "add", "new_label": title}}
+                             for title in ("学生姓名", "原姓名") * 5 + (last_title,)]
+                run = self.registered_runner(host, original, [ir, *responses,
+                    {"capability": "form.conflict.resolve", "slots": {"choice": "keep"}}])
+                ComponentWorkflowTests().conflict_group(run, {"kind": "text", "text": "换个标题"})
+                result = await self.finish_registered(run)
+                # The first conflict is a choice; only subsequent collisions use the ten business rounds.
+                self.assertEqual(run.step.clarification.request_group.await_count, 11)
+                if last_title == "学生姓名":
+                    self.assertEqual(result.get("error_code"), "form_guidance_round_limit", result)
+                    run.step.event_publisher.assert_not_awaited()
+                else:
+                    proposal = result["output"]["form_proposal"]
+                    self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], last_title)
+
+    async def test_revision_conflict_rechecks_custom_title_and_preserves_other_edits(self):
+        from test_component_workflow import ComponentWorkflowTests, policy
+        host = profile_host()
+        host["currentSchema"]["fields"].append({"id": "second", "componentName": "Input",
+            "props": {"label": "学生姓名", "name": "student"}})
+        host["nodePolicies"]["second"] = policy("Input")
+        original = generate(host)
+        host.update(proposalDraft=deepcopy(original), requestId="rename-again")
+        ir = revision_ir(original, updates=[{"action_id": original["actions"][0]["actionId"],
+            "payload": {"props": {"label": "原姓名"}}}])
+        run = self.registered_runner(host, original, [ir, {"capability": "form.conflict.resolve", "slots": {
+            "choice": "add", "new_label": "学生姓名", "existing_changes": [{"property": "label", "value": "家长姓名"}]}}])
+        ComponentWorkflowTests().conflict_group(run, {"kind": "text", "text": "原姓名改家长姓名，另增学生姓名"})
+        first_group = run.step.clarification.request_group.side_effect
+        ComponentWorkflowTests().conflict_group(run, "keep")
+        second_group = run.step.clarification.request_group.side_effect
+        async def answer(**kwargs):
+            if "学生姓名" in kwargs["questions"][0]["question"]:
+                return await second_group(**kwargs)
+            return await first_group(**kwargs)
+        run.step.clarification.request_group.side_effect = answer
+        result = await self.finish_registered(run)
+        self.assertEqual(result["status"], "completed", result)
+        calls = run.step.clarification.request_group.await_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertNotEqual(calls[0].kwargs["key"], calls[1].kwargs["key"])
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        retained, edit = proposal["actions"]
+        self.assertEqual(retained["actionId"], original["actions"][1]["actionId"])
+        self.assertEqual(edit["payload"]["nodeId"], "existing")
+        self.assertEqual(edit["payload"]["value"], "家长姓名")
+
+    async def test_revision_conflict_partial_keeps_contiguous_positions_and_skips_unchanged(self):
+        from test_component_workflow import ComponentWorkflowTests
+        for choice in ("keep", "update"):
+            with self.subTest(choice=choice):
+                host = profile_host()
+                original = generate(host)
+                host.update(proposalDraft=deepcopy(original), requestId="partial-conflict")
+                additions = [{"capability": "form.add_component", "slots": {"payload": {
+                    "componentName": "Input", "clientRef": name, "target": {"kind": "root", "index": index},
+                    "props": {"name": name, "label": label, "placeholder": "未保存提示"}}}}
+                    for index, (name, label) in enumerate((("extra", "原姓名"), ("student_id", "学号")), 3)]
+                run = self.registered_runner(host, original, [revision_ir(original, additions=additions)])
+                ComponentWorkflowTests().conflict_group(run, choice)
+                result = await self.finish_registered(run)
+                self.assertEqual(result["status"], "completed", result)
+                run.step.clarification.request_group.assert_awaited_once()
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual([a["payload"]["target"]["index"] for a in proposal["actions"]], [1, 2, 3])
+                self.assertEqual(proposal["actions"][-1]["payload"]["props"]["label"], "学号")
+
+    async def test_revision_conflict_rebases_only_independent_contiguous_additions(self):
+        from test_component_workflow import ComponentWorkflowTests
+        for scenario in ("contiguous", "gap", "dependency", "reference", "trailing"):
+            with self.subTest(scenario=scenario):
+                host = profile_host()
+                original = generate(host)
+                first, second = original["actions"]
+                if scenario == "dependency":
+                    second["dependsOn"] = [first["actionId"]]
+                host.update(proposalDraft=deepcopy(original), requestId="rebase")
+                updates = [{"action_id": first["actionId"], "payload": {"props": {"label": "原姓名"}}}]
+                additions = [{"capability": "form.add_component", "slots": {"payload": {
+                    "componentName": "Input", "clientRef": "student", "props": {"name": "student", "label": "学号"},
+                    "target": {"kind": "root", "index": 0 if scenario in ("gap", "trailing") else 3}}}}]
+                if scenario == "reference":
+                    additions[0]["slots"]["payload"]["props"]["fieldRef"] = first["payload"]["clientRef"]
+                if scenario == "trailing":
+                    updates = []
+                    additions.append({"capability": "form.add_component", "slots": {"payload": {
+                        "componentName": "Input", "clientRef": "last", "props": {"name": "last", "label": "原姓名"}}}})
+                run = self.registered_runner(host, original, [revision_ir(original, updates, additions=additions)])
+                ComponentWorkflowTests().conflict_group(run, "keep")
+                result = await self.finish_registered(run)
+                if scenario in ("gap", "dependency", "reference"):
+                    self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_POSITION_UNSAFE", result)
+                    run.step.event_publisher.assert_not_awaited()
+                else:
+                    self.assertEqual(result["status"], "completed", result)
+                    actions = result["output"]["form_proposal"]["actions"]
+                    self.assertEqual([a["payload"]["target"]["index"] for a in actions],
+                                     [1, 2, 0] if scenario == "trailing" else [1, 2])
+                    self.assertEqual(actions[-2]["actionId"], second["actionId"])
+
+    async def test_revision_conflict_does_not_discard_overlapping_or_locked_update(self):
+        from test_component_workflow import ComponentWorkflowTests
+        for scenario in ("locked", "overlap", "independent"):
+            with self.subTest(scenario=scenario):
+                host = profile_host()
+                if scenario == "locked":
+                    host["nodePolicies"]["existing"]["lockedProperties"] = ["placeholder"]
+                    original = generate(host)
+                else:
+                    edit = change("required", True) if scenario == "independent" else change("placeholder", "新提示")
+                    original = compiler.compile_form_proposal(property_ir(edit),
+                        SimpleNamespace(context=host))["output"]["form_proposal"]
+                self.assertEqual(original["status"], "ready", original)
+                host.update(proposalDraft=deepcopy(original), requestId="overlap")
+                field = {"capability": "form.field.define", "slots": {"component_name": "Input",
+                         "label": "原姓名", "placeholder": "未保存提示", "name": "extra", "client_ref": "extra"}}
+                run = self.registered_runner(host, original, [revision_ir(original, additions=[field])])
+                ComponentWorkflowTests().conflict_group(run, "update")
+                result = await self.finish_registered(run)
+                run.step.clarification.request_group.assert_awaited_once()
+                proposal = result.get("output", {}).get("form_proposal", {})
+                if scenario == "independent":
+                    self.assertEqual(proposal.get("status"), "ready", result)
+                    self.assertEqual([a["payload"]["property"] for a in proposal["actions"]], ["required"])
+                    continue
+                self.assertNotEqual(proposal.get("status"), "ready", result)
+                diagnostics = proposal.get("diagnostics") or result.get("diagnostics")
+                self.assertTrue(diagnostics, result)
+                if scenario == "overlap":
+                    self.assertEqual(diagnostics[0]["code"], "PROPERTY_CONFLICT", result)
 
     async def test_registered_shared_queue_preserves_blank_and_existing_pending_drafts(self):
         for blank in (False, True):
@@ -580,7 +800,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_revision_keeps_independent_rename_when_move_is_unsupported(self):
         from test_component_workflow import item, plan
         host = profile_host()
-        original = self.agent.compile_form_proposal(
+        original = compiler.compile_form_proposal(
             property_ir(change("label", "总体满意度"), change("required", True)), host)["output"]["form_proposal"]
         host["proposalDraft"] = deepcopy(original)
         payload = deepcopy(original["actions"][0]["payload"])
@@ -634,7 +854,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
             {"label": "您是否愿意接受后续回访？", "component_name": "Radio.Group",
              "options": [{"label": "愿意", "value": "1"}, {"label": "不愿意", "value": "2"}]},
         ]
-        original = self.agent.compile_form_proposal({"plan_items": [
+        original = compiler.compile_form_proposal({"plan_items": [
             {"capability": "proposal.begin", "slots": {
                 "summary": "客户满意度调查问卷", "title": "客户满意度调查问卷",
                 "result_kind": "form_fields", "mode": "replace_empty_form",
@@ -703,7 +923,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_property_revision_keeps_before_and_unmodified_action(self):
         from test_component_workflow import item
         host = profile_host()
-        original = self.agent.compile_form_proposal(
+        original = compiler.compile_form_proposal(
             property_ir(change("label", "报销类型"), change("required", True)), host)["output"]["form_proposal"]
         host["proposalDraft"] = deepcopy(original)
         host["requestId"] = "registered-property-follow-up"
@@ -781,7 +1001,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_applied_context_uses_latest_canvas_not_residual_pending_or_history(self):
         from test_component_workflow import item, fragment
         host = profile_host()
-        original = self.agent.compile_form_proposal(
+        original = compiler.compile_form_proposal(
             property_ir(change("label", "旧提案标题")), host)["output"]["form_proposal"]
         host["proposalDraft"] = deepcopy(original)
         host["proposal_id"] = original["proposalId"]
@@ -829,7 +1049,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
              "options": [{"label": "语文", "value": "1"}, {"label": "数学", "value": "2"},
                          {"label": "英语", "value": "3"}, {"label": "物理", "value": "4"}]},
         ]
-        original = self.agent.compile_form_proposal({"plan_items": [
+        original = compiler.compile_form_proposal({"plan_items": [
             {"capability": "proposal.begin", "slots": {"summary": "学生信息表", "title": "学生信息表",
                 "result_kind": "form_fields", "mode": "replace_empty_form", "request_intent": "form_creation"}},
             *[{"capability": "form.field.define", "slots": {**field,
@@ -1004,44 +1224,3 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal["baseProposalId"], original["proposalId"])
         self.assertEqual(len(proposal["actions"]), 2)
         self.assertEqual(len(run.calls), 3)
-
-    async def test_analysis_and_generation_use_pending_draft_with_real_v2_context(self):
-        host = profile_host()
-        host["proposal_id"] = "previously-applied"
-        original = compiler.compile_form_proposal(
-            property_ir(change("label", "报销类型"), change("required", True)), host)["output"]["form_proposal"]
-        host["proposalDraft"] = deepcopy(original)
-        host["requestId"] = "real-follow-up"
-        before = deepcopy(host)
-        payload = deepcopy(original["actions"][0]["payload"])
-        payload["value"] = "类型"
-        ir = revision_ir(original, [{"action_id": original["actions"][0]["actionId"], "payload": payload}])
-        calls = []
-
-        async def generate(**kwargs):
-            calls.append(kwargs["output_type"])
-            self.assertTrue(kwargs["include_conversation_context"])
-            if kwargs["output_type"] == "internal":
-                index = kwargs["input_data"]["host_index"]
-                self.assertEqual(index["proposalId"], "previously-applied")
-                self.assertEqual(index["proposalDraft"]["proposalId"], original["proposalId"])
-                return kwargs["compiler"]({"capability": "form.requirements.analyze", "slots": {
-                    "components": [], "properties": [], "node_ids": [], "proposal_kinds": ["property_changes"],
-                    "base_proposal_id": original["proposalId"]}}, None)
-            self.assertIn("draft_revision", kwargs["allowed_capabilities"][0]["slots_schema"]["properties"])
-            view = kwargs["input_data"]["host_context"]
-            self.assertEqual(view["currentSchema"]["fields"][0]["props"]["label"], "原姓名")
-            self.assertEqual(view["proposalDraft"]["actions"][0]["payload"]["value"], "报销类型")
-            return kwargs["compiler"](ir, {})
-
-        step = SimpleNamespace(inputs="将报销类型改为类型，保留必填，先不应用",
-                               context=host, native_capability=SimpleNamespace(generate=generate))
-        step.inputs = (await self.agent.analyze_form_requirement(step))["output"]
-        prepared = await self.agent.prepare_form_requirement(step)
-        result = prepared["output"]["proposal"]
-        self.assertEqual(result["status"], "ready", prepared)
-        self.assertEqual(result["baseProposalId"], original["proposalId"])
-        self.assertEqual(result["actions"][0]["payload"]["value"], "类型")
-        self.assertEqual(len(result["actions"]), 2)
-        self.assertEqual(calls, ["internal", "json"])
-        self.assertEqual(host, before)

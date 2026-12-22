@@ -353,31 +353,6 @@ class StaticContentConversionTests(unittest.TestCase):
             self.rejected(compile_static([change("显示", False)], blocked))
 
 
-class StaticContentModelTests(unittest.IsolatedAsyncioTestCase):
-    @classmethod
-    def setUpClass(cls):
-        test_output_preview.OutputPreviewTests.setUpClass.__func__(cls)
-
-    async def test_normal_handler_model_path_exposes_static_catalog_and_compiles_chinese_name(self):
-        request = "把文本的内容改成更新的正文"
-        context = SimpleNamespace(inputs=request, context=static_host(), event_publisher=AsyncMock(), clarification=SimpleNamespace(request=AsyncMock()))
-        generated = []
-
-        async def generate(**kwargs):
-            generated.append(kwargs["input_data"])
-            self.assertEqual(kwargs["input_data"]["user_input"], request)
-            return kwargs["compiler"]({"plan_items": [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "request_intent": "other"}}, change("内容", "更新的正文")]}, None)
-
-        context.native_capability = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        context.inputs = (await self.agent.prepare_form_requirement(context))["output"]
-        context.inputs = (await self.agent.collect_guidance(context))["output"]
-        output = await self.agent.generate_confirmed_proposal(context)
-        proposal = output["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "ready", proposal)
-        self.assertEqual(proposal["actions"][0]["payload"]["property"], "content")
-        self.assertIn("内容", str(generated))
-        self.assertIn("CustomText", str(generated))
-        context.clarification.request.assert_not_awaited()
 
 
 if __name__ == "__main__":

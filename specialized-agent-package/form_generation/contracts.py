@@ -1,6 +1,8 @@
 """Negotiation for the required PC writable confirmation contracts."""
 from collections.abc import Mapping
 
+from .modes import CapabilityUnavailable
+
 CHANGE_CONTRACT = "form_change_proposal.v1"
 CHANGE_VERSION = "form_change_actions.v1"
 CREATE_KIND = "shared.form-create-confirm"
@@ -26,3 +28,14 @@ def change_enabled(context):
         declared(caps.get("supportedPresentationKinds"), CHANGE_KIND),
         declared(caps.get("supportedActionVersions", context.get("supportedActionVersions")), CHANGE_VERSION),
     ))
+
+
+def change_confirmation_kind(context, intent):
+    """Whole-form presentation does not replace incremental execution authorization."""
+    if not change_enabled(context):
+        raise CapabilityUnavailable("CHANGE_CONTRACT_UNSUPPORTED", "宿主未声明统一变更协议、展示组件及动作版本。")
+    if intent != "form_creation":
+        return CHANGE_KIND
+    if not declared(context["capabilities"].get("supportedPresentationKinds"), CREATE_KIND):
+        raise CapabilityUnavailable("CREATE_CONTRACT_UNSUPPORTED", "宿主未声明新建表单确认组件。")
+    return CREATE_KIND
