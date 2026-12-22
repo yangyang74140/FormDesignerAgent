@@ -53,6 +53,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 evidence_calls.append(kwargs)
                 slots = evidence_plan or {"decision": "read_attachment",
                     "question": "读取当前任务指定的全部字段、选项和明确配置，保留原始来源与完整范围。"}
+                if callable(slots):
+                    slots = slots(kwargs)
                 return kwargs["compiler"]({"capability": "form.requirements.evidence_plan",
                                            "slots": deepcopy(slots)}, None)
             calls.append(kwargs)
@@ -727,6 +729,33 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 run.step.clarification.request.assert_not_awaited()
                 self.assertEqual(run.step.context, original)
 
+    async def test_incomplete_document_evidence_compiles_verified_fields_as_partial_proposal(self):
+        source = {"status": "ready", "coverage_assessment": "complete",
+                  "fields": [
+                      {"field": {"label": "姓名", "component_name": "Input"},
+                       "source_text": "姓名"},
+                      {"field": {"label": "联系电话", "component_name": "Input"},
+                       "source_text": "联系电话"},
+                  ], "unsupported_requirements": []}
+        evidence = {"status": "ready", "reason_code": None,
+                    "coverage": {"source_read_complete": False},
+                    "messages": [{"role": "assistant", "content": "姓名\n联系电话"}]}
+        run = self.runner(plan(intent="form_creation", document_source=source), [],
+                          document_evidence=evidence)
+        run.step.inputs = "解析报名文档并生成表单"
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(
+            [action["payload"]["props"]["label"] for action in proposal["actions"]],
+            ["姓名", "联系电话"])
+        self.assertIn("可能不完整", proposal["summary"])
+        self.assertIn("DOCUMENT_EVIDENCE_PARTIAL",
+                      {diagnostic["code"] for diagnostic in proposal["diagnostics"]})
+
     async def test_parse_referenced_form_without_evidence_returns_material_diagnostic(self):
         for evidence in (None, {"status": "unavailable", "messages": []}):
             with self.subTest(evidence=evidence):
@@ -1165,7 +1194,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(request=request):
                 run = self.runner(plan(intent="form_creation", excel_source=selected), [],
                                   document_evidence={"status": "ready", "reason_code": None,
-                                      "coverage": {"table_read_complete": True},
+                                      "coverage": {"table_read_complete": True,
+                                                   "supported_text_coverage_complete": False},
                                       "messages": [{"role": "assistant",
                                                     "content": json.dumps(workbook, ensure_ascii=False)}]})
                 run.step.inputs = request
@@ -1186,9 +1216,21 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(run.delivered), 1)
                 run.step.document_evidence.read.assert_awaited_once()
                 self.assertEqual(run.calls[0]["input_data"]["document_evidence"]["coverage"],
-                                 {"table_read_complete": True})
+                                 {"table_read_complete": True,
+                                  "supported_text_coverage_complete": False})
                 run.step.clarification.request.assert_not_awaited()
                 self.assertEqual(run.step.context, original)
+
+    async def test_supported_text_coverage_gap_applies_to_documents_but_not_complete_tables(self):
+        attachment_evidence = load_compiler_module("attachment_evidence")
+        evidence = {"status": "ready", "reason_code": None,
+                    "coverage": {"table_read_complete": True,
+                                 "supported_text_coverage_complete": False}}
+
+        self.assertIsNone(attachment_evidence.evidence_source_gap(
+            evidence, {"excel_source": {"status": "ready"}}))
+        self.assertIsNotNone(attachment_evidence.evidence_source_gap(
+            evidence, {"document_source": {"status": "ready"}}))
 
     async def test_explicit_xlsx_request_cannot_omit_material_or_guess_fields(self):
         for work_plan in (plan(intent="form_creation"), plan(item(), intent="form_creation")):
@@ -1212,9 +1254,9 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 material = (source(complete=False) if complete is False else
                             {"status": "unavailable", "request_intent": "form_creation",
                              "question": "平台未提供主表的完整原生解析内容，不能提取字段。"})
-                run = self.runner(plan(intent="form_creation", excel_source=material), [],
-                    evidence_plan={"decision": "use_inline"})
-                run.step.inputs = "根据上传的Excel文件，仅处理主表字段生成表单"
+                run = self.runner(plan(intent="form_creation", excel_source=material), [])
+                run.step.inputs = {"original_request": "根据上传的Excel文件，仅处理主表字段生成表单",
+                                   "excel_source": material}
                 result = await self.finish(run)
                 self.assertEqual(result["status"], "completed", result)
                 proposal = result["output"]["form_proposal"]
@@ -1247,16 +1289,185 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.step.native_capability.generate.await_count, len(run.calls) + 1)
 
     async def test_inline_material_decision_skips_attachment_read_but_keeps_compilation(self):
-        run = self.runner(plan(item()), [creation()],
-            document_evidence={"status": "unavailable", "messages": []},
-            evidence_plan={"decision": "use_inline"})
-        run.step.inputs = "根据文件里的字段生成表单，完整内容已粘贴：姓名，单行文本。"
+        for user_input in (
+            "根据文件里的字段生成表单，完整内容已粘贴：姓名，单行文本。",
+            {"text": "根据文件里的字段生成表单，完整内容已粘贴。",
+             "content": [{"type": "text", "text": "姓名，单行文本。"}]},
+        ):
+            with self.subTest(user_input=user_input):
+                run = self.runner(plan(item()), [creation()],
+                    document_evidence={"status": "unavailable", "messages": []},
+                    evidence_plan={"decision": "use_inline", "inline_text": "姓名，单行文本。"})
+                run.step.inputs = user_input
 
-        result = await self.finish(run)
+                result = await self.finish(run)
 
-        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
-        self.assertEqual(len(run.evidence_calls), 1)
-        run.step.document_evidence.read.assert_not_awaited()
+                self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+                self.assertEqual(len(run.evidence_calls), 1)
+                run.step.document_evidence.read.assert_not_awaited()
+
+    async def test_leave_docx_inline_misclassification_reads_authorized_evidence_before_planning(self):
+        leave_types = ["事假", "病假", "年休假", "调休", "婚假", "产假／陪产假", "丧假", "其他"]
+        originals = [
+            ("编号", "Input", "编号："),
+            ("姓名", "Input", "姓　　名"),
+            ("工号", "Input", "工　　号"),
+            ("部门", "Input", "部　　门"),
+            ("职务", "Input", "职　　务"),
+            ("联系电话", "Input", "联系电话"),
+            ("入职日期", "DatePicker", "入职日期"),
+            ("请假类型", "SelectSingle", "请假类型 " + " ".join("□ " + name for name in leave_types)),
+            ("请假事由", "Input.TextArea", "请假事由"),
+            ("开始时间", "DatePicker", "开始时间 年 月 日"),
+            ("结束时间", "DatePicker", "结束时间 年 月 日"),
+            ("请假天数", "NumberPicker", "请假天数 共计 天"),
+            ("交接人", "Input", "工作交接 交接人： 联系电话："),
+            ("交接联系电话", "Input", "工作交接 交接人： 联系电话："),
+            ("备注", "Input.TextArea", "备　　注"),
+        ]
+        source = {"status": "ready", "coverage_assessment": "complete", "form_title": "请假申请单",
+                  "fields": [{"field": {"label": label, "component_name": component},
+                              "source_text": text} for label, component, text in originals],
+                  "unsupported_requirements": []}
+        source["fields"][7]["field"]["options"] = [
+            {"label": name, "value": str(index)} for index, name in enumerate(leave_types, 1)]
+        evidence = {"status": "ready", "reason_code": None, "coverage": {"source_read_complete": True},
+                    "messages": [{"role": "assistant", "content": "请假申请单\n" +
+                                  "\n".join(text for _, _, text in originals)}]}
+        question = "读取请假申请单.docx的完整填写项、8个请假类型选项及工作交接中的交接人和联系电话，保留顺序和来源。"
+        for inline in (None, "从历史附件摘要看到的内容"):
+            with self.subTest(inline=inline):
+                def evidence_plan(request):
+                    if request["input_data"]["require_attachment"]:
+                        return {"decision": "read_attachment", "question": question}
+                    return {"decision": "use_inline", **({"inline_text": inline} if inline else {})}
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                                  document_evidence=evidence, evidence_plan=evidence_plan)
+                run.step.inputs = "解析该文档，并生成表单数据"
+                original_context = deepcopy(run.step.context)
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                                 [label for label, _, _ in originals])
+                self.assertEqual(proposal["actions"][7]["payload"]["props"]["options"],
+                                 source["fields"][7]["field"]["options"])
+                self.assertTrue(all("required" not in action["payload"]["props"] for action in proposal["actions"]))
+                self.assertEqual(len(run.evidence_calls), 2)
+                self.assertEqual(len(run.calls), 1)
+                self.assertEqual(len(run.delivered), 1)
+                run.step.document_evidence.read.assert_awaited_once_with(question=question)
+                self.assertEqual(run.calls[0]["input_data"]["document_evidence"], evidence)
+                self.assertEqual(run.step.context, original_context)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_unverified_inline_document_requires_read_and_compiles_partial_evidence(self):
+        for evidence in (None, {"status": "unavailable", "reason_code": "DOCUMENT_EVIDENCE_NO_CANDIDATE",
+                                "coverage": None, "messages": []},
+                         {"status": "ready", "coverage": {"source_read_complete": False},
+                          "messages": [{"role": "assistant", "content": "姓名"}]}):
+            with self.subTest(evidence=evidence):
+                def evidence_plan(request):
+                    return ({"decision": "read_attachment", "question": "读取请假申请单.docx的全部填写项。"}
+                            if request["input_data"]["require_attachment"] else {"decision": "use_inline"})
+                source = {"status": "ready", "coverage_assessment": "complete",
+                          "fields": [{"field": {"label": "姓名", "component_name": "Input"}, "source_text": "姓名"}],
+                          "unsupported_requirements": []}
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                                  document_evidence=evidence, evidence_plan=evidence_plan)
+                run.step.inputs = "解析该文档，并生成表单数据"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                if evidence and evidence.get("status") == "ready":
+                    self.assertEqual(proposal["status"], "ready", proposal)
+                    self.assertEqual(len(proposal["actions"]), 1)
+                    self.assertIn("可能不完整", proposal["summary"])
+                else:
+                    self.assertEqual(proposal["status"], "unsupported", proposal)
+                    self.assertNotIn("actions", proposal)
+                self.assertEqual(len(run.evidence_calls), 2)
+                run.step.clarification.request.assert_not_awaited()
+
+    async def test_inline_document_proof_does_not_accept_an_internal_plan_or_a_filename(self):
+        inputs = [
+            {"user_input": "解析该文档，并生成表单数据",
+             "task_plan": {"content": "姓名，单行文本。"},
+             "attachments": [{"filename": "请假申请单.docx"}]},
+            {"text": "解析该文档，并生成表单数据",
+             "messages": [{"role": "assistant", "content": "姓名，单行文本。"}]},
+            "解析请假申请单.docx，并生成表单数据",
+            "解析请假 申请单.docx，并生成表单数据",
+            {"content": [{"role": "assistant", "content": "姓名，单行文本。"}],
+             "text": "解析该文档，并生成表单数据"},
+            {"content": [{"type": "file", "text": "姓名，单行文本。"}],
+             "text": "解析该文档，并生成表单数据"},
+        ]
+        for user_input, inline in ((inputs[0], "姓名，单行文本。"),
+                                  (inputs[1], "姓名，单行文本。"),
+                                  (inputs[2], "请假申请单.docx"),
+                                  (inputs[3], "请假 申请单.docx"),
+                                  (inputs[4], "姓名，单行文本。"),
+                                  (inputs[5], "姓名，单行文本。")):
+            with self.subTest(user_input=user_input, inline=inline):
+                def evidence_plan(request):
+                    return ({"decision": "read_attachment", "question": "读取请假申请单.docx的完整填写项。"}
+                            if request["input_data"]["require_attachment"] else
+                            {"decision": "use_inline", "inline_text": inline})
+                run = self.runner(plan(item()), [], document_evidence={"status": "unavailable", "messages": []},
+                                  evidence_plan=evidence_plan)
+                run.step.inputs = user_input
+                result = await self.finish(run)
+                self.assertEqual(result["output"]["form_proposal"]["status"], "unsupported", result)
+                self.assertEqual(len(run.evidence_calls), 2)
+                run.step.document_evidence.read.assert_awaited_once()
+                self.assertFalse(run.calls)
+
+    async def test_inline_evidence_correction_is_bounded_and_does_not_ignore_invalid_queries(self):
+        invalid = [
+            {"decision": "use_inline", "inline_text": "姓名，单行文本。"},
+            {"decision": "read_attachment"},
+            {"decision": "read_attachment", "question": "   "},
+            {"decision": "read_attachment", "question": "问" * 4001},
+        ]
+        for correction in invalid:
+            with self.subTest(correction=correction["decision"], question=correction.get("question", "")[:10]):
+                def evidence_plan(request):
+                    return correction if request["input_data"]["require_attachment"] else {"decision": "use_inline"}
+                run = self.runner(plan(item()), [], document_evidence={"status": "ready", "messages": []},
+                                  evidence_plan=evidence_plan)
+                run.step.inputs = "解析请假申请单.docx，并生成表单数据"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["error_code"], "form_evidence_plan_invalid")
+                self.assertEqual(len(run.evidence_calls), 2)
+                run.step.document_evidence.read.assert_not_awaited()
+                self.assertFalse(run.calls)
+                self.assertFalse(run.delivered)
+
+    async def test_inline_evidence_correction_rechecks_context_before_reading(self):
+        for change_on_attempt in (1, 2):
+            with self.subTest(change_on_attempt=change_on_attempt):
+                def evidence_plan(request):
+                    if len(run.evidence_calls) == change_on_attempt:
+                        run.step.context["target"]["revision"] = "changed"
+                    return ({"decision": "read_attachment", "question": "读取请假申请单.docx的全部填写项。"}
+                            if request["input_data"]["require_attachment"] else {"decision": "use_inline"})
+                run = self.runner(plan(item()), [], document_evidence={"status": "ready", "messages": []},
+                                  evidence_plan=evidence_plan)
+                run.step.inputs = "解析请假申请单.docx，并生成表单数据"
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["error_code"], "document_evidence_context_stale")
+                self.assertEqual(len(run.evidence_calls), change_on_attempt)
+                run.step.document_evidence.read.assert_not_awaited()
+                self.assertFalse(run.calls)
+                self.assertFalse(run.delivered)
 
     async def test_invalid_evidence_query_stops_before_reading_or_form_planning(self):
         for query in ("   ", "问" * 4001):
@@ -2577,6 +2788,88 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
         self.assertEqual(resumed.step.clarification.request.await_count, 1)
         self.assertEqual(resumed.calls, [])
+
+    async def test_conversion_binds_missing_target_to_frozen_work_item(self):
+        from test_conversion_guidance import conversion_context
+        context = conversion_context("Input")
+        work = item("form_actions", "工作交接说明", "Input", "existing", ["rows"],
+                    capability="form.convert_component", target_component_name="Input.TextArea",
+                    confirmed=[{"property": "rows", "value": 3}])
+        run = self.runner(plan(work), [
+            fragment("form.convert_component", payload={
+                "componentName": "Input.TextArea", "props": {"rows": 3},
+            }),
+        ], context=context)
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["nodeId"], "existing")
+        self.assertEqual(proposal["actions"][0]["payload"]["componentName"], "Input.TextArea")
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["rows"], 3)
+
+    async def test_conversion_normalizes_registered_chinese_target_label(self):
+        from test_conversion_guidance import conversion_context
+        context = conversion_context("Input")
+        work = item("form_actions", "工作交接说明", "Input", "existing", ["rows"],
+                    capability="form.convert_component", target_component_name="Input.TextArea",
+                    confirmed=[{"property": "rows", "value": 3}])
+        run = self.runner(plan(work), [
+            fragment("form.convert_component", payload={
+                "nodeId": "existing", "componentName": "多行文本", "props": {"rows": 3},
+            }),
+        ], context=context)
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["componentName"], "Input.TextArea")
+
+    async def test_conversion_binds_source_component_echo_to_frozen_choice_target(self):
+        from test_conversion_guidance import conversion_context
+        for payload in (
+            {"componentName": "Radio.Group", "props": {}},
+            {"componentName": "Radio.Group", "targetComponentName": "下拉单选", "props": {}},
+        ):
+            with self.subTest(payload=payload):
+                context = conversion_context("Radio.Group")
+                context["currentSchema"]["fields"][0]["props"]["options"] = [
+                    {"primaryKey": "a", "label": "电话", "value": "1"},
+                    {"primaryKey": "b", "label": "上门", "value": "2"},
+                ]
+                work = item("form_actions", "回访方式", "Radio.Group", "existing", [],
+                            capability="form.convert_component", target_component_name="SelectSingle")
+                run = self.runner(plan(work), [fragment("form.convert_component", payload=payload)],
+                    context=context,
+                    answers=[{"kind": "selected", "selected_option_id": "continue"}])
+
+                result = await self.finish(run)
+
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(proposal["actions"][0]["payload"]["componentName"], "SelectSingle")
+
+    async def test_conversion_still_rejects_a_different_target_component(self):
+        from test_conversion_guidance import conversion_context
+        context = conversion_context("Input")
+        work = item("form_actions", "工作交接说明", "Input", "existing", ["rows"],
+                    capability="form.convert_component", target_component_name="Input.TextArea")
+        run = self.runner(plan(work), [
+            fragment("form.convert_component", payload={
+                "nodeId": "existing", "componentName": "NumberPicker", "props": {"rows": 3},
+            }),
+        ], context=context)
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["error_code"], "component_fragment_scope_mismatch")
+        self.assertFalse(run.delivered)
 
     async def test_xlsx_range_answer_cannot_replace_real_material(self):
         from test_excel_requirements import source
@@ -3972,7 +4265,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["output"]["form_proposal"]["actions"][0]["payload"]["props"]["count"], 5)
         self.assertEqual(len(run.delivered), 1)
 
-    async def test_survey_planning_aligns_rating_property_before_generating_all_ten_questions(self):
+    async def test_survey_planning_normalizes_rating_alias_before_generating_all_ten_questions(self):
         context = host()
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
@@ -3995,20 +4288,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             responses.append(creation(label, component, required=False,
                 **({"properties": values} if component == "Rating" else values)))
 
-        def align(request):
-            self.assertEqual(request["allowed_capabilities"][0]["capability"], "form.work.resolve_properties")
-            self.assertEqual(request["input_data"]["component_work"]["confirmed"],
-                             [{"property": "maxStars", "value": 5}, {"property": "count", "value": 5}])
-            self.assertEqual(request["input_data"]["component_work"]["itemId"], "component_04")
-            rules = request["input_data"]["property_index"]
-            self.assertEqual(rules["componentName"], "Rating")
-            self.assertEqual(rules["properties"]["count"]["label"], "最大分数")
-            self.assertNotIn("Input.TextArea", json.dumps(rules, ensure_ascii=False))
-            return {"capability": "form.work.resolve_properties",
-                    "slots": {"mappings": [{"source": "maxStars", "property": "count"}]}}
-
         run = self.runner(plan(*works, intent="form_creation", mode="replace_empty_form"),
-            [*responses[:3], align, *responses[3:]], context=context)
+            responses, context=context)
         run.step.inputs = "做一个客户满意度调查问卷，10道题，包含单选、多选、评分和开放式建议，评分用1–5星。"
 
         result = await self.finish(run)
@@ -4022,9 +4303,27 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                          [component for _, component in definitions])
         self.assertTrue(all(action["payload"]["props"]["count"] == 5 for action in proposal["actions"][:4]))
         self.assertNotIn("maxStars", json.dumps(proposal))
-        self.assertEqual(len(run.calls), 12)
+        self.assertEqual(len(run.calls), 11)
         self.assertEqual(len(run.delivered), 1)
         self.assertEqual(run.step.context, original)
+        run.step.clarification.request.assert_not_awaited()
+
+    async def test_rating_scale_alias_is_normalized_before_property_alignment(self):
+        work = item(label="客户评分", component="Rating", properties=["评分量表"],
+                    requirements="客户满意度按1–5星评分。",
+                    confirmed=[{"property": "评分量表", "value": 5}])
+        run = self.runner(plan(work, intent="form_creation"), [
+            creation(label="客户评分", component="Rating", properties={"count": 5}, required=False)])
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["count"], 5)
+        self.assertEqual(len(run.calls), 2)
+        self.assertFalse(any(call["allowed_capabilities"][0]["capability"] ==
+                             "form.work.resolve_properties" for call in run.calls))
         run.step.clarification.request.assert_not_awaited()
 
     async def test_unknown_creation_property_rechecked_when_identity_is_resolved(self):
@@ -4115,18 +4414,18 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(run.delivered)
 
     async def test_creation_alignment_can_merge_identical_sources_and_reuse_frozen_names(self):
-        run = self.runner(plan(item(component="Rating", properties=["maxStars", "starLimit"],
-            confirmed=[{"property": "maxStars", "value": 5}, {"property": "starLimit", "value": 5}]),
+        run = self.runner(plan(item(component="Rating", properties=["starLimit", "starsTotal"],
+            confirmed=[{"property": "starLimit", "value": 5}, {"property": "starsTotal", "value": 5}]),
             intent="form_creation"), [
                 {"capability": "form.work.resolve_properties", "slots": {"mappings": [
-                    {"source": "maxStars", "property": "count"}, {"source": "starLimit", "property": "count"}]}},
-                creation(component="Rating", required=False, maxStars=5, props={"starLimit": 5})])
+                    {"source": "starLimit", "property": "count"}, {"source": "starsTotal", "property": "count"}]}},
+                creation(component="Rating", required=False, starLimit=5, props={"starsTotal": 5})])
         result = await self.finish(run)
         self.assertEqual(result["status"], "completed", result)
         proposal = result["output"]["form_proposal"]
         self.assertEqual(proposal["status"], "ready", proposal)
         self.assertEqual(proposal["actions"][0]["payload"]["props"]["count"], 5)
-        self.assertNotIn("maxStars", json.dumps(proposal))
+        self.assertNotIn("starsTotal", json.dumps(proposal))
         self.assertNotIn("starLimit", json.dumps(proposal))
         self.assertEqual(len(run.calls), 3)
         run.step.clarification.request.assert_not_awaited()
