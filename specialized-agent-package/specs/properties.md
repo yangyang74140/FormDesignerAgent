@@ -106,7 +106,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 唯一网络输入为 `capabilities={contextVersion:"form_context.v2",profileRef,restrictions?}`；旧v1及完整components/propertyRules/propertyCatalog等静态目录全部拒绝。每轮 `snapshotScope:"full"` 和完整最新 `currentSchema.fields` 必需，包括所有节点、属性、选项、顺序及未保存改动。真实requestId/target/revision/selection、顶层nodePolicies和resolvedProperties继续发送；Agent不从历史提案猜测已修改内容。`snapshotScope`是宿主声明，不替代宿主实时取完整Store及最终Apply并发复验。
 
-包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:2ca3c29bf578041fade270a9dc83974def90005c893bd22a400d0f0de1201419`，按当前canvas选模式，不依据画布节点猜授权。
+包内 `definitions/_shared/capability_profiles.py` 保存真实宿主导出的 `modes={"pc/flow"|"pc/grid"|"mobile/flow"|"mobile/grid":{capabilities,supportedActionVersions,supportedProposalVersions}}`。capabilities不含contextVersion和节点策略，保留真实组件／create／原始writableProps／逐属性operations、propertyRules、动作协议／展示、propertyEditing及命名规则。内在规则知识不等于能力，此profile才是已核验静态授权基线。当前profileRef为 `sha256:a1afeee4d3198e21fb5b79b6015ef0beb0309fcd1f8d29d5b7a6ce2dd9492690`，按当前canvas选模式，不依据画布节点猜授权。
 
 1.2.59 同步真实 PC Flow 的新增语义属性、组件转换和动作版本，其余三模式不变。已解析包内profile的 `components.*.create.properties.*.valueSchema` 允许最多96层元数据；仅此路径使用扩展预算，网络完整目录、表单快照、默认值和属性请求继续限制30层。JSON序列化后的普通对象不保留内部授权类型，不能获得此预算或冒充已解析profile；原型键、非有限值和单容器1000项上限仍拒绝。
 

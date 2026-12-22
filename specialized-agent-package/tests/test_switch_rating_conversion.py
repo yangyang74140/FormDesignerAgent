@@ -73,6 +73,10 @@ class SwitchRatingTests(unittest.TestCase):
         self.assertNotIn("required", MODEL.model_host_context(context)["capabilities"]["components"]["Switch"]["properties"])
         self.assertEqual(COMPONENTS.get_component_rules("Switch").property_metadata("type")["options"], [{"value": "button", "label": "按钮开关"}, {"value": "checkbox", "label": "复选框"}])
         self.assertEqual(COMPONENTS.get_component_rules("Rating").property_metadata("size")["options"], [{"value": "small", "label": "小"}, {"value": "medium", "label": "中"}, {"value": "large", "label": "大"}])
+        rating = COMPONENTS.get_component_rules("Rating")
+        for alias in ("评分量表", "星数", "星级数", "星级数量", "最大星级", "星级上限", "maxStars", "starCount"):
+            self.assertEqual(rating.canonical_property(alias), "count")
+            self.assertIn(alias, rating.property_name_index()["count"])
         narrow = fixture("Rating")
         narrow["capabilities"]["components"]["Rating"]["properties"]["count"]["valueSchema"] = {"type": "integer", "minimum": 1, "maximum": 10}
         self.rejected(compile_requests([change("最大分数", 3.8)], narrow), "INVALID_VALUE")

@@ -39,7 +39,7 @@ PC和移动运行时会兼容字符串／数字布尔值，这是历史业务值
 | 外观显示 `character` | `star` | 星星star、喜欢like、点赞thumbsUp、奖杯trophy、莲花lotus；两端图标各自映射，不接受HTML或任意图标名。 |
 | 支持半分 `allowHalf` | false | 运行时夹紧后整数四舍五入，开启后按0.5四舍五入。不会迁移已存默认分数。 |
 | 默认分数 `defaultValue` | 有限数0–10，新建模板0；历史缺失需宿主有效来源 | 面板未声明precision，允许小数；set/copy保留原数，clear/reset为0。unset拒绝，禁止公式对象。 |
-| 最大分数 `count` | 有限数1–10，默认5 | 面板未声明precision，允许小数；运行时向下取整，夹紧1–10。不是`max`，不重写默认或当前值。 |
+| 最大分数 `count` | 有限数1–10，默认5 | 面板未声明precision，允许小数；运行时向下取整，夹紧1–10。识别“评分量表、星数、星级数、星级数量、最大星级、星级上限、maxStars、starCount”等说法；不是`max`，不重写默认或当前值。 |
 | 图标大小 `size` | `medium` | 小small／中medium／大large，PC16/20/24；覆盖公共尺寸中文名与选项。移动保留但不消费size。 |
 | 选择关联表单字段 `relatedField` | 专用映射 | 依赖接口，暂缓并明确拒绝配置。 |
 

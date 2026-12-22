@@ -302,8 +302,8 @@ class CapabilityProfileTests(unittest.TestCase):
     def test_current_designer_student_form_passes_reference_only_authorization(self):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
-        # 固定真实导出的引用，避免测试随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:12bc8559ba41bb561e7610a66511958b840b7eabf4f76b0b79dff1bda6483742"
+        # 固定本次设计器导出的引用，避免随包内旧快照一起回退而掩盖失配。
+        context["capabilities"]["profileRef"] = "sha256:a1afeee4d3198e21fb5b79b6015ef0beb0309fcd1f8d29d5b7a6ce2dd9492690"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}
