@@ -184,6 +184,31 @@ class ExcelExtractionTests(unittest.TestCase):
         ])
         self.assertEqual(result["locations"], ["字段说明!A1", "字段说明!B1", "字段说明!C1"])
 
+    def test_vertical_field_spec_extracts_activity_information_labels_in_order(self):
+        raw = source(
+            sheet_name="活动信息", table_kind="vertical_field_spec", header_row=3,
+            columns=["A"], rows=[
+                ["活动名称"], ["活动主题"], ["主办单位"], ["活动时间"], ["活动地点"],
+                ["报名截止时间"], ["计划人数上限"], ["报名联系人"], ["联系电话"], ["报名费用（元/人）"],
+            ],
+        )
+        result = EXCEL.extract_excel_requirements(raw)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual([field["label"] for field in result["fields"]], [
+            "活动名称", "活动主题", "主办单位", "活动时间", "活动地点", "报名截止时间",
+            "计划人数上限", "报名联系人", "联系电话", "报名费用（元/人）",
+        ])
+        self.assertEqual(result["locations"], [
+            f"活动信息!A{row}" for row in range(3, 13)
+        ])
+
+    def test_vertical_field_spec_does_not_drop_unmapped_cells(self):
+        raw = source(sheet_name="活动信息", table_kind="vertical_field_spec", header_row=3,
+                     columns=["A", "B"], rows=[["活动名称", ""], ["主办单位", "用户填写"]])
+        result = EXCEL.extract_excel_requirements(raw)
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("字段名称列以外", result["question"])
+
     def test_incomplete_ambiguous_and_unsupported_material_never_becomes_partial_ready(self):
         cases = [
             (source(complete=False), "unavailable"),
