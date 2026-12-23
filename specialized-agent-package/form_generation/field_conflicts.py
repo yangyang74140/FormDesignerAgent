@@ -248,18 +248,15 @@ def _revision_candidates(revision, entries, host):
         payload = action["payload"]
         props = edit["payload"].get("props", {})
         if "label" in props and props["label"] != payload["props"]["label"]:
-            yield f"revision_edit_{index}", edit, props, payload["componentName"]
+            yield f"revision_edit_{index}", props, payload["componentName"]
     for index, entry in enumerate(entries):
         slots = entry["slots"]
         if entry["capability"] == "form.add_component":
             payload = slots["payload"]
-            yield f"revision_add_{index}", entry, payload["props"], payload["componentName"]
-        elif entry["capability"] == "form.field.define":
-            from .components.definitions._shared.choice import default_choice_component
-            yield f"revision_add_{index}", entry, slots, slots.get("component_name") or default_choice_component(slots)
+            yield f"revision_add_{index}", payload["props"], payload["componentName"]
 
 
-def _revision_changes(decision, entry, props, component, host):
+def _revision_changes(decision, props, component, host):
     from .component_workflow import _known_values
     changes = decision.get("existing_changes", [])
     if decision["choice"] != "update" and not changes:
@@ -268,11 +265,6 @@ def _revision_changes(decision, entry, props, component, host):
     item = {"operation": "property_changes", "component_name": node["componentName"], "confirmed": changes}
     if decision["choice"] == "update":
         values = {key: value for key, value in props.items() if key not in {"label", "name"}}
-        if entry.get("capability") == "form.field.define":
-            if props.get("props") or props.get("unset"):
-                raise ValueError("新增原始配置不能直接覆盖已有字段。")
-            values = {**props.get("properties", {}), **{key: props[key] for key in
-                      ("required", "placeholder", "options") if key in props}}
         item.update(operation="create", component_name=component, label=props["label"],
                     properties=[], requirements="更新同名字段", confirmed=[
                         {"property": key, "value": value} for key, value in values.items()])
@@ -297,7 +289,7 @@ def _omit_unchanged_updates(slots, additions, updates, host):
             if item["slots"].get("operation") == "copy":
                 return additions
             properties.append(item)
-        elif item["capability"] not in {"form.add_component", "form.field.define", "form.move_component", "form.update_form_config"}:
+        elif item["capability"] not in {"form.add_component", "form.move_component", "form.update_form_config"}:
             return additions
     if len(properties) > len(updates):
         combined = compile_property_request([begin, *properties], host, {})
@@ -317,7 +309,7 @@ async def resolve_revision(context, data, facade, host, domain_rule):
     revision = begin["slots"]["draft_revision"]
     candidates = list(_revision_candidates(revision, entries, host))
     decisions = data.setdefault("revisionConflictDecisions", {})
-    missing = [(key, props.get("label"), component) for key, _, props, component in candidates
+    missing = [(key, props.get("label"), component) for key, props, component in candidates
                if key not in decisions]
     before = data.setdefault("revisionConflictEdits", {})
     if missing:
@@ -326,7 +318,7 @@ async def resolve_revision(context, data, facade, host, domain_rule):
             decisions.update(answers)
             return _completed(data, "已记录草稿续改中的同名字段处理选择。")
 
-    for key, entry, props, component in candidates:
+    for key, props, component in candidates:
         decision = decisions.get(key)
         if not decision or decision["choice"] != "custom":
             continue
@@ -335,7 +327,7 @@ async def resolve_revision(context, data, facade, host, domain_rule):
             return result
         label = decision.get("new_label", props["label"]).strip()
         if label != props["label"].strip():
-            before.setdefault(key, []).extend(_revision_changes(decision, entry, props, component, host))
+            before.setdefault(key, []).extend(_revision_changes(decision, props, component, host))
             props["label"] = label
             del decisions[key]
             return _completed(data, "已记录自定义标题，继续检查是否与其他字段同名。")
@@ -347,7 +339,7 @@ async def resolve_revision(context, data, facade, host, domain_rule):
                if decisions.get(f"revision_add_{index}", {}).get("choice") in ("keep", "update")}
     compact_conflict_positions(begin["slots"], entries, host, removed_ids, skipped)
     edits, additions, updates = [], [], []
-    by_key = {key: (entry, props, component) for key, entry, props, component in candidates}
+    by_key = {key: (props, component) for key, props, component in candidates}
     for prefix, source, target in (("edit", revision["updates"], edits), ("add", entries, additions)):
         for index, entry in enumerate(source):
             key = f"revision_{prefix}_{index}"

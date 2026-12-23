@@ -112,7 +112,7 @@ class WorkflowCleanupTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(property=prop):
                 scope = {"properties": [{"component_name": "Input", "property": prop}]}
                 before = deepcopy(scope)
-                rules = property_generation.property_group_rules(scope, "仅处理表单业务。")
+                rules = property_generation.property_group_rules(scope)
                 self.assertIn(expected, "\n".join(rules))
                 self.assertEqual(scope, before)
                 self.assertTrue(all(isinstance(rule, str) for rule in rules))

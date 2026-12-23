@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 _COMPONENT_GROUP_RULES = [
-    "本次仅生成已冻结component_work的当前属性组，写入范围由component_work.requirements、properties及本轮能力菜单共同限定。user_input保留原始需求与共同约束，不是要求本组重新执行整批所有操作；其他组件或组交由各自工作项处理。independently_unsupported明确列出已单独登记的独立未支持需求，由Python最终解释；不得因原文出现这些移动等操作再次否决当前已授权属性，也不先询问是否接受仅改名。未登记的范围冲突、必须同时成立的条件、必要约束、依赖及安全问题仍阻断，不能自行删要求或扩大能力。",
+    "本次仅生成已冻结component_work的当前属性组，写入范围由component_work.requirements、properties及本轮能力菜单共同限定。shared_requirements保留共同约束；未拆分作用域时user_input保留完整原始需求，不是要求本组重新执行整批所有操作；其他组件或组交由各自工作项处理。independently_unsupported明确列出已单独登记的独立未支持需求，由Python最终解释；不得因原文出现这些移动等操作再次否决当前已授权属性，也不先询问是否接受仅改名。未登记的范围冲突、必须同时成立的条件、必要约束、依赖及安全问题仍阻断，不能自行删要求或扩大能力。",
     "只输出{plan_items:[{capability,slots},...]}，仅使用当前菜单；完整属性片段直接使用form.property.change，不要求proposal.*状态，不输出proposal.begin、最终form_proposal、actions、presentation或before/after。只有本组确有业务缺口、能力缺失或无变更时才按菜单返回对应状态，不能把已独立登记的其他需求当作本组缺口。",
     "每个当前语义属性一条form.property.change，固定原node_id，operation与value遵循真实规则；不输出其他组、原始动作或完整Schema。Python回填内部骨架并整批编译唯一待确认草稿，用户仍须确认应用，但不为已明确的独立改名追加生成前确认。",
 ]
@@ -22,9 +22,9 @@ _RULES = [
 ]
 
 
-def property_group_rules(scope: Mapping[str, Any], domain_rule: str) -> list[str]:
+def property_group_rules(scope: Mapping[str, Any]) -> list[str]:
     properties = {item["property"] for item in scope["properties"]}
-    rules = [domain_rule, *_COMPONENT_GROUP_RULES, *_RULES]
+    rules = [*_COMPONENT_GROUP_RULES, *_RULES]
     if "descriptionDisplay" in properties:
         rules.append("描述显示方式按授权可设平铺text或问号icon，不因全局extraType、保存或入库拒绝或要求先改全局设置；局部写入与展示优先级分开，不擅自改全局。")
     if properties & {"options", "enableColor", "relatedParentField"}:

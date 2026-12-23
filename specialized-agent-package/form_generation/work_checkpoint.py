@@ -87,7 +87,8 @@ class WorkCheckpoint:
         return True
 
     def begin(self, stage, state):
-        self.stage, self.state = stage, deepcopy(state)
+        """Adopt a completed state; the next task operates on its own detached copy."""
+        self.stage, self.state = stage, state
         self._answers = []
         self._answer_index = 0
 

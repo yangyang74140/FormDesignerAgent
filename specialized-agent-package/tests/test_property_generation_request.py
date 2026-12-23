@@ -180,7 +180,7 @@ class PropertyGenerationRequestTests(WorkflowTestCase):
     def test_group_rules_do_not_reintroduce_old_request_builder(self):
         module = load_compiler_module("property_generation")
         scope = {"properties": [{"property": "numericRange"}]}
-        rules = module.property_group_rules(scope, "仅处理表单。")
+        rules = module.property_group_rules(scope)
         self.assertIsInstance(rules, list)
         self.assertIn("component_work.requirements", " ".join(rules))
         self.assertIn("independently_unsupported", " ".join(rules))

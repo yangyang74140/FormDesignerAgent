@@ -11,7 +11,6 @@ from .form_generation.proposal import (
     FORM_PROPOSAL_CONTRACT,
     FORM_PROPOSAL_EVENT,
     FORM_PROPOSAL_PIPELINE,
-    FORM_PROPOSAL_STEP,
 )
 from .form_generation.model_context import CONVERSATION_CONTEXT_RULE
 from .form_generation.components.definitions._shared.choice import CHOICE_GENERATION_RULE

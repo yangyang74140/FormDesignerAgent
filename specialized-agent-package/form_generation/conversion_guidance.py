@@ -88,7 +88,7 @@ def freeze_conversion(ir, host, *, error=None, pending=None, decisions=None, res
     return result
 
 
-def require_conversion_guidance(ir, context, result, decisions=None):
+def require_conversion_guidance(ir, context, result, decisions=None, *, _normalized_context=None):
     proposal = result["output"]["form_proposal"]
     if proposal["status"] != "ready":
         return result
@@ -96,7 +96,7 @@ def require_conversion_guidance(ir, context, result, decisions=None):
     if not entries:
         return result
     from .proposal import normalize_host_context
-    host = normalize_host_context(context)
+    host = normalize_host_context(context) if _normalized_context is None else _normalized_context
     state = _state(ir, host, decisions)
     actions = [action for action in proposal.get("actions", []) if action["action"] == "form.convert_component"]
     for (index, payload), action in zip(entries, actions):
@@ -185,10 +185,74 @@ class _StopQuestion(Exception):
         self.kind = kind
 
 
-async def collect_conversion_guidance(context, data):
+async def collect_conversion_answer(state, question, host, request, *, prefix,
+                                    max_attempts=MAX_QUESTIONS, parse_field=None):
+    from .completion import _value
     from .field_clarification import _parse
     from .field_property_questions import _collect
-    from .guidance import _cancelled, _value
+
+    index, prop, payload, component, rules, deferred = conversion_answer_context(state)
+    optional = prop not in {"confirm", "label", "options"}
+
+    async def ask(**kwargs):
+        options = list(kwargs.get("options") or [])
+        if optional:
+            option = {"id": "later", "label": "稍后手动更新"}
+            if len(deferred) > 1:
+                option["description"] = "同时稍后更新：" + "、".join(
+                    property_label(component, name) for name in deferred[1:])
+            options.append(option)
+        answer = await request(**{**kwargs, "options": options, "max_rounds": 128})
+        kind, selected = _value(answer, "kind"), _value(answer, "selected_option_id")
+        if kind == "cancelled" or kind == "selected" and selected == "cancel":
+            raise _StopQuestion("cancel")
+        if kind == "exhausted" or kind == "selected" and selected == "pause":
+            raise _StopQuestion("pause")
+        if kind == "selected" and selected == "later" and optional:
+            raise _StopQuestion("later")
+        return answer
+
+    try:
+        if prop == "confirm":
+            answer = await ask(key=prefix, question=question,
+                options=[{"id": "continue", "label": "确认转换"}], allow_free_text=False)
+            if _value(answer, "kind") != "selected" or _value(answer, "selected_option_id") != "continue":
+                raise ValueError("请使用本题选项确认转换。")
+            state["confirmed"].append(index)
+        elif prop in {"label", "options"}:
+            error = ""
+            for attempt in range(max_attempts):
+                answer = await ask(key=f"{prefix}:r{attempt + 1}",
+                    question=(error + "\n" if error else "") + question, options=[], allow_free_text=True)
+                if parse_field is None and _value(answer, "kind") != "text":
+                    raise ValueError("请填写本题要求的字段信息。")
+                try:
+                    value = (parse_field or _parse)(prop, _value(answer, "text"), [], field={
+                        "label": payload.get("props", {}).get("label"), "component_name": component,
+                        "options": payload.get("props", {}).get("options")})
+                    break
+                except (ValueError, TypeError, Rejected) as failure:
+                    if parse_field is None and not isinstance(failure, ValueError):
+                        raise
+                    error = str(failure)
+            else:
+                raise _StopQuestion("budget")
+            payload.setdefault("props", {})[prop] = value
+        else:
+            schema, values = conversion_property_values(component, prop, host)
+            answered, value = await _collect(SimpleNamespace(request=ask), prefix, question, schema, values)
+            if not answered:
+                raise _StopQuestion("cancel")
+            set_conversion_property(payload, rules, prop, value)
+    except _StopQuestion as stop:
+        if stop.kind != "later":
+            raise
+        defer_conversion_properties(state, payload, rules, deferred, host)
+    return state
+
+
+async def collect_conversion_guidance(context, data):
+    from .guidance import _cancelled
     from .proposal import compile_form_proposal, normalize_host_context
 
     data = deepcopy(data)
@@ -202,71 +266,27 @@ async def collect_conversion_guidance(context, data):
                 raise ValueError("画布或转换授权已变化，请基于最新上下文重新发起转换。")
             if not callable(request):
                 break
-            index, prop, payload, component, rules, deferred_group = conversion_answer_context(state)
-            optional = prop not in {"confirm", "label", "options"}
+            index, prop = state["pending"]["index"], state["pending"]["property"]
 
             async def ask(**kwargs):
                 state["round"] += 1
-                options = list(kwargs.get("options") or [])
-                if optional:
-                    option = {"id": "later", "label": "稍后手动更新"}
-                    if len(deferred_group) > 1:
-                        option["description"] = "同时稍后更新：" + "、".join(
-                            property_label(component, name) for name in deferred_group[1:])
-                    options.append(option)
-                answer = await request(**{**kwargs, "key": f'{state["draftId"]}:q{index}:{prop}:r{state["round"]}',
-                                          "options": options, "max_rounds": 128})
+                kwargs["key"] = f'{state["draftId"]}:q{index}:{prop}:r{state["round"]}'
+                runtime = getattr(context, "_work_checkpoint", None)
+                answer = await runtime.ask("request", request, **kwargs) if runtime else await request(**kwargs)
                 if _digest(normalize_host_context(context)) != state["hostFingerprint"]:
                     raise ValueError("回答期间画布或转换授权已变化，未生成转换提案。")
-                kind, selected = _value(answer, "kind"), _value(answer, "selected_option_id")
-                if kind == "cancelled" or kind == "selected" and selected == "cancel":
-                    raise _StopQuestion("cancel")
-                if kind == "exhausted" or kind == "selected" and selected == "pause":
-                    raise _StopQuestion("pause")
-                if kind == "selected" and selected == "later" and optional:
-                    raise _StopQuestion("later")
                 return answer
 
             try:
-                if prop == "confirm":
-                    answer = await ask(question=proposal["question"], options=[{"id": "continue", "label": "确认转换"}],
-                                       allow_free_text=False)
-                    if _value(answer, "kind") != "selected" or _value(answer, "selected_option_id") != "continue":
-                        raise ValueError("请使用本题选项确认转换。")
-                    state["confirmed"].append(index)
-                elif prop in {"label", "options"}:
-                    error = ""
-                    for _ in range(MAX_QUESTIONS):
-                        answer = await ask(question=(error + "\n" if error else "") + proposal["question"],
-                                           options=[], allow_free_text=True)
-                        if _value(answer, "kind") != "text":
-                            raise ValueError("请填写本题要求的字段信息。")
-                        try:
-                            value = _parse(prop, _value(answer, "text"), [], field={
-                                "label": payload.get("props", {}).get("label"), "component_name": component,
-                                "options": payload.get("props", {}).get("options")})
-                            break
-                        except ValueError as failure:
-                            error = str(failure)
-                    else:
-                        raise _StopQuestion("pause")
-                    payload.setdefault("props", {})[prop] = value
-                else:
-                    schema, values = conversion_property_values(component, prop, host)
-                    answered, value = await _collect(SimpleNamespace(request=ask), f"conversion:{index}:{prop}",
-                                                     proposal["question"], schema, values)
-                    if not answered:
-                        raise _StopQuestion("cancel")
-                    set_conversion_property(payload, rules, prop, value)
+                await collect_conversion_answer(state, proposal["question"], host, ask,
+                                                prefix=f"conversion:{index}:{prop}")
             except _StopQuestion as stop:
                 if stop.kind == "cancel":
                     data["proposal"] = proposal
                     result = _cancelled(data)
                     result["output"]["proposal"].pop("conversionGuidance", None)
                     return result
-                if stop.kind == "pause":
-                    break
-                defer_conversion_properties(state, payload, rules, deferred_group, host)
+                break
             result = compile_form_proposal(state["ir"], host, _conversion_decisions=state)
             proposal = result["output"]["form_proposal"]
             if "conversionGuidance" not in proposal:

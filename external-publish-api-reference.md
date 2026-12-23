@@ -52,7 +52,7 @@ curl -N -X POST "$BASE_URL/openapi/v1/services/{service_id}/invoke" \
   }'
 ```
 
-替换 service_id、API Key 与 user_id 后即可测试；示例依赖 jq 读取 access_token，也可以由调用方程序解析 JSON。首次流式调用从首个 connected 事件的 data.conversation_id 保存会话 ID，后续请求在顶层传回该 ID；run_id 不是会话 ID。access_token 过期前重新调用 /auth/token 换取即可。需要传文件时，先查询附件能力并上传，等待 parse_status=ready 后，再把 attachment_id 放入 invoke 的 attachments 数组。首次接入先不要传 capability_ids 或 context；确认基本链路成功后，再按接口详情逐项增加扩展参数。
+替换 service_id、API Key 与 user_id 后即可测试；示例依赖 jq 读取 access_token，也可以由调用方程序解析 JSON。首次流式调用从首个 connected 事件的 data.conversation_id 保存会话 ID，后续请求在顶层传回该 ID；run_id 不是会话 ID。access_token 过期前重新调用 /auth/token 换取即可。需要传文件时，先查询附件能力并上传：文档等待 parse_status=ready，图片 parse_status=not_required 表示无需文档解析；同时确认 storage_status=stored、safety_status=accepted。只把上传成功项的 attachment_id 放入 invoke 的 attachments 数组。服务级附件还必须复用上传结果中的 conversation_id。首次接入先不要传 capability_ids 或 context；确认基本链路成功后，再按接口详情逐项增加扩展参数。
 
 ## 接收流式事件时的处理顺序
 
@@ -713,7 +713,7 @@ curl "$BASE_URL/openapi/v1/agents/agent_xxx/attachment-capabilities?user_id=user
 
 **鉴权方式**：`Authorization: Bearer {access_token}（先通过 /openapi/v1/auth/token 换取）`
 
-**适用场景**：调用服务前上传文件；上传完成后等待解析状态变为 ready，再在 invoke 中传 attachment_id。
+**适用场景**：调用服务前上传文件；文档等待解析状态变为 ready，图片无需解析时可直接在同一会话的 invoke 中引用 attachment_id。
 
 ### 调用前确认
 
@@ -729,6 +729,9 @@ curl "$BASE_URL/openapi/v1/agents/agent_xxx/attachment-capabilities?user_id=user
 | `service_id` | `path string` | 是 | 要处理该文件的已发布服务标识。 |
 | `files` | `multipart file[]` | 是 | 重复传入的待解析文件；类型和大小必须符合能力查询结果。兼容旧的单个 file 字段。 |
 | `user_id` | `string` | 是 | 外部人维度主键，标准口径下的主体隔离键。 |
+| `external_tenant_id` | `multipart string` | 否 | 可选；如果后续 invoke 使用外部租户标识，上传和 invoke 必须传相同值。 |
+| `external_org_id` | `multipart string` | 否 | 可选；如果后续 invoke 使用外部组织标识，上传和 invoke 必须传相同值。 |
+| `external_department_id` | `multipart string` | 否 | 可选；如果后续 invoke 使用外部部门标识，上传和 invoke 必须传相同值。 |
 | `release_id` | `multipart string` | 否 | 可选；固定使用指定的已发布版本。 |
 
 ### 响应字段 / 事件字段
@@ -738,8 +741,11 @@ curl "$BASE_URL/openapi/v1/agents/agent_xxx/attachment-capabilities?user_id=user
 | `data[]` | `object[]` | 否 | 按上传顺序返回每个文件的处理结果。 |
 | `data[].status` | `"succeeded" \| "failed"` | 否 | 单文件处理状态。 |
 | `data[].attachment_id` | `string` | 否 | 成功项的附件引用 ID，后续传给 invoke。 |
+| `data[].attachment_state` | `string` | 否 | 消息绑定状态；上传后通常为 staged，尚未绑定到具体消息。 |
+| `data[].parse_status` | `string` | 否 | 文档解析状态；图片无需解析时为 not_required。 |
 | `data[].service_id` | `string` | 否 | 成功项绑定的服务。 |
 | `data[].release_id` | `string` | 否 | 成功项绑定的已发布版本。 |
+| `data[].conversation_id` | `string` | 否 | 附件所属会话；后续 invoke 必须使用同一个会话。 |
 | `data[].file_name` | `string` | 否 | 原始文件名。 |
 | `data[].error` | `object \| null` | 否 | 失败项的低敏错误码和文案。 |
 
@@ -749,6 +755,9 @@ curl "$BASE_URL/openapi/v1/agents/agent_xxx/attachment-capabilities?user_id=user
 curl -X POST "$BASE_URL/openapi/v1/services/svc_xxx/attachments" \
   -H "Authorization: Bearer {access_token}" \
   -F "user_id=user_001" \
+  -F "external_tenant_id=tenant_001" \
+  -F "external_org_id=org_001" \
+  -F "external_department_id=department_001" \
   -F "release_id=rel_xxx" \
   -F "client_upload_key=file-001" \
   -F "files=@./example.ofd" \
@@ -759,7 +768,10 @@ curl -X POST "$BASE_URL/openapi/v1/services/svc_xxx/attachments" \
 
 - 平台根据已发布版本的能力声明自动选择内置解析器或服务包中的受控解析器。
 - 上传接口不接受 parser_id，不返回完整解析正文。
-- 上传成功不等于解析完成；需要查询每个成功项的附件状态。单个文件失败不会回滚同批其他文件。
+- 服务端使用 user_id 与可选租户、组织、部门标识解析会话主体，不会把原始 user_id 当作内部主体 ID。后续 invoke 和历史查询必须传相同的用户及身份维度。
+- 上传成功表示文件已存储并暂存到会话，不代表已绑定到某条消息。文档附件需等解析状态 ready；图片无需解析，parse_status=not_required 属正常状态。
+- 后续 invoke 必须传回上传成功项的 conversation_id，并在 attachments 数组中引用 attachment_id；平台随后将附件绑定到本轮消息。
+- 单个文件失败不会回滚同批其他文件。
 - 批量上传使用重复的 files 字段；client_upload_key 可重复传入多个值，按文件顺序匹配。
 
 ## GET /openapi/v1/services/{service_id}/attachments/{attachment_id}
@@ -774,7 +786,7 @@ curl -X POST "$BASE_URL/openapi/v1/services/svc_xxx/attachments" \
 
 **鉴权方式**：`Authorization: Bearer {access_token}（先通过 /openapi/v1/auth/token 换取）`
 
-**适用场景**：上传后轮询，或在 invoke 前确认附件已 ready。
+**适用场景**：上传后查询状态；文档确认 parse_status=ready，图片 parse_status=not_required 时无需等待解析，并同时确认存储与安全状态。
 
 ### 调用前确认
 
@@ -796,12 +808,24 @@ curl -X POST "$BASE_URL/openapi/v1/services/svc_xxx/attachments" \
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `attachment_id` | `string` | 否 | 附件引用 ID。 |
+| `attachment_kind` | `string` | 否 | 附件类型，例如 image 或 document。 |
+| `mime_type` | `string` | 否 | 附件的媒体类型。 |
+| `size_bytes` | `number` | 否 | 附件大小，单位为字节。 |
+| `storage_status` | `string` | 否 | 对象存储状态；stored 表示文件已存储。 |
+| `safety_status` | `string` | 否 | 安全检查状态；accepted 表示已通过。 |
+| `attachment_mode` | `string` | 否 | 附件使用模式，例如 dedicated 或 reusable。 |
 | `release_id` | `string` | 否 | 附件绑定的已发布版本。 |
-| `attachment_state` | `string` | 否 | 附件生命周期状态。 |
-| `parse_status` | `string` | 否 | pending、processing、ready 或 failed。 |
-| `parse_error_code` | `string \| null` | 否 | 解析失败时的稳定错误码。 |
+| `service_id` | `string` | 否 | 附件所属的服务。 |
+| `conversation_id` | `string` | 否 | 附件所属会话；invoke 必须使用同一个会话。 |
+| `attachment_state` | `string` | 否 | 消息绑定状态：staged 表示已上传到会话但尚未绑定消息；bound 表示已绑定消息。 |
+| `parse_status` | `string` | 否 | 文档解析状态：pending、processing、ready 或 failed；图片无需解析时为 not_required。 |
+| `processing_stage` | `string` | 否 | 附件处理阶段。图片无需解析时为 ready；该字段不代表存储、安全检查或消息绑定均已完成。 |
+| `parse_error_code` | `string` | 否 | 解析失败时的稳定错误码；无错误时为空字符串。 |
+| `parse_failure_summary` | `string` | 否 | 解析失败时的简要原因；成功或无需解析时为空。 |
 | `page_count` | `number \| null` | 否 | 平台可提供的页数统计。 |
+| `sheet_count` | `number \| null` | 否 | 平台可提供的工作表数量统计。 |
 | `extracted_char_count` | `number \| null` | 否 | 平台可提供的提取字符数统计。 |
+| `can_read_by_model` | `boolean` | 否 | 图片是否满足模型输入条件；staged 图片为 false 属正常状态，绑定消息后再判断。 |
 
 ### 调用示例
 
@@ -812,7 +836,10 @@ curl "$BASE_URL/openapi/v1/services/svc_xxx/attachments/att_xxx?user_id=user_001
 
 ### 调用规则与限制
 
-- ready 后可在 invoke 的 attachments 字段中引用。
+- 图片的 parse_status=not_required、processing_stage=ready、attachment_state=staged、can_read_by_model=false 可以同时出现：图片无需文档解析，但尚未绑定到消息，因此还未进入模型输入。
+- processing_stage 只表示处理阶段；请同时检查 storage_status 和 safety_status，确认文件已存储且安全检查通过。
+- staged 表示附件已暂存到 conversation_id 对应会话；invoke 需同时传该 conversation_id 和 attachments 中的 attachment_id。绑定后 attachment_state 变为 bound，存储就绪且安全检查通过的图片才满足模型输入条件。
+- 文档附件应在 parse_status=ready 后再由 invoke 的 attachments 字段引用。
 - failed 时不能当作无附件继续执行，客户端应展示 parse_error_code 并按业务决定是否重试。
 - 状态接口只返回元数据和统计信息，不返回全文。
 
@@ -1086,9 +1113,10 @@ curl "$BASE_URL/openapi/v1/attachments/parser-services/parser_xxx/attachment-cap
 | `data[]` | `object[]` | 是 | 按上传顺序返回每个文件的处理结果。 |
 | `data[].status` | `"succeeded" \| "failed"` | 否 | 单文件处理状态。 |
 | `data[].attachment_id` | `string` | 否 | 成功项后续传入 Agent invoke 的附件引用 ID。 |
+| `data[].attachment_state` | `string` | 否 | 上传后通常为 staged，表示尚未绑定到具体消息。 |
 | `data[].parser_service_id` | `string` | 否 | 成功项实际使用的平台解析器。 |
 | `data[].parser_revision_id` | `string` | 否 | 成功项实际使用的解析器版本。 |
-| `data[].parse_status` | `string` | 否 | 成功项初始通常为 pending，完成后为 ready 或 failed。 |
+| `data[].parse_status` | `string` | 否 | 文档解析通常从 pending 到 ready 或 failed；图片无需解析时为 not_required。 |
 | `data[].error` | `object \| null` | 否 | 失败项的低敏错误码和文案。 |
 
 ### 调用示例
@@ -1107,7 +1135,9 @@ curl -X POST "$BASE_URL/openapi/v1/attachments/reusable-attachments" \
 ### 调用规则与限制
 
 - attachment 凭证不绑定 Agent；平台只负责解析和生成可复用附件。
-- 上传成功不代表解析完成，需对每个成功项轮询状态接口；单个文件失败不会影响同批其他文件。
+- 文档附件需等待解析 ready；图片无需文档解析，parse_status=not_required 属正常状态。上传成功项仍处于 staged，表示尚未绑定到具体消息。
+- 图片的 can_read_by_model=false 在 staged 阶段属正常状态；目标 Agent invoke 引用该 attachment_id 后，平台绑定到消息并判断模型输入条件。
+- 单个文件失败不会影响同批其他文件。
 - 批量上传使用重复的 files 字段；client_upload_key 可重复传入多个值，按文件顺序匹配。
 - 目标 Agent 后续仍需具备该解析器绑定，才能在 Agent 调用中使用此 attachment_id。
 
@@ -1123,7 +1153,7 @@ curl -X POST "$BASE_URL/openapi/v1/attachments/reusable-attachments" \
 
 **鉴权方式**：`Authorization: Bearer {attachment_access_token}（使用 attachment 类型凭证换取）`
 
-**适用场景**：上传后轮询，直到 parse_status 为 ready 或 failed。
+**适用场景**：文档上传后轮询，直到 parse_status 为 ready 或 failed；图片无需解析时 parse_status 为 not_required。
 
 ### 调用前确认
 
@@ -1144,9 +1174,13 @@ curl -X POST "$BASE_URL/openapi/v1/attachments/reusable-attachments" \
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `attachment_id` | `string` | 否 | 附件引用 ID。 |
-| `parse_status` | `string` | 否 | pending、processing、ready 或 failed。 |
-| `parse_error_code` | `string \| null` | 否 | 解析失败时的稳定错误码。 |
+| `attachment_state` | `string` | 否 | 消息绑定状态：staged 表示尚未绑定消息；bound 表示已绑定消息。 |
+| `parse_status` | `string` | 否 | 文档解析状态：pending、processing、ready 或 failed；图片无需解析时为 not_required。 |
+| `processing_stage` | `string` | 否 | 附件处理阶段；图片无需解析时为 ready，该字段不代表存储、安全检查或消息绑定均已完成。 |
+| `parse_error_code` | `string` | 否 | 解析失败时的稳定错误码；无错误时为空字符串。 |
+| `parse_failure_summary` | `string` | 否 | 解析失败时的简要原因；成功或无需解析时为空。 |
 | `extracted_char_count` | `number \| null` | 否 | 解析得到的字符数统计。 |
+| `can_read_by_model` | `boolean` | 否 | 图片是否满足模型输入条件；staged 图片为 false 属正常状态。 |
 
 ### 调用示例
 
@@ -1158,7 +1192,8 @@ curl "$BASE_URL/openapi/v1/attachments/reusable-attachments/att_xxx?user_id=exte
 ### 调用规则与限制
 
 - 状态接口只返回元数据和统计信息，不返回全文。
-- ready 后把 attachment_id 放入 Agent invoke 的 attachments 数组；目标 Agent 仍会校验解析器绑定。
+- 图片的 parse_status=not_required、processing_stage=ready、attachment_state=staged、can_read_by_model=false 可以同时出现，这是尚未绑定消息的正常状态，不是上传失败。
+- 文档附件在 parse_status=ready 后、图片在上传成功且安全检查通过后，将 attachment_id 放入目标 Agent invoke 的 attachments 数组；平台会在调用中绑定消息并校验解析器绑定。
 
 ## POST /openapi/v1/reusable-attachments/{attachment_id}/summary
 
@@ -1609,7 +1644,7 @@ curl -G "$BASE_URL/openapi/v1/services/svc_xxx/conversations" \
 | `items[].status / sequence` | `string / integer` | 否 | 消息状态和排序序号。 |
 | `items[].created_at` | `string` | 否 | 北京时间 ISO 8601 时间，包含 +08:00 时区。 |
 | `items[].content_parts` | `array` | 否 | 持久化文本/附件片段，按 sort_order 排列；旧消息可能为空，使用 content 展示。 |
-| `items[].content_parts[].attachment` | `object \| null` | 否 | 同消息、未删除附件的 attachment_id、message_id、file_name、mime_type、size_bytes；不可用时为 null，不包含下载链接。 |
+| `items[].content_parts[].attachment` | `object \| null` | 否 | 仅返回已被 invoke 的 attachments 引用并绑定到该用户消息的附件，字段为 attachment_id、message_id、file_name、mime_type、size_bytes；只上传或仍为 staged 的附件不在历史中；不可用时为 null，不包含文件内容或下载链接。 |
 | `items[].blocks` | `array` | 否 | 助手消息的用户可见过程块，复用面试/工作空间历史投影；包含 reasoning、status、tool、page_output、result、citation、followup_suggestions 等类型，顺序与聊天展示一致。没有关联 Run 或没有过程块时为空或省略。 |
 | `items[].tool_calls` | `array` | 否 | blocks 中 type=tool 的兼容投影，含工具/技能名称、状态、摘要及聊天展示所需参数与结果。 |
 | `items[].reasoning_content` | `string` | 否 | 从共享可见 reasoning 块汇总的思考内容；没有可见思考块时省略。 |
@@ -1636,6 +1671,8 @@ curl -G "$BASE_URL/openapi/v1/conversations/conv_xxx/messages" \
 - 按租户、组织或部门查询需要调用时已保存可信主体信息；未保存这些维度的旧记录不能推断归属，带维度查询不会返回。
 - 接口只读，不补写或修复历史归属；返回统一信封，下面列出的是 data 内字段。
 - 即使已知 conversation_id，也要传当前用户身份；后端会重新校验调用应用、服务授权及会话归属。不存在、已删除或无权访问统一返回 404 RESOURCE_NOT_FOUND_OR_FORBIDDEN。
+- 附件历史只记录已绑定到用户消息的附件：服务级上传后，invoke 必须同时传回上传结果中的 conversation_id，并在 attachments 中引用 attachment_id；只上传但未被 invoke 引用、仍处于 staged 的附件不会出现在本接口的历史记录中。
+- 历史中的附件对象只含附件 ID、消息 ID、文件名、MIME 类型和大小，不含文件内容或下载链接。
 - 助手历史复用面试/工作空间的用户可见过程块投影，可能包含思考、工具/技能调用、计划/子编排、页面/流水线输出和产物卡片；不会返回 system 消息、原始 RunEvent、对象存储路径或下载凭证。实时进度仍使用 Run stream/events。
 - 过程数据仅从同一会话、应用和服务的 Run 读取；Run 缺失或关联不符时保留正文，不回放对应过程、澄清、引用或用量。
 - answered_clarifications 用于回看澄清过程：单题包含 question/options/answer，问题组包含 group.questions 及每题 options；不进入模型历史，也不能通过历史接口提交或修改回答。

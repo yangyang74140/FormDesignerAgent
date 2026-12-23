@@ -351,6 +351,64 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result["abort_run"])
                 self.assertFalse(run.delivered)
 
+    async def test_single_relative_move_uses_planned_source_and_target_without_regeneration(self):
+        context = host()
+        context["currentSchema"]["fields"][0]["props"]["label"] = "客户姓名"
+        context["currentSchema"]["fields"].append(
+            {"id": "rating", "componentName": "Rating", "props": {"label": "评分", "name": "rating"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+        target = {"kind": "relative", "anchorNodeId": "rating", "position": "after"}
+        request = "将客户姓名移动到评分后面"
+        work = plan(item("form_actions", "客户姓名", "Input", "existing", capability="form.move_component",
+                         requirements=request), target=target)
+        run = self.runner(work, [fragment("form.move_component", payload={"nodeId": "rating", "target": target})],
+                          context=context)
+        run.step.inputs = request
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"] for action in proposal["actions"]], [{"nodeId": "existing", "target": target}])
+        self.assertEqual(len(run.calls), 1)
+
+    async def test_missing_planned_move_anchor_requires_answer_before_retargeting(self):
+        context = host()
+        context["currentSchema"]["fields"].append(
+            {"id": "note", "componentName": "Input", "props": {"label": "备注", "name": "note"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+        target = {"kind": "relative", "anchorNodeId": "missing", "position": "after"}
+        work = plan(item("form_actions", "原姓名", "Input", "existing", capability="form.move_component",
+                         requirements="将原姓名移到评分后面"), target=target)
+        replacement = fragment("form.move_component", payload={"nodeId": "existing",
+            "target": {**target, "anchorNodeId": "note"}})
+        run = self.runner(work, [replacement], context=context, answers=[{"kind": "text", "text": "改到备注之后"}])
+        run.step.inputs = "将原姓名移到评分后面"
+        result = await self.finish(run)
+        run.step.clarification.request.assert_awaited_once()
+        self.assertIn("目标字段", run.step.clarification.request.call_args.kwargs["question"])
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["actions"][0]["payload"]["target"]["anchorNodeId"], "note")
+
+    async def test_planned_relative_move_still_checks_permission_and_current_order(self):
+        for allowed, expected in ((False, "unsupported"), (True, "no_change")):
+            with self.subTest(allowed=allowed):
+                context = host()
+                context["currentSchema"]["fields"].append(
+                    {"id": "phone", "componentName": "Input", "props": {"label": "电话", "name": "phone"}})
+                context["nodePolicies"]["existing"]["canMove"] = allowed
+                work = plan(item("form_actions", "原姓名", "Input", "existing", capability="form.move_component",
+                                 requirements="将原姓名移到电话之前"),
+                            target={"kind": "relative", "anchorNodeId": "phone", "position": "before"})
+                run = self.runner(work, [], context=context)
+                run.step.inputs = "将原姓名移到电话之前"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], expected, proposal)
+                self.assertNotIn("actions", proposal)
+                self.assertEqual(len(run.calls), 1)
+
     async def test_existing_field_pure_move_retains_anchor_and_does_not_apply_in_agent(self):
         context = host()
         context["currentSchema"]["fields"].extend([
@@ -5196,7 +5254,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(proposal["status"], "unsupported", proposal)
                     self.assertEqual(proposal["diagnostics"][0]["code"], "QUERY_UNSUPPORTED")
                 self.assertNotIn("actions", proposal)
-                self.assertEqual(len(run.calls), 2)
+                self.assertEqual(len(run.calls), 1)
 
     async def test_container_config_stays_one_action_and_does_not_write_fields(self):
         run = self.runner(plan(item("form_config", "表单", None, properties=["backgroundColor"]), intent="other"),

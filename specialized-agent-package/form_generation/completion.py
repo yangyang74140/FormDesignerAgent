@@ -116,8 +116,22 @@ def _fill_slot(ir, state, value):
     _at(ir, state["path"])[state["slot"]] = value
 
 
+def parse_completion_value(state, text, host, *, parse_field=None):
+    from .field_clarification import _parse, available_components
+    from .proposal import _normalize_options
+
+    slot, path = state["slot"], state["path"]
+    item = state["ir"]["plan_items"][path[1]]
+    field = _field_at(state["ir"], path) if item["capability"] == "form.field.define" else None
+    value = (parse_field or _parse)("label" if slot == "fields" else slot, text,
+                                   available_components(host), field=field)
+    if slot == "options":
+        _normalize_options(value, host)
+    return value
+
+
 async def collect_completion(context, data):
-    from .field_clarification import COMPONENT_LABELS, _parse, available_components
+    from .field_clarification import COMPONENT_LABELS, available_components
     from .guidance import _cancelled
     from .proposal import compile_form_proposal, normalize_host_context
 
@@ -138,9 +152,11 @@ async def collect_completion(context, data):
             options = ([{"id": "component:" + c, "label": COMPONENT_LABELS[c]} for c in components]
                        if slot == "component_name" else [])
             state["round"] += 1
-            answer = await request(key=f'{state["draftId"]}:r{state["round"]}',
-                                   question=(error + "\n" if error else "") + proposal["question"],
-                                   options=options, allow_free_text=True, max_rounds=128)
+            kwargs = {"key": f'{state["draftId"]}:r{state["round"]}',
+                      "question": (error + "\n" if error else "") + proposal["question"],
+                      "options": options, "allow_free_text": True, "max_rounds": 128}
+            runtime = getattr(context, "_work_checkpoint", None)
+            answer = await runtime.ask("request", request, **kwargs) if runtime else await request(**kwargs)
             if _digest(normalize_host_context(context)) != state["hostFingerprint"]:
                 raise ValueError("回答期间宿主快照已变化，不能生成提案")
             kind, selected = _value(answer, "kind"), _value(answer, "selected_option_id")
@@ -160,13 +176,7 @@ async def collect_completion(context, data):
             else:
                 raise ValueError("字段补齐答案必须是本题选项或文本")
             try:
-                path = state["path"]
-                item = state["ir"]["plan_items"][path[1]]
-                field = _field_at(state["ir"], path) if item["capability"] == "form.field.define" else None
-                value = _parse("label" if slot == "fields" else slot, text, components, field=field)
-                if slot == "options":
-                    from .proposal import _normalize_options
-                    _normalize_options(value, host)
+                value = parse_completion_value(state, text, host)
             except CapabilityUnavailable as exc:
                 proposal = compile_form_proposal({"capability": "proposal.unsupported", "slots": {
                     "summary": str(exc), "code": exc.code}}, host)["output"]["form_proposal"]

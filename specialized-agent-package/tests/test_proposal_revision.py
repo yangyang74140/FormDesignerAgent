@@ -788,7 +788,8 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                 if scenario == "trailing":
                     updates = []
                     additions.append({"capability": "form.add_component", "slots": {"payload": {
-                        "componentName": "Input", "clientRef": "last", "props": {"name": "last", "label": "原姓名"}}}})
+                        "componentName": "Input", "clientRef": "last", "props": {"name": "last", "label": "原姓名"},
+                        "target": {"kind": "root"}}}})
                 run = self.registered_runner(host, original, [revision_ir(original, updates, additions=additions)])
                 ComponentWorkflowTests().conflict_group(run, "keep")
                 result = await self.finish_registered(run)
@@ -816,8 +817,10 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                         SimpleNamespace(context=host))["output"]["form_proposal"]
                 self.assertEqual(original["status"], "ready", original)
                 host.update(proposalDraft=deepcopy(original), requestId="overlap")
-                field = {"capability": "form.field.define", "slots": {"component_name": "Input",
-                         "label": "原姓名", "placeholder": "未保存提示", "name": "extra", "client_ref": "extra"}}
+                field = {"capability": "form.add_component", "slots": {"payload": {
+                    "componentName": "Input", "clientRef": "extra",
+                    "props": {"label": "原姓名", "placeholder": "未保存提示", "name": "extra"},
+                    "target": {"kind": "root"}}}}
                 run = self.registered_runner(host, original, [revision_ir(original, additions=[field])])
                 ComponentWorkflowTests().conflict_group(run, "update")
                 result = await self.finish_registered(run)
@@ -1151,7 +1154,124 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         run.step.clarification.request.assert_not_awaited()
         run.step.event_publisher.assert_awaited_once()
 
+    async def test_registered_feedback_creation_then_pending_append_preserves_all_five_fields(self):
+        from test_component_workflow import creation, item, plan
+        host = profile_host()
+        host["currentSchema"]["fields"] = []
+        host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        before = deepcopy(host)
+        fields = [
+            ("客户姓名", "Input"), ("联系方式", "Input"), ("反馈类型", "Radio.Group"),
+            ("总体评分", "Rating"), ("开放式评论", "Input.TextArea"),
+        ]
+        initial_plan = plan(*[item(label=label, component=component) for label, component in fields],
+                            intent="form_creation", mode="replace_empty_form")
+        responses = [creation(label, component, required=False,
+            **({"options": [{"label": value, "value": str(index)}
+                            for index, value in enumerate(("建议", "投诉", "表扬"), 1)]}
+               if component == "Radio.Group" else {})) for label, component in fields]
+        run = self.registered_runner(host, None, responses, base=False, intent="form_creation")
+        original_generate = run.step.native_capability.generate.side_effect
+
+        async def generate(**kwargs):
+            if not run.calls:
+                run.calls.append(kwargs)
+                return kwargs["compiler"](deepcopy(initial_plan), None)
+            return await original_generate(**kwargs)
+
+        run.step.native_capability.generate.side_effect = generate
+        run.step.inputs = "做一个客户反馈表，包含评分和开放式评论等五个字段"
+        initial_result = await self.finish_registered(run)
+        self.assertEqual(initial_result["status"], "completed", initial_result)
+        original = initial_result["output"]["form_proposal"]
+        self.assertEqual(original["status"], "ready", original)
+        self.assertEqual(len(original["actions"]), 5)
+        self.assertEqual(host, before)
+        run.step.event_publisher.assert_awaited_once()
+        host["proposalDraft"] = deepcopy(original)
+        host["proposalDraft"]["actions"][1]["display"]["selectedByDefault"] = False
+        host["requestId"] = "feedback-follow-up"
+        before = deepcopy(host)
+        addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": "component_01", "componentName": "SelectSingle",
+            "props": {"label": "回访方式", "required": False,
+                      "options": [{"label": label, "value": str(index)}
+                                  for index, label in enumerate(("电话", "微信", "上门"), 1)]},
+            "target": {"kind": "root", "index": 5}}}}
+        follow_up = self.registered_runner(host, original, [revision_ir(original, additions=[addition])],
+            base=False, work_item=item(label="回访方式", component="SelectSingle"))
+        follow_up.step.inputs = "增加‘回访方式’下拉字段（电话/微信/上门）"
+
+        result = await self.finish_registered(follow_up)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+        self.assertEqual(proposal["mode"], original["mode"])
+        self.assertEqual(proposal["presentation"], original["presentation"])
+        self.assertEqual(proposal["actions"][:-1], host["proposalDraft"]["actions"])
+        self.assertEqual(len(proposal["actions"]), 6)
+        refs = [action["payload"]["clientRef"] for action in proposal["actions"]]
+        self.assertEqual(len(set(refs)), 6)
+        payload = proposal["actions"][-1]["payload"]
+        self.assertEqual(payload["componentName"], "SelectSingle")
+        self.assertEqual(payload["props"]["label"], "回访方式")
+        self.assertRegex(payload["props"]["name"], r"^hffs_[a-z0-9]{4}$")
+        self.assertEqual(payload["props"]["options"], addition["slots"]["payload"]["props"]["options"])
+        self.assertEqual(payload["target"], {"kind": "root", "index": 5})
+        self.assertEqual(len(follow_up.calls), 2)
+        self.assertEqual(host, before)
+        follow_up.step.clarification.request.assert_not_awaited()
+        follow_up.step.event_publisher.assert_awaited_once()
+        self.assertEqual(follow_up.step.event_publisher.call_args.args[1]["proposal"], proposal)
+
+    async def test_registered_pending_append_compiler_failure_is_not_masked_by_null_sdk_output(self):
+        from test_component_workflow import item
+        host, original = self.pending_leave_form()
+        before = deepcopy(host)
+        invalid = revision_ir(original)
+        invalid["plan_items"][0]["slots"]["draft_revision"]["proposal_id"] = "another-draft"
+        run = self.registered_runner(host, original, [invalid, invalid], base=False,
+            work_item=item(label="回访方式", component="SelectSingle"))
+        original_generate = run.step.native_capability.generate.side_effect
+        rejected = []
+
+        async def generate(**kwargs):
+            result = await original_generate(**kwargs)
+            if result["status"] == "failed":
+                rejected.append(deepcopy(result))
+                result = await original_generate(**kwargs)
+                rejected.append(deepcopy(result))
+                return {**result, "output": None}
+            return result
+
+        run.step.native_capability.generate.side_effect = generate
+        result = await self.finish_registered(run)
+
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["error_code"], "component_revision_invalid")
+        self.assertEqual(result["summary"], rejected[-1]["summary"])
+        self.assertNotIn("NoneType", result["summary"])
+        self.assertTrue(result["abort_run"])
+        self.assertIsNone(result["output"])
+        traces = [entry for entry in result["diagnostics"] if entry.get("code") == "FORM_GENERATION_TRACE"]
+        self.assertEqual(traces[-1]["nativeCalls"], 1)
+        self.assertEqual(traces[-1]["compilerCalls"], 2)
+        self.assertEqual(traces[-1]["resultStatus"], "failed")
+        self.assertEqual(len(rejected), 2)
+        self.assertEqual(host, before)
+        self.assertFalse(run.delivered)
+        run.step.event_publisher.assert_not_awaited()
+
     async def test_pending_feedback_add_and_remove_does_not_reuse_retained_client_ref(self):
+        await self.check_feedback_revision(repair=False)
+
+    async def test_pending_feedback_add_and_remove_repairs_new_option_identity(self):
+        await self.check_feedback_revision(repair=True)
+
+    async def check_feedback_revision(self, *, repair):
         from test_component_workflow import item, plan
         host = profile_host()
         host["currentSchema"]["fields"] = []
@@ -1189,7 +1309,16 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
             item("form_actions", label="开放式评论", component="Input.TextArea",
                  capability="form.remove_component"),
             base_proposal_id=original["proposalId"])
-        run = self.registered_runner(host, original, [ir])
+        responses = [ir]
+        if repair:
+            ir["plan_items"][0]["slots"].pop("mode")
+            props = ir["plan_items"][1]["slots"]["payload"]["props"]
+            props.pop("required")
+            invalid = deepcopy(ir)
+            for option in invalid["plan_items"][1]["slots"]["payload"]["props"]["options"]:
+                option["primaryKey"] = option["value"]
+            responses.insert(0, invalid)
+        run = self.registered_runner(host, original, responses)
         original_generate = run.step.native_capability.generate.side_effect
 
         async def generate(**kwargs):
@@ -1201,6 +1330,7 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
         run.step.native_capability.generate.side_effect = generate
         run.step.inputs = "增加‘回访方式’下拉字段（电话/微信/上门），删掉‘开放式评论’字段"
         result = await self.finish_registered(run)
+        self.assertEqual(len(run.calls), 3 if repair else 2)
 
         self.assertEqual(result["status"], "completed", result)
         proposal = result["output"]["form_proposal"]
