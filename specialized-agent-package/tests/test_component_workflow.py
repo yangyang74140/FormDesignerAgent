@@ -9,6 +9,7 @@ from compiler_package import load_compiler_module
 from test_capability_profile import host, policy, restrict, saved_dropdown_context
 
 workflow = load_compiler_module("component_workflow")
+proposal = load_compiler_module("proposal")
 
 
 def plan(*items, intent="field_change", mode="append", **extra):
@@ -120,6 +121,53 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(registrations[workflow.ASSEMBLE_STEP]["completed_title"], "方案检查完成")
         self.assertTrue(all("骨架" not in entry["title"] and "子编排" not in entry["title"]
                             for entry in registrations.values()))
+
+    async def test_serial_workflow_rejects_missing_step_result_without_masking_failure(self):
+        for bad_result in (None, {"status": "completed", "output": None}):
+            with self.subTest(bad_result=bad_result):
+                run = self.runner(plan(item()), [creation(required=False)])
+                planned = await self.run_step(run, workflow.WORK_PLAN_STEP)
+                self.assertEqual(planned["status"], "completed", planned)
+                with patch.object(workflow, "_advance_work", AsyncMock(return_value=bad_result)):
+                    result = await run.registrations[workflow.PROCESS_STEP]["handler"](run.step)
+                self.assertEqual(result["status"], "failed", result)
+                self.assertEqual(result["error_code"], "component_serial_work_invalid")
+                self.assertIn("work步骤", result["summary"])
+                self.assertFalse(run.delivered)
+                run.step.event_publisher.assert_not_awaited()
+
+    async def test_serial_workflow_propagates_failed_revision_without_reading_null_output(self):
+        context = host()
+        draft = proposal.compile_form_proposal({"plan_items": [
+            {"capability": "proposal.begin", "slots": {
+                "summary": "待确认字段", "result_kind": "form_fields",
+                "mode": "append", "request_intent": "field_change"}},
+            {"capability": "form.field.define", "slots": {
+                "client_ref": "pending-name", "component_name": "Input",
+                "label": "姓名", "name": "name", "required": False}},
+        ]}, context)["output"]["form_proposal"]
+        context["proposalDraft"] = draft
+        run = self.runner(plan(item(), base_proposal_id=draft["proposalId"]),
+                          [creation(required=False)], context=context)
+        planned = await self.run_step(run, workflow.WORK_PLAN_STEP)
+        self.assertEqual(planned["status"], "completed", planned)
+        failure = {
+            "status": "failed",
+            "error_code": "DRAFT_ADDITIONS_INCOMPLETE",
+            "summary": "本轮追加字段未完整生成。",
+            "diagnostics": [{"code": "DRAFT_ADDITIONS_INCOMPLETE", "fieldLabel": "爱好"}],
+            "output": None,
+            "abort_run": False,
+        }
+        with patch.object(workflow, "_advance_work", AsyncMock(return_value=failure)):
+            result = await run.registrations[workflow.PROCESS_STEP]["handler"](run.step)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["error_code"], failure["error_code"])
+        self.assertEqual(result["summary"], failure["summary"])
+        self.assertIn(failure["diagnostics"][0], result["diagnostics"])
+        self.assertTrue(result["abort_run"])
+        self.assertFalse(run.delivered)
+        run.step.event_publisher.assert_not_awaited()
 
     def test_progress_summaries_name_real_business_operation_and_status(self):
         previous = {"items": [{"itemId": "move-name", "operation": "form_actions", "label": "姓名",
@@ -1170,6 +1218,33 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("document_source", schema["required"])
                 run.step.document_evidence.read.assert_not_awaited()
 
+    async def test_plain_text_append_ignores_applied_run_attachment_context(self):
+        fields = [item(label="交接人"), item(label="联系电话")]
+        run = self.runner(plan(*fields), [creation("交接人"), creation("联系电话")],
+                          document_evidence={"status": "partial", "messages": []})
+        run.step.inputs = {
+            "user_input": "追加交接人和联系电话",
+            "intent_context": {},
+            "task_plan": {"steps": ["解析请假申请单.docx并生成字段"]},
+            "attachments": [{"filename": "请假申请单.docx"}],
+            "document_evidence": {
+                "status": "partial",
+                "coverage": {"complete": False},
+                "messages": [{"role": "assistant", "content": "上一轮请假申请单字段"}],
+            },
+        }
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal_result = result["output"]["form_proposal"]
+        self.assertEqual(proposal_result["status"], "ready", proposal_result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal_result["actions"]],
+                         ["交接人", "联系电话"])
+        self.assertEqual(len(run.evidence_calls), 0)
+        self.assertEqual(len(run.delivered), 1)
+        run.step.document_evidence.read.assert_not_awaited()
+
     async def test_model_document_source_does_not_authorize_evidence_reading(self):
         run = self.runner(plan(document_source={
             "status": "ready", "coverage_assessment": "complete",
@@ -1334,7 +1409,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("actions", proposal)
         run.step.clarification.request.assert_not_awaited()
 
-    async def test_incomplete_document_evidence_does_not_return_partial_actions(self):
+    async def test_partial_document_evidence_with_verified_fields_generates_partial_proposal(self):
         run = self.runner({
             "capability": "form.work.plan",
             "slots": {
@@ -1363,9 +1438,11 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         result = await self.finish(run)
 
         proposal = result["output"]["form_proposal"]
-        self.assertEqual(proposal["status"], "unsupported", result)
-        self.assertNotIn("actions", proposal)
-        self.assertIn("不完整", proposal["summary"])
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名"])
+        self.assertIn("可能不完整", proposal["summary"])
+        self.assertIn("DOCUMENT_EVIDENCE_PARTIAL",
+                      {diagnostic["code"] for diagnostic in proposal["diagnostics"]})
         self.assertEqual(run.step.document_evidence.read.await_count, 1)
 
     async def test_document_refusal_names_each_blocking_requirement_in_final_answer(self):
@@ -4481,20 +4558,49 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("没有提供", proposal["summary"])
         self.assertEqual(len(run.calls), 1)
 
-    async def test_unsupported_component_status_rejects_mixed_field_fragment(self):
-        run = self.runner(plan(item()), [{"plan_items": [
-            {"capability": "proposal.unsupported", "slots": {
-                "summary": "当前组件的评分配置未获授权。", "code": "UNSUPPORTED_COMPONENT"}},
-            {"capability": "form.field.define", "slots": {
-                "label": "满意度", "component_name": "Input"}},
-        ]}])
+    async def test_unsupported_create_component_does_not_block_independent_fields(self):
+        run = self.runner(
+            plan(item(label="姓名"), item(label="评分", component="Rating")),
+            [creation("姓名"), {"plan_items": [
+                {"capability": "proposal.unsupported", "slots": {
+                    "summary": "评分配置未获授权。", "code": "UNSUPPORTED_PROPERTY"}},
+                {"capability": "form.field.define", "slots": {
+                    "label": "评分", "component_name": "Rating"}},
+            ]}],
+        )
 
         result = await self.finish(run)
 
-        self.assertEqual(result["status"], "failed", result)
-        self.assertEqual(result["error_code"], "component_fragment_scope_mismatch")
-        self.assertIn("proposal.unsupported不能与组件配置片段混合", result["summary"])
-        self.assertFalse(run.delivered)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(len(proposal["actions"]), 1)
+        self.assertEqual(proposal["actions"][0]["payload"]["props"]["label"], "姓名")
+        self.assertIn("评分”未生成", proposal["summary"])
+        self.assertIn("评分配置未获授权", proposal["summary"])
+        self.assertTrue(any(entry["code"] == "UNSUPPORTED_PROPERTY"
+                            for entry in proposal["diagnostics"]))
+        self.assertTrue(run.delivered)
+
+    async def test_required_all_components_still_blocks_partial_generation(self):
+        run = self.runner(
+            plan(item(label="姓名"), item(label="评分", component="Rating"),
+                 intent="form_creation", require_all_components=True),
+            [creation("姓名"), {"plan_items": [
+                {"capability": "proposal.unsupported", "slots": {
+                    "summary": "评分配置未获授权。", "code": "UNSUPPORTED_PROPERTY"}},
+                {"capability": "form.field.define", "slots": {
+                    "label": "评分", "component_name": "Rating"}},
+            ]}],
+        )
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "unsupported", proposal)
+        self.assertNotIn("actions", proposal)
+        self.assertIn("评分配置未获授权", proposal["summary"])
 
     async def test_creation_fragment_restores_frozen_values_before_scope_check(self):
         for prop, value in (("label", "姓名"), ("required", False), ("placeholder", "请输入姓名"),
@@ -4574,6 +4680,61 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(props[rules.canonical_property(prop)], value)
         self.assertEqual(len(run.calls), 3)
         run.step.clarification.request.assert_not_awaited()
+
+    def test_input_creation_format_leaves_are_normalized_to_authorized_compound_property(self):
+        work = item(component="Input", properties=["formatValidation"])
+        slots = {"properties": {"format": "phone", "formatMessage": "请输入正确手机号"}}
+        schema = {"properties": {
+            "properties": {"properties": {"formatValidation": {}}},
+            "props": {"properties": {}},
+        }}
+
+        workflow._normalize_creation_slots(slots, work, schema)
+
+        self.assertEqual(slots, {"properties": {
+            "formatValidation": {"format": "phone", "message": "请输入正确手机号"}}})
+
+    def test_input_creation_format_normalization_rejects_conflicting_compound_values(self):
+        work = item(component="Input", properties=["formatValidation"])
+        slots = {"properties": {"format": "phone",
+                                "formatValidation": {"format": "email"}}}
+        schema = {"properties": {
+            "properties": {"properties": {"formatValidation": {}}},
+            "props": {"properties": {}},
+        }}
+
+        with self.assertRaisesRegex(ValueError, "冲突"):
+            workflow._normalize_creation_slots(slots, work, schema)
+
+    def test_input_creation_planning_keeps_format_and_message_in_compound_group(self):
+        work = item(component="Input", properties=["format", "formatMessage"], confirmed=[
+            {"property": "format", "value": "phone"},
+            {"property": "formatMessage", "value": "请输入正确手机号"},
+        ])
+
+        workflow._group_item_properties(work)
+
+        self.assertEqual(work["properties"], ["formatValidation"])
+        self.assertEqual(work["groups"], [["formatValidation"]])
+        self.assertEqual(work["confirmed"], [{"property": "formatValidation",
+            "value": {"format": "phone", "message": "请输入正确手机号"}}])
+
+    async def test_input_creation_emits_authorized_format_validation_compound(self):
+        work = item(label="联系电话", component="Input", properties=["format", "formatMessage"],
+                    confirmed=[{"property": "format", "value": "phone"},
+                               {"property": "formatMessage", "value": "请输入正确手机号"}])
+        run = self.runner(plan(work, intent="form_creation"), [
+            fragment("form.field.define", properties={
+                "format": "phone", "formatMessage": "请输入正确手机号"})])
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        props = proposal["actions"][0]["payload"]["props"]
+        self.assertEqual(props["formatValidation"], {
+            "format": "phone", "message": "请输入正确手机号"})
 
     async def test_incomplete_creation_fragment_reaches_native_gap_questions(self):
         for properties, confirmed, response, answers in (

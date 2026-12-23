@@ -639,6 +639,30 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["status"], "failed", result)
                 self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_ADDITIONS_MISMATCH")
                 run.step.event_publisher.assert_not_awaited()
+
+    async def test_revision_schema_error_identifies_component_and_property_without_values(self):
+        from test_component_workflow import item
+        host, original = self.pending_leave_form()
+        addition = {"capability": "form.field.define", "slots": {
+            "client_ref": "leave-note", "component_name": "Input", "label": "备注",
+            "name": "leave_note", "required": False,
+        }}
+        run = self.registered_runner(host, original, [revision_ir(original, additions=[addition])],
+            base=False, work_item=item(label="备注", component="Input.TextArea"))
+
+        result = await self.finish_registered(run)
+
+        self.assertEqual(result["status"], "failed", result)
+        diagnostic = result["diagnostics"][0]
+        self.assertEqual(diagnostic["code"], "FORM_COMPONENT_IR_SHAPE_INVALID")
+        self.assertEqual(diagnostic["componentName"], "Input.TextArea")
+        self.assertEqual(diagnostic["fieldLabel"], "备注")
+        self.assertEqual(diagnostic["property"], "component_name")
+        self.assertEqual(diagnostic["propertyLabel"], "字段类型")
+        self.assertIn("plan_items[1].slots.component_name", diagnostic["path"])
+        self.assertIn("备注", result["summary"])
+        self.assertIn("多行文本", result["summary"])
+        self.assertNotIn("leave_note", repr(result))
     async def test_revision_conflicts_only_for_new_or_relabelled_additions(self):
         from test_component_workflow import ComponentWorkflowTests
         for choice in ("keep", "update", "add", "custom"):

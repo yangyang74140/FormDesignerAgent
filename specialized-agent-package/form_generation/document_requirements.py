@@ -60,6 +60,10 @@ _EXPLICIT_DOCUMENT_FORMAT = re.compile(
     r"(?:word文档|文档|图片|照片|截图|扫描件|扫描文件)",
     re.IGNORECASE,
 )
+_GENERIC_FILE_REQUEST = re.compile(
+    r"(?:解析|读取|提取|识别|整理|导入|根据|按照|使用|参考).{0,12}"
+    r"(?:这个|该|此|上传的)?(?:文件|附件)"
+)
 _FORM_TASK = re.compile(r"(?:表单|字段|申请单|需求|生成|创建|新增|整理|转换|提取|识别|转成|转为)")
 _INCOMPLETE_STATES = {
     "partial", "incomplete", "truncated", "unavailable", "failed", "error",
@@ -87,6 +91,7 @@ def requests_document_evidence(value) -> bool:
     text = re.sub(r"\s+", " ", "\n".join(strings))
     return bool(_FORM_TASK.search(text) and (
         _DOCUMENT_EXTENSIONS.search(text) or _DOCUMENT_REFERENCE.search(text)
+        or _GENERIC_FILE_REQUEST.search(text)
         or re.search(r"(?:这个|这份|上面的).{0,10}(?:生成|整理|转换|提取|识别)", text)
     ))
 
