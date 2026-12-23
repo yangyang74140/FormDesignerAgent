@@ -195,6 +195,76 @@ class ProposalRevisionTests(unittest.TestCase):
         self.assertEqual(len(result["actions"]), 3)
         self.assertEqual(result["actions"][2]["payload"]["props"]["label"], "用途")
 
+    def test_revision_allocates_colliding_new_refs_without_changing_old_or_explicit_refs(self):
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                host, original = self.prepare(existing)
+                if existing:
+                    host = profile_host()
+                    host["currentSchema"]["fields"][0]["clientRef"] = "live_client_ref"
+                    original = generate(host)
+                    self.assertEqual(original["status"], "ready", original)
+                    host["proposalDraft"] = deepcopy(original)
+                before = deepcopy(host)
+                index = len(host["currentSchema"]["fields"]) + len(original["actions"])
+                refs = [original["actions"][0]["payload"]["clientRef"], "revision_new_001",
+                        "new_note", "new_note"]
+                if existing:
+                    refs.extend(("live_client_ref", "existing"))
+                additions = [{"capability": "form.add_component", "slots": {"payload": {
+                    "clientRef": ref, "componentName": "Input", "props": {"label": f"补充{offset}"},
+                    "target": {"kind": "root", "index": index + offset}}}}
+                    for offset, ref in enumerate(refs)]
+                ir = revision_ir(original, additions=additions)
+                before_ir = deepcopy(ir)
+                result = self.compile(host, ir)
+                self.assertEqual(result["status"], "ready", result)
+                self.assertEqual(result["actions"][:2], original["actions"])
+                payloads = [action["payload"] for action in result["actions"]]
+                actual_refs = [payload["clientRef"] for payload in payloads]
+                self.assertEqual(len(actual_refs), len(set(actual_refs)))
+                self.assertNotEqual(actual_refs[2], refs[0])
+                self.assertEqual(actual_refs[3], "revision_new_001")
+                self.assertEqual(actual_refs[4], "new_note")
+                self.assertNotEqual(actual_refs[5], "new_note")
+                if existing:
+                    self.assertNotIn("live_client_ref", actual_refs)
+                    self.assertNotIn("existing", actual_refs)
+                self.assertEqual(self.compile(host, ir)["actions"], result["actions"])
+                self.assertEqual(host, before)
+                self.assertEqual(ir, before_ir)
+
+    def test_revision_ref_allocation_does_not_reuse_removed_identity(self):
+        host, original = self.prepare()
+        removed = original["actions"][1]
+        addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": removed["payload"]["clientRef"], "componentName": "Input",
+            "props": {"label": "补充说明", "name": "extra_note"},
+            "target": {"kind": "root", "index": 1}}}}
+        result = self.compile(host, revision_ir(original, removed=[removed["actionId"]], additions=[addition]))
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["actions"][0], original["actions"][0])
+        self.assertNotEqual(result["actions"][1]["payload"]["clientRef"], removed["payload"]["clientRef"])
+
+    def test_revision_ref_allocation_rejects_ambiguous_references_and_invalid_refs(self):
+        host, original = self.prepare()
+        ref = original["actions"][0]["payload"]["clientRef"]
+        addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": ref, "componentName": "Input", "props": {"label": "补充说明", "name": "extra_note"},
+            "target": {"kind": "root", "index": 2}}}}
+        referenced = {"capability": "form.update_component", "slots": {"payload": {
+            "nodeId": ref, "changes": {"label": "不能猜测指向"}}}}
+        result = self.compile(host, revision_ir(original, additions=[addition, referenced]))
+        self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_CLIENT_REF_AMBIGUOUS", result)
+        assert_non_executable(self, result)
+        invalid = deepcopy(addition)
+        invalid["slots"]["payload"]["clientRef"] = "Invalid Ref"
+        with self.assertRaisesRegex(ValueError, "合法 clientRef"):
+            self.compile(host, revision_ir(original, additions=[invalid]))
+        host["proposalDraft"]["actions"][1]["payload"]["clientRef"] = ref
+        with self.assertRaisesRegex(ValueError, "重复 clientRef"):
+            self.compile(host, revision_ir(original, additions=[addition]))
+
     def test_added_fields_without_names_use_existing_generator_and_reserve_the_whole_batch(self):
         names = load_fixture_compiler_module("field_names")
         original_generate_name = names.generate_field_name
@@ -1077,6 +1147,80 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(actual["actionId"], wanted["actionId"])
             self.assertEqual(actual["payload"], wanted["payload"])
             self.assertEqual(actual["dependsOn"], wanted["dependsOn"])
+        self.assertEqual(host, before)
+        run.step.clarification.request.assert_not_awaited()
+        run.step.event_publisher.assert_awaited_once()
+
+    async def test_pending_feedback_add_and_remove_does_not_reuse_retained_client_ref(self):
+        from test_component_workflow import item, plan
+        host = profile_host()
+        host["currentSchema"]["fields"] = []
+        host["canvas"]["isBlank"] = True
+        host["selection"] = {}
+        fields = [
+            ("客户姓名", "Input"), ("联系方式", "Input"),
+            ("反馈类型", "Radio.Group"), ("总体评分", "Rating"),
+            ("开放式评论", "Input.TextArea"),
+        ]
+        original = compiler.compile_form_proposal({"plan_items": [
+            {"capability": "proposal.begin", "slots": {
+                "summary": "客户反馈表", "title": "客户反馈表", "result_kind": "form_fields",
+                "mode": "replace_empty_form", "request_intent": "form_creation"}},
+            *[{"capability": "form.field.define", "slots": {
+                "client_ref": f"component_{index:02d}", "component_name": component,
+                "label": label, "name": f"feedback_{index}", "required": False,
+                **({"options": [{"label": value, "value": str(offset)} for offset, value in enumerate(
+                    ("建议", "投诉", "表扬"), 1)]} if component == "Radio.Group" else {}),
+            }} for index, (label, component) in enumerate(fields, 1)],
+        ]}, host)["output"]["form_proposal"]
+        self.assertEqual(original["status"], "ready", original)
+        host["proposalDraft"] = deepcopy(original)
+        host["proposalDraft"]["actions"][1]["display"]["selectedByDefault"] = False
+        before = deepcopy(host)
+        addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": "component_01", "componentName": "SelectSingle",
+            "props": {"label": "回访方式", "required": False,
+                      "options": [{"label": label, "value": str(index)}
+                                  for index, label in enumerate(("电话", "微信", "上门"), 1)]},
+            "target": {"kind": "root", "index": 4}}}}
+        ir = revision_ir(original, removed=[original["actions"][4]["actionId"]], additions=[addition])
+        work_plan = plan(
+            item(label="回访方式", component="SelectSingle", properties=["label", "options"]),
+            item("form_actions", label="开放式评论", component="Input.TextArea",
+                 capability="form.remove_component"),
+            base_proposal_id=original["proposalId"])
+        run = self.registered_runner(host, original, [ir])
+        original_generate = run.step.native_capability.generate.side_effect
+
+        async def generate(**kwargs):
+            if not run.calls:
+                run.calls.append(kwargs)
+                return kwargs["compiler"](deepcopy(work_plan), None)
+            return await original_generate(**kwargs)
+
+        run.step.native_capability.generate.side_effect = generate
+        run.step.inputs = "增加‘回访方式’下拉字段（电话/微信/上门），删掉‘开放式评论’字段"
+        result = await self.finish_registered(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual(proposal["baseProposalId"], original["proposalId"])
+        self.assertEqual(proposal["mode"], "replace_empty_form")
+        self.assertEqual(proposal["presentation"]["kind"], "shared.form-create-confirm")
+        self.assertEqual(proposal["actions"][:4], host["proposalDraft"]["actions"][:4])
+        self.assertEqual(len(proposal["actions"]), 5)
+        refs = [action["payload"]["clientRef"] for action in proposal["actions"]]
+        self.assertEqual(len(set(refs)), 5)
+        self.assertTrue(all(action["action"] == "form.add_component" for action in proposal["actions"]))
+        follow_up = proposal["actions"][4]["payload"]
+        self.assertEqual(follow_up["componentName"], "SelectSingle")
+        self.assertEqual(follow_up["props"]["label"], "回访方式")
+        self.assertRegex(follow_up["props"]["name"], r"^hffs_[a-z0-9]{4}$")
+        self.assertEqual(follow_up["target"], {"kind": "root", "index": 4})
+        self.assertEqual([option["label"] for option in follow_up["props"]["options"]],
+                         ["电话", "微信", "上门"])
+        self.assertEqual([option["value"] for option in follow_up["props"]["options"]], ["1", "2", "3"])
         self.assertEqual(host, before)
         run.step.clarification.request.assert_not_awaited()
         run.step.event_publisher.assert_awaited_once()

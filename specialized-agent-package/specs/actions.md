@@ -20,6 +20,8 @@
 
 例如只把姓名改为名字，内部更新为 `{action_id:原动作ID,payload:{props:{label:"名字"}}}`。合并只到 `props` 项这一层，数组和复合配置值整体替换并复验，不递归补全子配置、不把 `null` 当作省略或删除；显式非法值、空补丁、未知属性和本来就不完整的原草稿仍拒绝。该调整仅影响Agent内部IR，最终提案仍输出完整actions，ai-chat与宿主Apply协议不变。
 
+2026-12-22 续改新增标识：本轮工作项 `itemId` 不是跨轮可复用的节点身份。对本轮新增 `form.add_component` 中格式合法、但与完整原草稿、真实画布节点／clientRef或本批其他新增相撞的 `clientRef`，Python仅在该标识没有被其他动作或配置引用时，在副本中稳定分配无冲突新值。完整原草稿包含未勾选及本轮移除项；本批无冲突的显式标识预留并保持。只调整尚未交付的本轮新建议，不改原动作身份、配置、依赖及勾选，不改数据库名称、位置、类型或业务值。相撞标识另有引用时返回 `DRAFT_CLIENT_REF_AMBIGUOUS`，不猜测其指向旧建议、新建议或真实节点；格式非法和原草稿自身重复不通过此入口修复。随后照常命名、整批编译并复验依赖与宿主授权，最终提案的clientRef仍必须唯一且由消费端原样保留。
+
 续改中本轮追加的 `form.add_component` 若需要数据库字段名称且未提交 `props.name`，在副本中复用现有字段命名器补齐后再整批编译，用户不必先应用旧方案或填写内部名称。生成名避开当前画布、所有保留动作（含未勾选项）及本批显式名称，绑定原提案与稳定新增项以保持重放一致。只补未提交的名称；显式空串、null或非法名称不改写，保留旧动作缺少名称仍拒绝，辅助组件不自动生成名称。不扩展创建授权、动作／字段数量、位置或Apply协议；下一轮继续以最新完整待确认草稿为唯一基准。
 
 2026-12-21 追加覆盖门禁：注册链将每个 `operation=create` 工作项与本轮实际新增动作按序一一核对，数量、已明确标题、类型和数据库字段名称须一致；仅修改原草稿字段配置使用 `property_changes`，不是 `create`。仅追加的IR不得携原动作更新、移除或其他操作。缺少新增动作（包括空 `draft_revision` 或 `no_change`）报 `DRAFT_ADDITIONS_INCOMPLETE`；多余动作、字段不匹配或改写原建议报 `DRAFT_ADDITIONS_MISMATCH`。首次错误保存缺口及候选IR，下一真实工作单元仅定向修正一次；再次失败不交付旧草稿或部分ready，不发业务成功事件，也不让用户先应用。整批汇总重放同一门禁。整份草稿仍为纯新增且本轮仅追加时，最终摘要由编译后的 `actions` 确定新增名称、组件类型及方案总数；包含辅助项时使用“组件”计数。摘要不承载第二份执行数据，不是宿主成功回执，应用与保存仍独立。
@@ -28,7 +30,7 @@ Python复验快照指纹、目标、revision、pending状态和动作结构后�
 
 续改继承原模式和确认卡：`replace_empty_form` 仅限空表纯新增，`append` 保留原整表或局部确认卡。本轮真实双确认、原子/动作版本、目录及语义新增授权保持，mode不随模型自行切换。输出仍为 `{form_proposal:proposal}`，可选 `snapshotFingerprint` 与 `baseProposalId` 仅为基准关联元数据，唯一actions不变。copy操作重新读取真实来源；事务undo草稿不进入此续改路径。组件转换仍受既有转换澄清与绑定/引用校验，不视为草稿编辑自动授权。
 
-明确错误包括：DRAFT_NOT_AVAILABLE、INVALID_PROPOSAL_DRAFT、DRAFT_ALREADY_APPLIED、DRAFT_SNAPSHOT_CHANGED、DRAFT_TARGET_CHANGED、INVALID_DRAFT_EDIT、DRAFT_DEPENDENCY_REQUIRED、DRAFT_POSITION_UNSAFE、DRAFT_MODE_CONFLICT、DRAFT_BEFORE_MISMATCH、DRAFT_FIELD_INCOMPLETE、DRAFT_FIELD_LIMIT和PROPOSAL_MARKER_CONFLICT。错误不携带可应用动作；其他语义或结构错误沿用既有编译失败路径。旧提案缺少指纹时阻断确定性续改，不伪造历史来源。
+明确错误包括：DRAFT_NOT_AVAILABLE、INVALID_PROPOSAL_DRAFT、DRAFT_ALREADY_APPLIED、DRAFT_SNAPSHOT_CHANGED、DRAFT_TARGET_CHANGED、INVALID_DRAFT_EDIT、DRAFT_DEPENDENCY_REQUIRED、DRAFT_POSITION_UNSAFE、DRAFT_MODE_CONFLICT、DRAFT_BEFORE_MISMATCH、DRAFT_FIELD_INCOMPLETE、DRAFT_FIELD_LIMIT、DRAFT_CLIENT_REF_AMBIGUOUS和PROPOSAL_MARKER_CONFLICT。错误不携带可应用动作；其他语义或结构错误沿用既有编译失败路径。旧提案缺少指纹时阻断确定性续改，不伪造历史来源。
 
 ## 1.4.0 按需静态串行生成与整批交付（当前实现）
 

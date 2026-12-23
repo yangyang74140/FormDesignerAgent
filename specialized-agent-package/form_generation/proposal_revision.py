@@ -32,6 +32,8 @@ REVISION_RULE = (
     "新增建议使用已授权form.add_component及明确target附在同一plan_items，每个create工作项必须有实际新增动作，"
     "不能只在summary声称已追加；只改原草稿字段配置应规划property_changes而非create。"
     "仅追加时updates和remove_action_ids均为空，不能把草稿clientRef当作当前画布node_id。"
+    "component_work.itemId是本轮任务标识，不是可复用的旧草稿节点身份。新增clientRef避开完整原草稿及当前画布；"
+    "Python仅为无其他引用的冲突新增标识稳定分配新值，不改旧建议身份；存在歧义引用时拒绝，不猜测改写。"
     "本轮新增字段未指定数据库字段名称时可省略props.name，由Python按字段标题及宿主规则生成，"
     "避免当前画布、保留草稿及本批显式名称冲突；不提交空name，不重新命名旧建议。"
     "当前真实画布为空且有有效pending的replace_empty_form草稿时，用户以field_change继续向该表单新增字段，应选用该草稿并追加；"
@@ -172,6 +174,49 @@ def compact_conflict_positions(slots, entries, context, removed_ids, skipped):
         entries[offset]["slots"]["payload"]["target"]["index"] = index
 
 
+def _allocate_addition_refs(original, actions, additions, context):
+    from .action_rules.component import CLIENT_REF_PATTERN
+    from .host import node_index
+    from .proposal import _action_references
+
+    nodes = node_index(context["currentSchema"])
+    reserved = set(nodes)
+    reserved.update(node.get("clientRef") for node in nodes.values() if isinstance(node.get("clientRef"), str))
+    reserved.update(action["payload"]["clientRef"] for action in original["actions"]
+                    if action["action"] == "form.add_component" and isinstance(action["payload"].get("clientRef"), str))
+    references = set()
+    used = set(reserved)
+    entries = [(action["action"], action["payload"]) for action in actions]
+    entries.extend((entry.get("capability"), entry.get("slots", {}).get("payload", {})) for entry in additions)
+    for capability, payload in entries:
+        payload = deepcopy(payload)
+        if capability == "form.add_component" and isinstance(payload, Mapping):
+            ref = payload.pop("clientRef", None)
+            if isinstance(ref, str):
+                used.add(ref)
+        references.update(_action_references(payload))
+    seen = set(reserved)
+    for index, entry in enumerate(additions, 1):
+        if entry.get("capability") != "form.add_component":
+            continue
+        payload = entry.get("slots", {}).get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        ref = payload.get("clientRef")
+        if not isinstance(ref, str) or not CLIENT_REF_PATTERN.fullmatch(ref):
+            continue
+        if ref in seen:
+            if ref in references:
+                raise CapabilityUnavailable("DRAFT_CLIENT_REF_AMBIGUOUS",
+                    "本轮新增建议与原草稿、画布或其他新增项的标识冲突，且存在相关引用，不能确定引用目标。")
+            candidate = f"revision_new_{index:03d}"
+            while candidate in used:
+                candidate += "_new"
+            payload["clientRef"] = candidate
+            used.add(candidate)
+        seen.add(ref)
+
+
 def revision_items(slots, items, context):
     revision = slots["draft_revision"]
     if (not isinstance(revision, Mapping) or set(revision) != {"proposal_id", "updates", "remove_action_ids"}
@@ -236,6 +281,7 @@ def revision_items(slots, items, context):
         for index, action in enumerate(actions, start):
             action["payload"]["target"]["index"] = index
     additions = [deepcopy(item) for item in items if item.get("capability") != "proposal.begin"]
+    _allocate_addition_refs(original, actions, additions, context)
     from .components import CREATION_COMPONENTS
     from .creation import requires_name
     from .field_names import generate_field_name

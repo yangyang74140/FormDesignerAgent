@@ -5,7 +5,7 @@
 用户提供的姓名／年龄两字段 SSE 中，实际新增 props 只有 label/name；“姓名：3项配置／年龄：3项配置”来自 ai-chat 将两项 props 与派生字段位置都计入摘要，底部等待提示来自确认模型预置 message，并非流数据附加的两块内容。
 
 - Agent：新增的 display.properties 只为表格以外的已登记配置提供描述，不重复 label/required/options 或内部 name；不删除、改写 payload.props、target、summary、诊断或授权。
-- ai-chat（用户后续明确，覆盖中间修复）：按 `shared.form-create-confirm` 类型直接移除逐新增字段配置摘要区与按钮下普通状态／成功段落，空表、append、各阶段及放大预览一致；不因真实额外配置、位置或宿主 message 恢复，不改短或挪到字段行内，也不改组件前正文。字段表格、编辑、勾选、按钮和顶部真实状态保留；顶部状态带 `role=status`，只有真实回执才显示已应用，不代表已保存。创建配置错误以带字段身份的独立 `role=alert` 展示并继续阻断，失败／冲突／未知结果及缺宿主警告不隐藏。完整 props／target、内部差异／回执与校验不删减，混合提案的已有修改和容器主差异表保留；变更卡与纯移动原行为不变。
+- ai-chat（用户后续明确，覆盖中间修复）：按 `shared.form-create-confirm` 类型直接移除逐新增字段配置摘要区与按钮下普通状态／成功段落，空表、append、各阶段及放大预览一致；不因真实额外配置、位置或宿主 message 恢复，不改短或挪到字段行内，也不改组件前正文。字段表格、编辑、勾选、按钮和顶部真实状态保留；顶部状态带 `role=status`，只有真实回执才显示已应用，不代表已保存。创建配置错误以带字段身份的独立 `role=alert` 展示并继续阻断，失败／冲突／未知结果及缺宿主警告不隐藏。完整 props／target、内部差异／回执与校验不删减，混合提案的已有修改和容器主差异表保留。用户后续核对并批准 `shared.form-change-confirm` 同样删除逐新增字段摘要和底部普通文案，全部变更类型／阶段一致，共享预览投影不回归；变更卡原无放大入口、本次不新增。两卡顶部统一 `role=status`，保留已有修改／移动和容器主差异表、编辑／勾选、按钮及独立错误。此决定覆盖先前保留变更卡两区域的边界，独立纯移动输出、唯一载荷和内部回执不改。
 - 无新增动作、展示开关或宿主协议。更新 Agent 和 ai-chat 源码不代表已重新发布插件、安装消费包或部署；实际平台与宿主应用须另行验收。
 
 ## 字段位置移动接入与验收
@@ -49,6 +49,8 @@ Agent 1.3.11新增显式pending基准，不改变平台接口。每轮仍用相�
 2026-12-18 Agent追加命名修复：未应用方案中继续新增字段时，原始新增IR未提交`props.name`由Python按既有规则生成，避开真实画布、保留草稿及本批显式名称，不重新命名旧字段或修补无效旧草稿。注册流水线Mock覆盖混合类型问卷10题→追加单行备注11题→再追加评分12题，始终不应用且每轮完整保留前序动作。宿主仍在每轮回传选定最新完整草稿并消费`baseProposalId`，不新增前端接口；真实模型、Release及在线三轮链路尚未验收。
 
 2026-12-21 Agent追加覆盖修复：模型只返回“已追加备注、共9项”的摘要而缺少实际新增动作时，不能重新交付旧8项草稿；按本轮新增工作项核对数量、标题、类型和明确名称，保存缺口并定向修正一次，仍缺失则失败且保留旧草稿。仅追加不得更改、移除原建议；整批汇总再次核对。纯新增草稿的追加摘要与确认卡都依据最终完整 `actions`，不会因模型自报数量而增项。Mock覆盖请假申请单8→9→10字段、原勾选状态保留及最终事件载荷一致。此修复不改前端协议，不证明截图中“已应用”状态的成因或已修复；消费端仍须依据新 `proposalId/baseProposalId` 展示新完整草稿，仅以真实Apply回执标记应用，平台正文装配与部署另验收。
+
+2026-12-22 Agent续改标识修复：未应用草稿同轮增删时，本轮新增的clientRef不能复用旧草稿节点身份；Python仅为无其他引用的冲突新标识稳定分配新值，避开完整原草稿（含移除／未勾选项）、真实画布和本批显式标识。原动作身份与配置不变，有歧义引用仍拒绝，不绕过最终候选校验。注册链Mock复现客户反馈表五字段→去掉评论并新增三选项回访下拉→五字段待确认，画布不变；命名、位置、旧勾选及baseProposalId保持。不新增ai-chat或宿主接口，仍回传最新完整草稿并复验最终actions。日志中abort_run=true和run.failed表示本次失败；通用“其余任务将继续执行”不是部分成功证据，本仓库未修改平台提示。旧ZIP与线上插件未自动更新，发布和新Run另验收。
 
 Agent上下文补充：纯提案讨论在同一注册流水线读取完整、含当前编辑／勾选状态的草稿，只交付不含actions或baseProposalId的no_change说明；消费端应保留原确认卡。只有明确移除全部建议产生的关联no_change才清除匹配旧卡。Agent模型视图内部区分pending、applied、absent及带诊断的unavailable，过滤已应用残留或不完整草稿，不改写宿主快照。成功Apply后的下一轮即使误带匹配的旧草稿，模型也只据最新真实画布处理已应用表单；宿主仍须发送成功标记、真实回执和新快照。失败／取消不能更新成功标记。
 
@@ -159,7 +161,7 @@ ai-chat 将这些动作投影到“表单容器”分组，每项独占一行，
 
 本轮移除新增字段配置的固定七项上限：基础信息之外由 `form.field.define.properties` 表达语义配置，冻结草稿／候选／最终编译均保留。独立 `capabilities.componentCreation` 声明 `component_creation_properties.v1`、`atomic:true` 和 `{append:"form_change_actions.v2",replace_empty_form:"1.1"}`；每组件 `create.properties` 提供 set、真实值 schema 和匹配的已实现 handler。既有节点 properties 和旧 create.writableProps 不替代新授权，基础五键不在语义对象重复。完整规则见[新增语义属性](../specialized-agent-package/specs/actions.md#新增组件语义属性2026-12-03)。
 
-Host 的 `AgentChatPanel` 显式透传唯一 `formDraftCapabilities.componentCreation/catalogVersion` 与 `components[].creationProperties`，后者深拷贝同轮 create.properties；不从 defaultProps 猜权限。ai-chat 接受1.1／v2新信封且要求catalogVersion，从唯一 add.payload.props 保留完整中文配置投影；2026-12-22 起，新建卡按本文顶部约定不再重复挂载配置摘要，变更卡继续展示真实额外配置。名称等基础编辑、跨类型切换与最终Apply逐项复验目标创建授权和schema，失败保留原草稿，不删除不兼容属性。缺新授权或无法识别的配置禁用Apply。中文条件说明不作代码执行，真实组件联动、基础意图冲突和最终候选由Host再次复验。
+Host 的 `AgentChatPanel` 显式透传唯一 `formDraftCapabilities.componentCreation/catalogVersion` 与 `components[].creationProperties`，后者深拷贝同轮 create.properties；不从 defaultProps 猜权限。ai-chat 接受1.1／v2新信封且要求catalogVersion，从唯一 add.payload.props 保留完整中文配置投影；2026-12-22 起，两种确认卡按本文顶部约定均不再重复挂载逐新增字段配置摘要或底部普通文案，已有修改及容器主差异表保留。名称等基础编辑、跨类型切换与最终Apply逐项复验目标创建授权和schema，失败保留原草稿，不删除不兼容属性。缺新授权或无法识别的配置禁用Apply。中文条件说明不作代码执行，真实组件联动、基础意图冲突和最终候选由Host再次复验。
 
 1.1／v2最终勾选子集仍须包含扩展语义新增。只剩基础新增或已有属性修改时，ai-chat提交前明确阻止，提示重新选择扩展新增字段或重新生成；宿主独立复验并拒绝，不自动降版本或改动原提案身份、草稿。重新勾回合法扩展新增即可继续确认。SDK已覆盖两种模式的基础新增子集、append仅属性子集及重新选择后的成功提交。
 

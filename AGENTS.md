@@ -89,6 +89,8 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 
 2026-12-21 续改追加完整性修复：注册链按本轮create工作项核对实际新增动作的数量、标题、类型及明确名称，仅追加不得更新或移除旧建议。摘要自报已追加、空增量或no_change不能重交付旧草稿；首次缺漏／不匹配定向修正一次，仍失败不出部分确认卡。纯新增草稿的追加摘要按最终actions计算总数，与确认卡同源；原草稿、授权、指纹、勾选及最终宿主复验保留。请假申请单8→9→10本地回归不代表线上正文、卡片应用状态或部署验收。
 
+2026-12-22 续改新增标识修复：本轮itemId不等于跨轮新节点身份；仅为无其他引用的冲突新增clientRef稳定分配新值，避开完整原草稿（含本轮移除与未勾选项）、真实画布和本批显式标识，不改原动作身份、配置及勾选。相撞标识存在相关引用时拒绝，不猜测迁移；非法标识和原草稿自身重复仍拒绝。最终actions、整批授权／依赖／候选校验与确认Apply保持，旧ZIP、旧Run及线上部署不自动更新。详见包README及续改契约。
+
 | 文件 | 用途 | 使用与修改规则 |
 | --- | --- | --- |
 | `AGENTS.md` | AI 每次必读的协作入口、文档导航和已确认约束 | 本项目自维护；项目级规则发生变化时同步更新，详细业务契约放在项目自己的文档中 |
@@ -145,7 +147,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 最终 output 固定为 `{form_proposal: proposal}`；保留既有 `protocol/contractVersion`，`schemaVersion` 只作可选画布元数据。修改提案的 `mode/actionVersion/actions` 均位于 proposal 顶层，不再输出 `result`、`validation` 或重复字段/变更清单。
 - 每条动作为 `{actionId, action, payload, dependsOn, display}`；`dependsOn` 是 actionId 数组，`display.selectedByDefault` 为布尔值。属性变更另有 `preconditions.before={exists,value?}`；原状态只保留在此处，新值只保留在 payload。可选 `display.effects` 仅解释派生影响，不复制目标新值或执行指令。属性动作的 `display.property={version:"1.0",label,options?,valueFormat?}` 由 Agent 规则确定性生成，仅提供中文展示元数据；ai-chat 通用投影，不再按组件重复维护属性翻译。普通字段修改的 `display.properties` 按原始属性键复用同结构规则，不维护另一份中文字典。实际新值仍只在 payload，宿主忽略展示元数据执行，独立打包的三端须分别更新。
 - 普通修改确认的 presentation 仅含 `kind/title`：整表推荐使用 `shared.form-create-confirm`；局部字段、属性和混合变更使用 `shared.form-change-confirm`。只读 `component_property_query` 保留 `readOnly/items` 且不含动作；`component_property_undo` 保留专用撤销展示，动作仍在顶层，不转普通确认卡。
-- 2026-12-22 用户进一步明确：`shared.form-create-confirm` 的逐新增字段配置摘要区和按钮下普通状态／成功段落应直接移除，空表与 append 均一致；即使有真实额外配置、显式位置或宿主 message 也不恢复、不改短或挪到字段行内。保留组件前正文、字段表格、编辑／勾选／放大、按钮、顶部真实状态与独立错误／缺宿主警告，混合提案的已有修改和容器主差异表不删除。Agent 仍不重复生成 label/required/options 或内部 name 的新增展示元数据；额外配置元数据、完整 props／target、内部回执及校验不删减，变更卡及纯移动不受影响。不修改唯一 payload、summary、诊断、授权、最终确认或保存契约；此决定覆盖先前“额外配置仍留摘要／仅空表成功改短”的中间方案，详见包 README 与三端接入说明。
+- 2026-12-22 用户进一步明确：`shared.form-create-confirm` 的逐新增字段配置摘要区和按钮下普通状态／成功段落应直接移除，空表与 append 均一致；即使有真实额外配置、显式位置或宿主 message 也不恢复、不改短或挪到字段行内。保留组件前正文、字段表格、编辑／勾选／放大、按钮、顶部真实状态与独立错误／缺宿主警告，混合提案的已有修改和容器主差异表不删除。Agent 仍不重复生成 label/required/options 或内部 name 的新增展示元数据；额外配置元数据、完整 props／target、内部回执及校验不删减。用户核对后进一步批准 `shared.form-change-confirm` 同样删除逐新增字段摘要和底部普通文案，覆盖新增、修改、删除、移动、容器及混合；主差异表、独立错误和顶部 `role=status` 保留，独立纯移动输出不变。不修改唯一 payload、summary、诊断、授权、最终确认或保存契约；此决定覆盖先前“变更卡保留两区域／额外配置仍留摘要／仅空表成功改短”的中间方案，详见包 README 与三端接入说明。
 - 2026-12-08 用户确认：下拉复选“最多选择数”在原差异表用“是否开启／最多选择数量／提示内容”三行展示，不改样式。Agent 提供同源展示描述，ai-chat 通用投影；仍是一条 selectionLimit 动作、一个勾选单位与成组校验／原子提交，不拆底层叶子，不把缺失或非法空对象当作关闭。详情见包内下拉规范。
 - 保留现有表单动作名称和语义，包括组件生命周期动作及 `form.apply_property_change`、`form.undo_property_transaction`；不另造同义名，不混用页面动作。模型输入 IR 不因输出调整而变化。
 - `set/copy` 的新值位于 payload.value；`clear/unset/reset` 不带 value，具体语义由已支持的组件规则与宿主处理器决定。不能附加 after 或第二份目标新值。
