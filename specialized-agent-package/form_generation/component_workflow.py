@@ -1304,6 +1304,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
             }, host, user_input)
             data["evidenceScopePending"] = True
             data["attachmentEvidence"] = deepcopy(document_evidence)
+            data["attachmentScopeQuestion"] = scope_question
             data["hostFingerprint"] = fingerprint
             data["snapshotBinding"] = _fingerprint(context, binding=True)
             return _completed(data, data["summary"])
@@ -1396,26 +1397,51 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
         planner_input.pop("attachment_evidence", None)
         planner_input.pop("evidence_scope_pending", None)
     host_index = requirement_context(host)
+    evidence_planning = document_evidence is not None
+    image_evidence_planning = evidence_planning and explicit_image_request
     show_move_example = (document_evidence is None and not has_other_attachment_source
                          and "form.move_component" in host_index["supportedActions"]
                          and any(node.get("policy", {}).get("canMove") is True for node in host_index["nodes"]))
+    if image_evidence_planning:
+        planning_task = (
+            "将平台已解析的图片证据转换为document_source.fields，保留可核验字段、顺序、选项、"
+            "明确配置和来源；不重新识别图片、不提取填写值、不生成动作或提案。"
+            "覆盖标记缺失时使用partial并保留已识别字段，不能猜测未识别内容。"
+        )
+        planning_rules = [
+            domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE,
+            _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE,
+            "只输出form.work.plan及其slots，并且只能使用document_source；"
+            "每个字段保留可核验source_text，空白填写值不转成默认值、必填或选项。",
+            "平台状态、reason_code和coverage共同决定完整性；缺少覆盖标记时使用partial，"
+            "明确失败、截断、范围歧义或无可核验字段时阻断，不伪报complete。",
+            DOCUMENT_REQUIREMENTS_RULE,
+        ]
+    else:
+        planning_task = (
+            "规划当前需求的组件骨架、顺序及完整要求，不生成执行动作或提案。"
+            "引用XLSX时必须把平台原生解析的完整选定表头、行列和来源转录到excel_source，"
+            "允许items为空，由Python提取字段；不能用普通骨架规则跳过材料转录。"
+            "document_evidence存在时，先按实际材料转换成唯一受控来源："
+            "表格用excel_source，完整字段定义JSON用json_source，文档或图片用document_source.fields；"
+            "文档中的业务JSON不是字段定义JSON，不直接导入或作为最终提案。"
+        )
+        planning_rules = [
+            domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
+            _MOVEMENT_RULE, _MOVE_PLAN_RULE, _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE,
+            _CONVERSION_WORK_RULE, REVISION_RULE,
+        ]
+        if EXCEL_MATERIAL_RULE not in domain_rule:
+            planning_rules.append(EXCEL_MATERIAL_RULE)
     result = _envelope(await traced_generate(context, purpose="work_plan", output_type="internal",
-        include_conversation_context=True,
-        task="规划当前需求的组件骨架、顺序及完整要求，不生成执行动作或提案。"
-             "引用XLSX时必须把平台原生解析的完整选定表头、行列和来源转录到excel_source，"
-             "允许items为空，由Python提取字段；不能用普通骨架规则跳过材料转录。"
-             "document_evidence存在时，先按实际材料转换成唯一受控来源："
-             "表格用excel_source，完整字段定义JSON用json_source，文档或图片用document_source.fields；"
-             "文档中的业务JSON不是字段定义JSON，不直接导入或作为最终提案。",
+        include_conversation_context=not image_evidence_planning,
+        task=planning_task,
         examples=[deepcopy(_MOVE_PLAN_EXAMPLE)] if show_move_example else [],
         input_data={"user_input": planner_input, "host_index": host_index,
                     **({"document_evidence": deepcopy(document_evidence)} if document_evidence is not None else {})},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": plan_schema}], compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
-            _MOVEMENT_RULE, _MOVE_PLAN_RULE, _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE,
-            _CONVERSION_WORK_RULE, REVISION_RULE,
-            *([EXCEL_MATERIAL_RULE] if EXCEL_MATERIAL_RULE not in domain_rule else []),
+        prompt_rules=[*planning_rules,
             "只输出form.work.plan及其slots，包含summary/request_intent/mode/items/clarification_required；附件需求仅填写本次slots_schema提供的excel_source、json_source或document_source，有证据时必须且只能选择一种；未提供document_source时不得从历史或文件卡片猜测文档字段。明确表单名保留在可选title。普通需求items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。来源由Python提取时items可为空，不重复生成字段；仅有业务问题时也可为空，但必须填写真实question。既无来源又无业务问题时items至少包含一项，不能只返回执行计划。不能输出schema/actions或执行任何写入。",
             "已核对的用户粘贴材料按普通items规划，不生成document_source或伪造平台coverage；"
             "只有本次提供document_evidence且菜单包含document_source时才使用文档来源。"
@@ -1705,6 +1731,10 @@ async def _replan(context, domain_rule):
             original["json_source"] = deepcopy(data["json_source"])
         if data.get("evidenceScopePending"):
             original["evidence_scope_pending"] = True
+            if data.get("attachmentEvidence"):
+                original["attachment_scope_context"] = deepcopy(data["attachmentEvidence"])
+            if data.get("attachmentScopeQuestion"):
+                original["attachment_scope_question"] = data["attachmentScopeQuestion"]
         elif data.get("attachmentEvidence"):
             original["attachment_evidence"] = deepcopy(data["attachmentEvidence"])
         elif data.get("documentEvidence"):
@@ -4150,7 +4180,8 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
                    "input_from": "original_input" if original else "previous_step",
                    "output_type": "json" if final else "internal",
                    "output_visibility": "final_artifact" if final else "internal",
-                   "reasoning_visibility": "trace_only", "timeout_ms": 0 if key in {PROCESS_STEP, ASSEMBLE_STEP} else 120000}
+                   "reasoning_visibility": "trace_only",
+                   "timeout_ms": 0 if key in {WORK_PLAN_STEP, PROCESS_STEP, ASSEMBLE_STEP} else 120000}
         if final:
             options["output_contract"] = FORM_PROPOSAL_CONTRACT
         builder.pipeline_step(**options)

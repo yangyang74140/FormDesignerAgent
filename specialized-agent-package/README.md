@@ -138,6 +138,12 @@ python3 -B -m unittest test_deterministic_work test_workflow_optimization test_w
 
 哪些输出会被平台识别为有效输出、重置计时，仍须按真实接入核验，不能未经验证就认定每个内部检查点、`pipeline.step.*`、`status.update`或心跳都有效。注册中的`timeout_ms=120000`是独立的单步配置，不是上述300秒无输出超时；输出持续返回也不代表可以忽略其他模型、单步、结构及授权错误。本节按用户澄清更正项目认知，不宣称已核验平台内部计时实现。
 
+## 2026-12-24 需求规划步骤超时与图片证据轻量规划
+
+已移除 `form_work_plan` 的 Agent 本地 `timeout_ms=120000` 限制（设为0，与现有串行处理及整批校验步骤一致）。此设置不代表可取消正在执行的模型调用，也不排除平台、模型服务或Run自身的其他时限；SDK未公开本地取消正在运行步骤的接口。最终交付步骤原有120秒配置保持。
+
+已有 `document_evidence` 时，规划调用不再重复附带平台会话历史；明确引用图片时进一步使用专用的字段转换任务提示，只保留来源转换和缺失覆盖状态处理所需规则，不叠加移动、组件转换等无关通用规划规则。字段仍经过原有独立组件工作队列、真实宿主授权、补齐、整批校验和最终确认。降低上下文规模用于缓解规划超时，不保证模型端耗时，也不把图片解析成功当作完整字段证明。失败后的普通文本回退由平台后端控制，本仓库不能保证其表述；新Run须分别核验步骤时限、耗时与失败回执。
+
 ## 1.4.0 静态按需串行工作队列（当前实现）
 
 当前注册链保持四个阶段：`form_work_plan` 规划骨架、`form_work_process` 按真实需求逐项处理、`form_work_assemble` 整批校验、`form.proposal.generate` 唯一交付。1.3.40按新版指南及用户提供的上传demo更新附件入口：确有附件材料任务时先用受控模型判断材料是否足够，必要时生成具体问题并调用平台公开的 `document_evidence.read(question=...)`，再进行一次字段提取与骨架规划。当前请求绑定的附件元数据表明为 `.xlsx` 且用户要求“解析这个文件”等通用读取时，也路由到XLSX证据入口；不从历史附件推断当前材料。通常包含一次证据规划和一次字段规划；误判已有粘贴材料且来源核验未通过时，最多额外纠正一次证据规划，字段规划仍一次、同一连续段读取仍最多一次。普通请求仍仅规划一次，不读取附件、不增加证据规划调用。不另建文件解析器，Pipeline不注册预留空槽；处理阶段在一个静态串行handler内按冻结顺序循环真实组件和属性依赖组，组件数量由用户需求决定。
@@ -170,7 +176,7 @@ Python校验真实序号、非空原因、独立性与新增范围，将问题�
 
 `use_inline` 须以内部 `inline_text` 原样引用当前用户实际粘贴的完整业务材料；Python只从当前请求的用户文本核对引文，不把附件名、文件卡片、历史消息、内部计划或模型摘要当来源。缺少可核对引文时，在字段规划前仅纠正一次，收窄为 `read_attachment` 并要求具体读取问题；仍拒绝、问题非法、接口缺失或证据不完整时明确停止，不循环、不回退猜字段。引文匹配仅核对来源，不证明语义完整；已有真实冻结来源、普通请求和合法粘贴材料不额外读取。粘贴材料用普通 `items`，不能伪造 `document_source` 或平台覆盖标记，后者仍须本轮授权证据。
 
-`status/reason_code/coverage/messages` 原样交给规划调用并随内部检查点保留。采用demo已出现的 `table_read_complete`、`table_sample_only`、`source_parse_truncated`、`table_structure_truncated` 及文档完整覆盖标记；明确不完整或表格读取超限优先于模型声称完整，缺少可确认标记时也阻断，不猜测未知平台状态。`table_sample_only=true` 仅允许普通数据表完整表头及类型样本，字段说明表仍须完整定义行。JSON来源须逐字保留证据文本中的完整JSON对象，不接受模型改写或从包装对象中截取嵌套字段；缺少完整原文时不生成提案。平台返回 `TABLE_READ_SHEET_SELECTION_REQUIRED`、`DOCUMENT_EVIDENCE_AMBIGUOUS` 或 `TABLE_READ_REFERENCE_AMBIGUOUS` 时先原生范围澄清；回答后重新生成问题、读取当前Run授权证据，不复用旧歧义结果。普通字段配置问答沿用冻结材料，避免同一连续执行段重复读取。
+`status/reason_code/coverage/messages` 以及平台返回的 `references`、`artifact_identities` 原样交给规划调用并随内部检查点保留。采用demo已出现的 `table_read_complete`、`table_sample_only`、`source_parse_truncated`、`table_structure_truncated` 及文档完整覆盖标记；明确不完整或表格读取超限优先于模型声称完整，缺少可确认标记时也阻断，不猜测未知平台状态。`table_sample_only=true` 仅允许普通数据表完整表头及类型样本，字段说明表仍须完整定义行。JSON来源须逐字保留证据文本中的完整JSON对象，不接受模型改写或从包装对象中截取嵌套字段；缺少完整原文时不生成提案。平台返回 `TABLE_READ_SHEET_SELECTION_REQUIRED`、`DOCUMENT_EVIDENCE_AMBIGUOUS` 或 `TABLE_READ_REFERENCE_AMBIGUOUS` 时先原生范围澄清；工作表候选来自真实可见表名，零候选时提示检查隐藏状态或文件结构。回答后保留原附件身份、重新规划具体读取问题并读取当前Run授权证据，不要求再次上传，也不复用旧歧义结果。普通字段配置问答沿用冻结材料，避免同一连续执行段重复读取。
 
 完整性标记按来源类型解释：XLSX 使用表格读取／结构标记，JSON 使用来源读取标记，文档与图片使用正文覆盖标记。`supported_text_coverage_complete` 不代表表格读取完整度，不能否决已有 `table_read_complete=true` 的 XLSX 证据；显式表格截断、范围不完整及缺少对应来源的完整标记仍按原规则阻断。
 

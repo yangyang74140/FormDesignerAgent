@@ -49,6 +49,8 @@ _DOCUMENT_EXTENSIONS = re.compile(
 _DOCUMENT_REFERENCE = re.compile(
     r"(?:根据|依据|按照|基于|参考|读取|解析|识别|提取).{0,16}"
     r"(?:文档|文件|附件|图片|照片|截图|扫描件|扫描文件)|"
+    r"(?:解析|识别|提取|读取).{0,12}(?:这个|该|此|上传的)?"
+    r"(?:图片|照片|截图|扫描件|扫描文件).{0,20}(?:字段|表单项)|"
     r"(?:文档|文件|附件|图片|照片|截图|扫描件).{0,16}"
     r"(?:内容|表单|生成|创建|整理|转换|提取|识别|需求)|"
     r"(?:解析|识别|提取)\s*(?:当前|这个|这份|这张|上述|上面的)\s*"
@@ -368,6 +370,10 @@ def document_evidence_packet(value):
         "coverage": read("coverage"),
         "messages": read("messages"),
     }
+    for key in ("references", "artifact_identities"):
+        metadata = read(key)
+        if metadata is not None:
+            packet[key] = metadata
     return _json_value(packet)
 
 

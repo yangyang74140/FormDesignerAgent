@@ -1773,6 +1773,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             evidence, {"document_source": {"status": "ready"}}))
 
     async def test_image_without_coverage_marker_yields_only_a_partial_confirmable_proposal(self):
+        self.assertTrue(workflow.requests_document_evidence(
+            "解析图片中的字段相关数据，并追加到表单中"))
         source = {"status": "ready", "coverage_assessment": "complete", "fields": [{
             "field": {"label": "报修单号", "component_name": "Input"},
             "source_text": "报修单号：________",
@@ -1800,6 +1802,9 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("DOCUMENT_EVIDENCE_PARTIAL",
                               {diagnostic["code"] for diagnostic in proposal["diagnostics"]})
                 self.assertEqual(run.delivered[0]["actions"], proposal["actions"])
+                plan_call = run.calls[0]
+                self.assertFalse(plan_call["include_conversation_context"])
+                self.assertNotIn(workflow._MOVEMENT_RULE, plan_call["prompt_rules"])
 
     async def test_explicit_xlsx_request_cannot_omit_material_or_guess_fields(self):
         for work_plan in (plan(intent="form_creation"), plan(item(), intent="form_creation")):
@@ -2220,7 +2225,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         run.step.inputs = "根据导入表.xlsx生成表单"
         run.step.document_evidence.read.side_effect = [
             {"status": "unavailable", "reason_code": "TABLE_READ_SHEET_SELECTION_REQUIRED",
-             "coverage": {"available_sheet_names": ["主表", "明细表"]}, "messages": []},
+             "coverage": {"available_sheet_names": ["主表", "明细表"]}, "messages": [],
+             "references": ["attachment-1"], "artifact_identities": [{"file_name": "导入表.xlsx"}]},
             evidence,
         ]
 
@@ -2230,15 +2236,41 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         run.step.clarification.request.assert_awaited_once()
         self.assertIn("主表", run.step.clarification.request.await_args.kwargs["question"])
         self.assertIn("明细表", run.step.clarification.request.await_args.kwargs["question"])
+        question = run.step.clarification.request.await_args.kwargs["question"]
+        self.assertNotIn("上传", question)
         self.assertEqual(run.step.document_evidence.read.await_count, 2)
         self.assertEqual(len(run.evidence_calls), 2)
         resumed = run.evidence_calls[1]
         self.assertTrue(resumed["input_data"]["require_attachment"])
+        scope_context = resumed["input_data"]["user_request"]["attachment_scope_context"]
+        self.assertEqual(scope_context["references"], ["attachment-1"])
+        self.assertEqual(scope_context["artifact_identities"], [{"file_name": "导入表.xlsx"}])
         self.assertEqual(resumed["input_data"]["user_request"]["clarification_answer"]["text"], "仅导入主表")
         self.assertEqual(resumed["allowed_capabilities"][0]["slots_schema"]["properties"]["decision"]["enum"],
                          ["read_attachment"])
         self.assertEqual(len(run.calls), 1)
         self.assertEqual(len(run.delivered), 1)
+
+    async def test_sheet_ambiguity_without_visible_sheets_explains_file_issue_without_empty_choices(self):
+        run = self.runner(plan(item()), [], document_evidence={})
+        run.step.inputs = "解析导入表.xlsx并生成表单"
+        run.step.document_evidence.read.return_value = {
+            "status": "unavailable", "reason_code": "TABLE_READ_SHEET_SELECTION_REQUIRED",
+            "coverage": {"available_sheet_names": []}, "messages": [],
+            "references": ["attachment-1"],
+            "artifact_identities": [{"file_name": "导入表.xlsx"}],
+        }
+
+        result = await self.run_step(run, workflow.WORK_PLAN_STEP)
+
+        self.assertEqual(result["status"], "completed", result)
+        question = result["output"]["question"]
+        self.assertIn("没有可读取的可见工作表", question)
+        self.assertNotIn("请选择", question)
+        self.assertNotIn("上传", question)
+        self.assertEqual(result["output"]["attachmentEvidence"]["artifact_identities"],
+                         [{"file_name": "导入表.xlsx"}])
+        self.assertFalse(run.delivered)
 
     async def test_sheet_scope_reread_failure_never_uses_the_old_evidence(self):
         run = self.runner(plan(item()), [], document_evidence={}, answers=[{"kind": "text", "text": "主表"}])
@@ -2568,7 +2600,9 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         for index, key in enumerate(run.keys):
             config = run.registrations[key]
             self.assertEqual(config["input_from"], "original_input" if index == 0 else "previous_step")
-            self.assertEqual(config["timeout_ms"], 0 if key in {workflow.PROCESS_STEP, workflow.ASSEMBLE_STEP} else 120000)
+            self.assertEqual(config["timeout_ms"], 0 if key in {
+                workflow.WORK_PLAN_STEP, workflow.PROCESS_STEP, workflow.ASSEMBLE_STEP
+            } else 120000)
             self.assertEqual(config["reasoning_visibility"], "trace_only")
             if index == len(run.keys) - 1:
                 self.assertEqual(config["output_contract"], "form_agent_proposal.v1")

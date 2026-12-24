@@ -11,11 +11,11 @@ from workflow_fixtures import WorkflowTestCase, creation, item, plan, workflow
 
 
 class PipelineIdleBudgetTests(WorkflowTestCase):
-    def test_registered_timeouts_and_visibility_are_unchanged(self):
+    def test_planning_has_no_step_timeout_and_final_delivery_remains_bounded(self):
         run = self.runner(plan(item()), [creation(required=False)])
         steps = list(run.registrations.values())
         self.assertEqual(len(steps), 4)
-        self.assertEqual([step["timeout_ms"] for step in steps], [120000, 0, 0, 120000])
+        self.assertEqual([step["timeout_ms"] for step in steps], [0, 0, 0, 120000])
         self.assertEqual([step["output_visibility"] for step in steps], ["internal"] * 3 + ["final_artifact"])
         self.assertTrue(all(step["reasoning_visibility"] == "trace_only" for step in steps))
 

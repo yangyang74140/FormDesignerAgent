@@ -74,7 +74,9 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(entry["output_type"], "internal")
                 self.assertEqual(entry["output_visibility"], "internal")
             self.assertEqual(entry["reasoning_visibility"], "trace_only")
-            self.assertEqual(entry["timeout_ms"], 0 if key in {"form_work_process", "form_work_assemble"} else 120000)
+            self.assertEqual(entry["timeout_ms"], 0 if key in {
+                "form_work_plan", "form_work_process", "form_work_assemble"
+            } else 120000)
         step = steps[self.agent.FORM_PROPOSAL_STEP]
         self.assertEqual(step["output_visibility"], "final_artifact")
         self.assertEqual(step["reasoning_visibility"], "trace_only")
