@@ -24,7 +24,8 @@ from .requirements import resolve_scope, validate_ir_scope
 from .proposal_revision import REVISION_RULE, revision_capabilities
 from .excel_requirements import EXCEL_MATERIAL_RULE, SOURCE_SCHEMA, has_xlsx_attachment, requests_excel_material
 from .json_requirements import JSON_SOURCE_SCHEMA
-from .attachment_evidence import (evidence_is_incomplete, evidence_scope_question, evidence_source_gap, plan_evidence,
+from .attachment_evidence import (evidence_is_incomplete, evidence_is_scope_limited, evidence_scope_question,
+                                  evidence_source_gap, plan_evidence,
                                   requests_json_material,
                                   validate_evidence_json_source)
 from .document_requirements import (DOCUMENT_REQUIREMENTS_RULE, document_evidence_packet, document_source_schema,
@@ -1010,17 +1011,25 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
         if ((image_coverage_unverified and document_source.get("fields"))
                 or (document_source.get("status") in {"ready", "partial", "needs_clarification", "unavailable"}
                     and (evidence_is_incomplete(document_evidence, {"document_source": document_source})
+                         or evidence_is_scope_limited(document_evidence)
                          or document_source.get("coverage_assessment") in {
                              "incomplete", "uncertain", "unavailable"}))):
             source_question = document_source.get("question")
             has_verified_fields = bool(document_source.get("fields"))
             document_source["status"] = "partial" if has_verified_fields else "unavailable"
             document_source["coverage_assessment"] = "incomplete"
-            document_source["reason"] = (
-                "平台解析结果明确标记为不完整；仅为已识别字段生成提案，材料中可能还有未识别字段。"
-                if evidence_is_incomplete(document_evidence, {"document_source": document_source}) else
-                "无法确认文档解析材料完整；仅为已识别字段生成提案，材料中可能还有未识别字段。"
-            )
+            if evidence_is_scope_limited(document_evidence):
+                document_source["reason"] = (
+                    "平台本次只读取了文档中的定位范围；仅为已识别字段生成提案，全文可能还有未识别字段。"
+                )
+            elif evidence_is_incomplete(document_evidence, {"document_source": document_source}):
+                document_source["reason"] = (
+                    "平台解析结果明确不完整；仅为已识别字段生成提案，材料中可能还有未识别字段。"
+                )
+            else:
+                document_source["reason"] = (
+                    "无法确认文档解析材料完整；仅为已识别字段生成提案，材料中可能还有未识别字段。"
+                )
             if not has_verified_fields and source_question and slots.get("question") == source_question:
                 slots.pop("question", None)
                 slots.pop("choices", None)
@@ -4037,6 +4046,9 @@ async def _assemble(context):
         document_source = data.get("documentSource", {})
         if document_source.get("status") == "partial":
             partial_notice = (
+                "本次证据只覆盖文档定位范围，不能确认全文字段均已读取；本提案仅包含已识别且通过校验的字段，"
+                "请核对原文并确认是否需要补充遗漏字段。"
+                if evidence_is_scope_limited(data.get("documentEvidence", {})) else
                 "文档解析材料可能不完整；本提案仅包含已识别且通过校验的字段，"
                 "请核对原文并确认是否需要补充遗漏字段。"
             )

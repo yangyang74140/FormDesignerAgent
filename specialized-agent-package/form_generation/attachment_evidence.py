@@ -23,6 +23,7 @@ _SCOPE_REASONS = {
     "TABLE_READ_SHEET_SELECTION_REQUIRED", "DOCUMENT_EVIDENCE_AMBIGUOUS",
     "TABLE_READ_REFERENCE_AMBIGUOUS",
 }
+_SCOPE_ONLY_STATES = {"selected_scope_only", "scope_only", "selected_scope"}
 _INCOMPLETE_REASONS = {
     "TABLE_READ_FIELD_SPEC_TOO_LARGE", "TABLE_READ_LIMIT_EXCEEDED", "DOCUMENT_EVIDENCE_NO_CANDIDATE",
 }
@@ -173,6 +174,24 @@ def evidence_is_incomplete(evidence, slots=None):
         or any(coverage.get(key) is True for key in truncation_keys))
 
 
+def evidence_is_scope_limited(evidence):
+    """Detect a successful read that is explicitly limited to a selected location."""
+    def matches(value):
+        if isinstance(value, str):
+            state = value.strip().lower().replace("-", "_").replace(" ", "_")
+            return state in _SCOPE_ONLY_STATES
+        if isinstance(value, Mapping):
+            return any(matches(child) for key, child in value.items()
+                       if str(key).strip().lower().replace("-", "_") in {
+                           "status", "state", "scope", "scope_status", "coverage_status",
+                       })
+        if isinstance(value, list):
+            return any(matches(child) for child in value)
+        return False
+
+    return matches(evidence.get("status")) or matches(evidence.get("coverage"))
+
+
 def evidence_source_gap(evidence, slots, *, allow_unverified_image_fields=False):
     source_kind = _evidence_source_kind(slots)
     document_source = slots.get("document_source") if source_kind == "document" else None
@@ -183,6 +202,7 @@ def evidence_source_gap(evidence, slots, *, allow_unverified_image_fields=False)
     )
     evidence_declares_partial = (
         evidence_is_incomplete(evidence, slots)
+        or evidence_is_scope_limited(evidence)
         or evidence.get("reason_code") in _INCOMPLETE_REASONS
     )
     partial_document_available = (
@@ -215,6 +235,8 @@ def evidence_source_gap(evidence, slots, *, allow_unverified_image_fields=False)
             return None
     if evidence_is_incomplete(evidence, slots):
         return "平台解析证据明确不完整或已截断；未生成部分表单，请由接入端补齐已确定范围的材料。"
+    if evidence_is_scope_limited(evidence):
+        return "平台本次只读取了文档中的定位范围，尚未认证全文覆盖；当前没有可核验字段可继续追加，请先完成文档范围读取。"
     coverage = evidence.get("coverage")
     completeness_keys = {"complete", "coverage_complete", "source_read_complete", "evidence_scope_complete"}
     if source_kind == "table":

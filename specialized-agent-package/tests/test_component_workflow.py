@@ -1772,6 +1772,33 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(attachment_evidence.evidence_source_gap(
             evidence, {"document_source": {"status": "ready"}}))
 
+    async def test_scope_only_document_evidence_keeps_verified_fields_as_partial(self):
+        attachment_evidence = load_compiler_module("attachment_evidence")
+        evidence = {"status": "ready", "reason_code": None,
+                    "coverage": {"status": "selected_scope_only"},
+                    "messages": [{"role": "assistant", "content": "原姓名\n工号"}]}
+        source = {"status": "ready", "coverage_assessment": "complete", "fields": [{
+            "field": {"label": "原姓名", "component_name": "Input"}, "source_text": "原姓名",
+        }, {
+            "field": {"label": "工号", "component_name": "Input"}, "source_text": "工号",
+        }], "unsupported_requirements": []}
+        run = self.runner(plan(intent="field_change", document_source=source), [creation("工号")],
+                          document_evidence=evidence)
+        run.step.inputs = "解析报名文档并追加字段"
+        self.conflict_group(run, "keep")
+
+        result = await self.finish(run)
+
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", result)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["工号"])
+        self.assertIn("只覆盖文档定位范围", proposal["summary"])
+        self.assertIn("DOCUMENT_EVIDENCE_PARTIAL",
+                      {diagnostic["code"] for diagnostic in proposal["diagnostics"]})
+        run.step.clarification.request_group.assert_awaited_once()
+        self.assertIsNotNone(attachment_evidence.evidence_source_gap(
+            evidence, {"document_source": {"status": "ready", "fields": []}}))
+
     async def test_image_without_coverage_marker_yields_only_a_partial_confirmable_proposal(self):
         self.assertTrue(workflow.requests_document_evidence(
             "解析图片中的字段相关数据，并追加到表单中"))
