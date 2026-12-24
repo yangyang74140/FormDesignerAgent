@@ -171,7 +171,7 @@ def evidence_is_incomplete(evidence, slots=None):
         or any(coverage.get(key) is True for key in truncation_keys))
 
 
-def evidence_source_gap(evidence, slots):
+def evidence_source_gap(evidence, slots, *, allow_unverified_image_fields=False):
     source_kind = _evidence_source_kind(slots)
     document_source = slots.get("document_source") if source_kind == "document" else None
     document_declares_partial = (
@@ -195,6 +195,22 @@ def evidence_source_gap(evidence, slots):
     )
     if partial_document_available:
         return None
+    if (allow_unverified_image_fields and source_kind == "document"
+            and isinstance(document_source, Mapping)
+            and isinstance(document_source.get("fields"), list)
+            and bool(document_source["fields"])
+            and evidence.get("status") in {"ready", "complete"}
+            and evidence.get("reason_code") not in _INCOMPLETE_REASONS
+            and evidence.get("reason_code") not in _SCOPE_REASONS
+            and not evidence_is_incomplete(evidence, slots)):
+        coverage = evidence.get("coverage")
+        completeness_keys = {
+            "complete", "coverage_complete", "source_read_complete", "evidence_scope_complete",
+            "supported_text_coverage_complete",
+        }
+        if not isinstance(coverage, Mapping) or not any(
+                coverage.get(key) is True for key in completeness_keys):
+            return None
     if evidence_is_incomplete(evidence, slots):
         return "平台解析证据明确不完整或已截断；未生成部分表单，请由接入端补齐已确定范围的材料。"
     coverage = evidence.get("coverage")

@@ -29,7 +29,8 @@ from .attachment_evidence import (evidence_is_incomplete, evidence_scope_questio
                                   validate_evidence_json_source)
 from .document_requirements import (DOCUMENT_REQUIREMENTS_RULE, document_evidence_packet, document_source_schema,
                                     evidence_has_explicit_gap, evidence_has_messages,
-                                    explicitly_references_document_or_image, requests_document_evidence)
+                                    explicitly_references_document_or_image, explicitly_references_image,
+                                    requests_document_evidence)
 from .component_json_source import freeze_attachment_source, frozen_json_source
 
 MAX_GROUPS = 8
@@ -935,7 +936,7 @@ def _inherit_pending_blank_form(slots, host, source_key, document_evidence):
 
 def _freeze_plan(slots, host, user_input, document_evidence=None, *,
                  previous_document_source=None, previous_json_source=None, json_clarification_answer=None,
-                 clarification_history=(), attachment_evidence=None):
+                 clarification_history=(), attachment_evidence=None, image_attachment=False):
     _shape(slots, _PLAN_SCHEMA, path="form.work.plan.slots")
     slots = deepcopy(slots)
     previous_plan = user_input.get("previous_plan", {}) if isinstance(user_input, Mapping) else {}
@@ -971,9 +972,23 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
                 and "question" not in document_source and slots["clarification_required"]
                 and slots.get("question", "").strip()):
             document_source["question"] = slots["question"]
-        if (document_source.get("status") in {"ready", "partial", "needs_clarification", "unavailable"}
-                and (evidence_is_incomplete(document_evidence, {"document_source": document_source})
-                     or document_source.get("coverage_assessment") in {"incomplete", "uncertain", "unavailable"})):
+        image_coverage_unverified = (
+            image_attachment or explicitly_references_image(user_input)
+            and document_source.get("status") == "ready"
+            and not evidence_is_incomplete(document_evidence, {"document_source": document_source})
+            and not (
+                isinstance(document_evidence.get("coverage"), Mapping)
+                and any(document_evidence["coverage"].get(key) is True for key in (
+                    "complete", "coverage_complete", "source_read_complete",
+                    "evidence_scope_complete", "supported_text_coverage_complete",
+                ))
+            )
+        )
+        if ((image_coverage_unverified and document_source.get("fields"))
+                or (document_source.get("status") in {"ready", "partial", "needs_clarification", "unavailable"}
+                    and (evidence_is_incomplete(document_evidence, {"document_source": document_source})
+                         or document_source.get("coverage_assessment") in {
+                             "incomplete", "uncertain", "unavailable"}))):
             source_question = document_source.get("question")
             has_verified_fields = bool(document_source.get("fields"))
             document_source["status"] = "partial" if has_verified_fields else "unavailable"
@@ -1195,6 +1210,10 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
                                  _attachment_has_extension(item, {".json"}) for item in attachment_metadata))
     explicit_document_request = requests_document_evidence(request_text) and (
         not explicit_excel_request or explicitly_references_document_or_image(request_text))
+    explicit_image_request = explicitly_references_image(request_text) or any(
+        _attachment_has_extension(item, {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+                                         ".tif", ".tiff", ".heic"})
+        for item in attachment_metadata)
     evidence_scope_pending = (isinstance(user_input, Mapping)
                               and user_input.get("evidence_scope_pending") is True)
     retained_sources = {}
@@ -1290,7 +1309,9 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
                     raise ValueError("附件证据必须转换为唯一一种受控需求来源，不能遗漏或混用。")
                 if ir["slots"].get("base_proposal_id"):
                     raise ValueError("附件字段导入不能同时续改待确认草稿。")
-                gap = evidence_source_gap(document_evidence, ir["slots"])
+                gap = evidence_source_gap(
+                    document_evidence, ir["slots"],
+                    allow_unverified_image_fields=explicit_image_request)
                 if gap:
                     frozen = _blocked_document_plan(host, user_input, document_evidence, gap,
                         document_evidence.get("reason_code") or "DOCUMENT_EVIDENCE_INCOMPLETE")
@@ -1314,7 +1335,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
                 document_evidence=(document_evidence if "document_source" in ir["slots"] else None),
                 previous_document_source=previous_document_source, previous_json_source=previous_json_source,
                 json_clarification_answer=json_clarification_answer, clarification_history=clarification_history,
-                attachment_evidence=document_evidence)
+                attachment_evidence=document_evidence, image_attachment=explicit_image_request)
             if document_evidence is not None and "document_source" not in ir["slots"]:
                 frozen["attachmentEvidence"] = deepcopy(document_evidence)
             diagnostic = getattr(host.get("capabilities"), "diagnostic", None)

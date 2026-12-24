@@ -60,6 +60,11 @@ _EXPLICIT_DOCUMENT_FORMAT = re.compile(
     r"(?:word文档|文档|图片|照片|截图|扫描件|扫描文件)",
     re.IGNORECASE,
 )
+_IMAGE_REFERENCE = re.compile(
+    r"\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic)(?![A-Za-z0-9_.])|"
+    r"(?:图片|照片|截图|扫描件|扫描文件)",
+    re.IGNORECASE,
+)
 _GENERIC_FILE_REQUEST = re.compile(
     r"(?:解析|读取|提取|识别|整理|导入|根据|按照|使用|参考).{0,12}"
     r"(?:这个|该|此|上传的)?(?:文件|附件)"
@@ -113,6 +118,25 @@ def explicitly_references_document_or_image(value) -> bool:
 
     collect(value)
     return bool(_EXPLICIT_DOCUMENT_FORMAT.search("\n".join(strings)))
+
+
+def explicitly_references_image(value) -> bool:
+    strings = []
+
+    def collect(item):
+        if isinstance(item, str):
+            strings.append(item)
+        elif isinstance(item, Mapping):
+            for child_key, child in item.items():
+                if child_key not in {"excel_source", "json_source", "document_evidence",
+                                     "documentEvidence", "resume_component_workflow", "previous_plan"}:
+                    collect(child)
+        elif isinstance(item, list):
+            for child in item:
+                collect(child)
+
+    collect(value)
+    return bool(_IMAGE_REFERENCE.search("\n".join(strings)))
 
 
 def document_source_schema(host):

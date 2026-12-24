@@ -1687,6 +1687,35 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(attachment_evidence.evidence_source_gap(
             evidence, {"document_source": {"status": "ready"}}))
 
+    async def test_image_without_coverage_marker_yields_only_a_partial_confirmable_proposal(self):
+        source = {"status": "ready", "coverage_assessment": "complete", "fields": [{
+            "field": {"label": "报修单号", "component_name": "Input"},
+            "source_text": "报修单号：________",
+        }], "unsupported_requirements": []}
+        evidence = {"status": "ready", "reason_code": None, "coverage": None,
+                    "messages": [{"role": "assistant", "content": "设备报修单\n报修单号：________"}]}
+        requests = (
+            "解析这个图片中的字段，并追加到表单中",
+            {"original_request": "解析这个文件中的字段，并追加到表单中",
+             "attachments": [{"filename": "设备报修单.png"}]},
+        )
+        for request in requests:
+            with self.subTest(request=request):
+                run = self.runner(plan(intent="form_creation", document_source=source), [],
+                                  document_evidence=evidence)
+                run.step.inputs = request
+
+                result = await self.finish(run)
+
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], "ready", result)
+                self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]],
+                                 ["报修单号"])
+                self.assertIn("可能不完整", proposal["summary"])
+                self.assertIn("DOCUMENT_EVIDENCE_PARTIAL",
+                              {diagnostic["code"] for diagnostic in proposal["diagnostics"]})
+                self.assertEqual(run.delivered[0]["actions"], proposal["actions"])
+
     async def test_explicit_xlsx_request_cannot_omit_material_or_guess_fields(self):
         for work_plan in (plan(intent="form_creation"), plan(item(), intent="form_creation")):
             with self.subTest(items=work_plan["slots"]["items"]):
