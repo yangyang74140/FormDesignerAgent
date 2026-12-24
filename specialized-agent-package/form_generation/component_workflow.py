@@ -493,7 +493,7 @@ def _current_attachment_metadata(raw_user_input, user_input):
     for source in (raw_user_input, user_input):
         if not isinstance(source, Mapping):
             continue
-        for key in ("attachments", "attachment", "files", "file"):
+        for key in ("attachments", "attachment", "files", "file", "attachment_scope_context"):
             if key in source:
                 metadata.append(source[key])
     return metadata
@@ -508,7 +508,8 @@ def _attachment_has_extension(value, extensions):
             if isinstance(candidate, str) and PurePath(candidate.split("?", 1)[0]).suffix.lower() in extensions:
                 return True
         return any(_attachment_has_extension(child, extensions)
-                   for key in ("attachments", "attachment", "files", "file") if key in value
+                   for key in ("attachments", "attachment", "files", "file", "artifact_identities")
+                   if key in value
                    for child in (value[key],))
     if isinstance(value, list):
         return any(_attachment_has_extension(item, extensions) for item in value)
@@ -1235,8 +1236,12 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
         r"(?:解析|读取|提取|识别|整理|导入|根据|按照|使用|参考).{0,12}"
         r"(?:这个|该|此|上传的)?(?:文件|附件)", request_text))
     frozen_sources = user_input if isinstance(user_input, Mapping) else {}
+    evidence_scope_pending = (isinstance(user_input, Mapping)
+                              and user_input.get("evidence_scope_pending") is True)
     explicit_excel_request = (requests_excel_material(request_text) or "excel_source" in frozen_sources
                               or generic_file_request and any(
+                                  has_xlsx_attachment(item) for item in attachment_metadata)
+                              or evidence_scope_pending and any(
                                   has_xlsx_attachment(item) for item in attachment_metadata))
     explicit_json_request = (requests_json_material(request_text) or "json_source" in frozen_sources
                              or generic_file_request and any(
@@ -1247,8 +1252,6 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
         _attachment_has_extension(item, {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
                                          ".tif", ".tiff", ".heic"})
         for item in attachment_metadata)
-    evidence_scope_pending = (isinstance(user_input, Mapping)
-                              and user_input.get("evidence_scope_pending") is True)
     retained_sources = {}
     if isinstance(user_input, Mapping):
         if explicit_excel_request and "excel_source" in user_input:
@@ -1392,8 +1395,12 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
     )
     if explicit_excel_request:
         plan_schema["required"].append("excel_source")
+        if not explicit_json_request:
+            plan_schema["properties"].pop("json_source")
     if explicit_json_request:
         plan_schema["required"].append("json_source")
+        if not explicit_excel_request:
+            plan_schema["properties"].pop("excel_source")
     if document_evidence is not None and not (explicit_excel_request or explicit_json_request):
         plan_schema["properties"]["document_source"] = document_source_schema(host)
         if explicitly_references_document_or_image(user_input):

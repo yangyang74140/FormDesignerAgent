@@ -2278,6 +2278,35 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(run.calls), 1)
         self.assertEqual(len(run.delivered), 1)
 
+    async def test_sheet_scope_resume_keeps_xlsx_source_for_generic_document_request(self):
+        from test_excel_requirements import import_template_source
+        material = import_template_source()
+        material["tables"] = material["tables"][:1]
+        run = self.runner(plan(intent="form_creation", excel_source=material), [],
+            document_evidence={"status": "ready", "reason_code": None,
+                "coverage": {"table_read_complete": True},
+                "messages": [{"role": "assistant", "content": json.dumps(material, ensure_ascii=False)}]})
+        run.step.inputs = {
+            "original_request": "解析当前文档中的数据，并追加到表单中",
+            "evidence_scope_pending": True,
+            "attachment_scope_context": {
+                "references": ["attachment-1"],
+                "artifact_identities": [{"file_name": "调整版-表单设计器导入模版.xlsx"}],
+            },
+            "attachment_scope_question": "请选择工作表范围。",
+            "clarification_answer": {"question": "请选择工作表范围。", "text": "主表"},
+        }
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["output"]["form_proposal"]["status"], "ready", result)
+        schema = run.calls[0]["allowed_capabilities"][0]["slots_schema"]
+        self.assertIn("excel_source", schema["required"])
+        self.assertIn("excel_source", schema["properties"])
+        self.assertNotIn("json_source", schema["properties"])
+        self.assertNotIn("document_source", schema["properties"])
+
     async def test_sheet_ambiguity_without_visible_sheets_explains_file_issue_without_empty_choices(self):
         run = self.runner(plan(item()), [], document_evidence={})
         run.step.inputs = "解析导入表.xlsx并生成表单"

@@ -180,6 +180,8 @@ Python校验真实序号、非空原因、独立性与新增范围，将问题�
 
 `status/reason_code/coverage/messages` 以及平台返回的 `references`、`artifact_identities` 原样交给规划调用并随内部检查点保留。采用demo已出现的 `table_read_complete`、`table_sample_only`、`source_parse_truncated`、`table_structure_truncated` 及文档完整覆盖标记；明确不完整或表格读取超限优先于模型声称完整，缺少可确认标记时也阻断，不猜测未知平台状态。`table_sample_only=true` 仅允许普通数据表完整表头及类型样本，字段说明表仍须完整定义行。JSON来源须逐字保留证据文本中的完整JSON对象，不接受模型改写或从包装对象中截取嵌套字段；缺少完整原文时不生成提案。平台返回 `TABLE_READ_SHEET_SELECTION_REQUIRED`、`DOCUMENT_EVIDENCE_AMBIGUOUS` 或 `TABLE_READ_REFERENCE_AMBIGUOUS` 时先原生范围澄清；工作表候选来自真实可见表名，零候选时提示检查隐藏状态或文件结构。回答后保留原附件身份、重新规划具体读取问题并读取当前Run授权证据，不要求再次上传，也不复用旧歧义结果。普通字段配置问答沿用冻结材料，避免同一连续执行段重复读取。
 
+多工作表范围澄清恢复时，检查点保留的 `artifact_identities` 继续用于识别真实 XLSX 来源。已确认的 XLSX 规划 schema 必须要求 `excel_source`，并移除 JSON／文档来源槽位，防止把表格证据转成其他类型或因来源键遗漏而整步失败；原生解析内容仍须完整转录并通过原有多表、范围及字段校验。
+
 完整性标记按来源类型解释：XLSX 使用表格读取／结构标记，JSON 使用来源读取标记，文档与图片使用正文覆盖标记。`supported_text_coverage_complete` 不代表表格读取完整度，不能否决已有 `table_read_complete=true` 的 XLSX 证据；显式表格截断、范围不完整及缺少对应来源的完整标记仍按原规则阻断。
 
 保留Native Capability的结构校验、修复和compiler；不新增未公开的 `messages` 参数，也不把序列化到 `input_data` 的图片内容块当成已验证的视觉输入。真实图片消息装配、缓存证据恢复后的授权有效性、平台状态字段、JSON准入及端到端发布须另行验收。附件与消息的绑定、最近10轮候选及显式选择属于平台／调用端，本包未虚构这些字段或实现。字段引文和位置目前仍由模型提供并冻结，不等于已实现逐项原文匹配或证明没有漏项。

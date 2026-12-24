@@ -37,7 +37,7 @@ _GENERIC_FILE_REQUEST = re.compile(r"(?:解析|读取|提取|识别|整理|导�
 
 def has_xlsx_attachment(value):
     if isinstance(value, Mapping):
-        for key in ("attachments", "attachment", "files", "file"):
+        for key in ("attachments", "attachment", "files", "file", "artifact_identities"):
             if key in value and has_xlsx_attachment(value[key]):
                 return True
         for key in ("filename", "file_name", "name", "path"):
