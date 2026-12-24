@@ -50,10 +50,9 @@ _FIELD_CAPABILITY = "form.field.define"
 _FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
-def proposal_capabilities(context: Mapping[str, Any] | None = None, *, components: list[str] | None = None,
-                          properties: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
-    """Return controlled IR, narrowing generation to the current host catalog."""
-    context = normalize_host_context(context) if context is not None else None
+def _field_definition_capability(context: Mapping[str, Any] | None, components: list[str] | None,
+                                 properties: list[dict[str, str]] | None, *,
+                                 partial_fields: bool = False) -> dict[str, Any] | None:
     available = component_names(context.get("capabilities")) if context is not None else set(CREATION_COMPONENTS)
     if components is not None:
         available &= set(components)
@@ -61,8 +60,77 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
         from .creation import creation_availability
         available = {component for component in available if creation_availability(component, context)["supported"]}
     components = [component for component in CREATION_COMPONENTS if component in available]
-    capabilities = [
-        {
+    if not components:
+        return None
+    capability = {
+        "capability": _FIELD_CAPABILITY,
+        "semantics": (
+            "定义一个新表单字段的业务语义。不得输出 id、完整 Schema、Action 或组件内部属性；"
+            "Python 编译器负责生成唯一 form.add_component 动作草稿。"
+        ),
+        "slots_schema": {
+            "type": "object",
+            "required": ["client_ref", "component_name", "label"],
+            "additionalProperties": False,
+            "properties": {
+                "client_ref": {
+                    "type": "string",
+                    "description": "本批唯一引用，以小写字母开头，其后可用小写字母、数字、下划线或连字符，例如 student_no 或 student-name；原样用于展示与动作关联。",
+                },
+                "component_name": {"type": "string", "enum": components},
+                "label": {"type": "string"},
+                "name": {"type": "string"},
+                "required": {"type": "boolean"},
+                "placeholder": {"type": "string"},
+                "properties": field_properties_schema(context, components=components, properties=properties),
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["label", "value"],
+                        "properties": {
+                            "label": {"type": "string"},
+                            "value": {"type": "string"},
+                        },
+                    },
+                },
+            },
+        },
+    }
+    field_schema = capability["slots_schema"]
+    branches = []
+    merged_props = {}
+    for component in components:
+        writable = writable_props(component, context.get("capabilities"), creation=True, context=context) if context is not None else None
+        component_props = props_schema(component, writable) if component not in RESTRICTED_COMPONENTS else None
+        if not partial_fields:
+            branch = deepcopy(field_schema)
+            branch["properties"]["component_name"] = {"const": component}
+            if requires_name(component):
+                branch["required"].append("name")
+            if component_props is not None:
+                branch["properties"]["props"] = component_props
+            branches.append(branch)
+        for key, schema in (component_props or {}).get("properties", {}).items():
+            if key not in merged_props:
+                merged_props[key] = schema
+            elif merged_props[key] != schema:
+                merged_props[key] = {"anyOf": [merged_props[key], schema]}
+    field_schema["properties"]["props"] = {"type": "object", "additionalProperties": False, "properties": merged_props}
+    if not partial_fields:
+        field_schema["oneOf"] = branches
+    return capability
+
+
+def proposal_capabilities(context: Mapping[str, Any] | None = None, *, components: list[str] | None = None,
+                          properties: list[dict[str, str]] | None = None,
+                          only: set[str] | None = None, partial_fields: bool = False) -> list[dict[str, Any]]:
+    """Return fresh IR declarations; partial field groups omit only component oneOf branches."""
+    context = _host_snapshot(context) if context is not None and (
+        only is None or not only.isdisjoint({"proposal.begin", _FIELD_CAPABILITY})) else None
+    capabilities = []
+    if only is None or "proposal.begin" in only:
+        capabilities.append({
             "capability": "proposal.begin",
             "semantics": (
                 "开始一个 ready 提案。仅整表生成且画布为空、只新增字段时可用 form_fields + replace_empty_form；"
@@ -92,43 +160,13 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
                     },
                 },
             },
-        },
-        {
-            "capability": _FIELD_CAPABILITY,
-            "semantics": (
-                "定义一个新表单字段的业务语义。不得输出 id、完整 Schema、Action 或组件内部属性；"
-                "Python 编译器负责生成唯一 form.add_component 动作草稿。"
-            ),
-            "slots_schema": {
-                "type": "object",
-                "required": ["client_ref", "component_name", "label"],
-                "additionalProperties": False,
-                "properties": {
-                    "client_ref": {
-                        "type": "string",
-                        "description": "本批唯一引用，以小写字母开头，其后可用小写字母、数字、下划线或连字符，例如 student_no 或 student-name；原样用于展示与动作关联。",
-                    },
-                    "component_name": {"type": "string", "enum": components},
-                    "label": {"type": "string"},
-                    "name": {"type": "string"},
-                    "required": {"type": "boolean"},
-                    "placeholder": {"type": "string"},
-                    "properties": field_properties_schema(context, components=components, properties=properties),
-                    "options": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["label", "value"],
-                            "properties": {
-                                "label": {"type": "string"},
-                                "value": {"type": "string"},
-                            },
-                        },
-                    },
-                },
-            },
-        },
-        {
+        })
+    if only is None or _FIELD_CAPABILITY in only:
+        field = _field_definition_capability(context, components, properties, partial_fields=partial_fields)
+        if field is not None:
+            capabilities.append(field)
+    if only is None or "proposal.needs_clarification" in only:
+        capabilities.append({
             "capability": "proposal.needs_clarification",
             "semantics": "缺失信息会改变结果或存在有损决策时发起澄清，本轮不交付动作。",
             "slots_schema": {
@@ -148,8 +186,9 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
                     "code": {"type": "string"},
                 },
             },
-        },
-        {
+        })
+    if only is None or "proposal.unsupported" in only:
+        capabilities.append({
             "capability": "proposal.unsupported",
             "semantics": "宿主能力不足时明确拒绝，不把缺失功能伪装为已配置。",
             "slots_schema": {
@@ -157,8 +196,9 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
                 "required": ["summary", "code"],
                 "properties": {"summary": {"type": "string"}, "code": {"type": "string"}},
             },
-        },
-        {
+        })
+    if only is None or "proposal.no_change" in only:
+        capabilities.append({
             "capability": "proposal.no_change",
             "semantics": "当前状态已满足需求，或仅解释待确认提案内容、执行回执且无需新动作；不清除待确认草稿。",
             "slots_schema": {
@@ -166,42 +206,24 @@ def proposal_capabilities(context: Mapping[str, Any] | None = None, *, component
                 "required": ["summary"],
                 "properties": {"summary": {"type": "string"}},
             },
-        },
-    ]
-    field_schema = capabilities[1]["slots_schema"]
-    branches = []
-    for component in components:
-        writable = writable_props(component, context.get("capabilities"), creation=True, context=context) if context is not None else None
-        branch = deepcopy(field_schema)
-        branch["properties"]["component_name"] = {"const": component}
-        if requires_name(component):
-            branch["required"].append("name")
-        if component not in RESTRICTED_COMPONENTS:
-            branch["properties"]["props"] = props_schema(component, writable)
-        branches.append(branch)
-    merged_props = {}
-    for branch in branches:
-        for key, schema in branch["properties"].get("props", {}).get("properties", {}).items():
-            if key not in merged_props:
-                merged_props[key] = schema
-            elif merged_props[key] != schema:
-                merged_props[key] = {"anyOf": [merged_props[key], schema]}
-    field_schema["properties"]["props"] = {"type": "object", "additionalProperties": False, "properties": merged_props}
-    field_schema["oneOf"] = branches
-    state_schemas = {entry["capability"]: entry["slots_schema"] for entry in capabilities}
-
+        })
     for entry in capabilities:
         if entry["capability"] in _STATE_CAPABILITIES:
             entry["slots_schema"]["properties"]["request_intent"] = {
                 "type": "string", "enum": ["form_creation", "field_change", "other"],
                 "description": "根据原始需求分类：生成表单、增删改字段或其他；不能因画布为空将字段操作改判为生成表单。",
             }
-    if not components:
-        capabilities = [entry for entry in capabilities if entry["capability"] != _FIELD_CAPABILITY]
-    if context is not None and context.get("proposalDraft"):
-        from .proposal_revision import REVISION_SCHEMA
-        state_schemas["proposal.begin"]["properties"]["draft_revision"] = deepcopy(REVISION_SCHEMA)
-    return capabilities + action_capabilities() + property_capabilities() + reference_capabilities()
+        if entry["capability"] == "proposal.begin" and context is not None and context.get("proposalDraft"):
+            from .proposal_revision import REVISION_SCHEMA
+            entry["slots_schema"]["properties"]["draft_revision"] = deepcopy(REVISION_SCHEMA)
+    for names, builder in (
+        (ACTION_KINDS, action_capabilities),
+        (("form.property.change", "form.property.query", "form.property.undo"), property_capabilities),
+        ((DESCRIPTION_CAPABILITY,), reference_capabilities),
+    ):
+        if only is None or not only.isdisjoint(names):
+            capabilities.extend(entry for entry in builder() if only is None or entry["capability"] in only)
+    return capabilities
 
 
 def _host_context_source(step_context: Any) -> Any:
@@ -215,7 +237,7 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
     """Normalize the host snapshot without guessing missing canvas state."""
     source = _host_context_source(step_context)
     source = source if isinstance(source, Mapping) else {}
-    capabilities = deepcopy(source.get("capabilities")) if isinstance(source.get("capabilities"), (Mapping, list)) else {}
+    capabilities = source.get("capabilities") if isinstance(source.get("capabilities"), (Mapping, list)) else {}
     schema = _first_mapping(source, "currentSchema")
     from .capability_profile import ResolvedCapabilities, resolve_profile
     try:
@@ -248,6 +270,22 @@ def normalize_host_context(step_context: Any) -> dict[str, Any]:
         "linkages": _first_mapping(source, "linkages"),
         "nodePolicies": _first_mapping(source, "nodePolicies") or _first_mapping(nested_capabilities, "nodePolicies"),
     }
+
+
+class _TaskHost(dict):
+    """Private normalized snapshot shared read-only within one workflow task."""
+
+
+def _host_snapshot(context):
+    return context if isinstance(context, _TaskHost) else normalize_host_context(context)
+
+
+class _CompilationContext(dict):
+    """Keep synchronous move validation outside the serialized host snapshot."""
+
+    def __init__(self, context: Mapping[str, Any]):
+        super().__init__(context)
+        self.moves = context.moves if isinstance(context, _CompilationContext) else {}
 
 
 def _move_destination(fields: list, start: int, stop: int, target: Mapping[str, Any]) -> str:
@@ -288,16 +326,16 @@ def _move_proposal_summary(actions: list[Mapping[str, Any]], context: Mapping[st
 def compile_form_proposal(ir_payload: Any, step_context: Any, *,
                           preserve_unspecified_properties: bool = False, _conversion_decisions=None) -> dict[str, Any]:
     """Compile IR, explaining unavailable capabilities without executable actions."""
+    context = _CompilationContext(_host_snapshot(step_context))
     try:
-        result = _compile_form_proposal(ir_payload, step_context,
+        result = _compile_form_proposal(ir_payload, context,
                                         preserve_unspecified_properties=preserve_unspecified_properties,
                                         conversion_decisions=_conversion_decisions)
         from .conversion_guidance import require_conversion_guidance
         proposal = result.get("output", {}).get("form_proposal", {})
         if proposal.get("status") == "ready" and proposal.get("actions") and all(
                 action["action"] == "form.move_component" for action in proposal["actions"]):
-            context = normalize_host_context(step_context)
-            candidate = _validate_action_sequence(proposal["actions"], context)
+            candidate = context.moves[_move_sequence_key(proposal["actions"])]
             if candidate == context["currentSchema"].get("fields"):
                 proposal.update(status="no_change", summary="字段已在指定位置，无需移动；画布未改变。")
                 for key in ("actions", "presentation", "mode", "actionVersion"):
@@ -307,29 +345,29 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *,
             result["summary"] = proposal["summary"]
         if result.get("output", {}).get("form_proposal", {}).get("status") == "ready":
             from .proposal_revision import snapshot_fingerprint
-            result["output"]["form_proposal"]["snapshotFingerprint"] = snapshot_fingerprint(
-                normalize_host_context(step_context))
-        return require_conversion_guidance(ir_payload, step_context, result, _conversion_decisions)
+            result["output"]["form_proposal"]["snapshotFingerprint"] = snapshot_fingerprint(context)
+        return require_conversion_guidance(ir_payload, step_context, result, _conversion_decisions,
+                                           _normalized_context=context)
     except _AnchorRequired as error:
         return _compile_form_proposal({"plan_items": [{"capability": "proposal.needs_clarification", "slots": {
             "summary": str(error), "question": str(error), "clarification_kind": "target",
-            "code": "ANCHOR_FIELD_REQUIRED"}}]}, step_context)
+            "code": "ANCHOR_FIELD_REQUIRED"}}]}, context)
     except FormInformationRequired as error:
-        return freeze_completion(ir_payload, normalize_host_context(step_context), error,
+        return freeze_completion(ir_payload, context, error,
                                  preserve_unspecified_properties=preserve_unspecified_properties)
     except CapabilityUnavailable as error:
         from .conversion import ConversionInformationRequired
         clarification = isinstance(error, ConversionInformationRequired)
         if clarification and error.property_name and error.node_id:
             from .conversion_guidance import freeze_conversion
-            return freeze_conversion(ir_payload, normalize_host_context(step_context), error=error,
+            return freeze_conversion(ir_payload, context, error=error,
                                      decisions=_conversion_decisions)
         result = _compile_form_proposal({"plan_items": [{
             "capability": "proposal.needs_clarification" if clarification else "proposal.unsupported",
             "slots": {"summary": str(error), "code": error.code, **({"question": str(error)} if clarification else {})},
-        }]}, step_context)
+        }]}, context)
         items = ir_payload.get("plan_items", [ir_payload]) if isinstance(ir_payload, Mapping) else [ir_payload]
-        result["output"]["form_proposal"]["proposalId"] = _proposal_id(normalize_host_context(step_context), items)
+        result["output"]["form_proposal"]["proposalId"] = _proposal_id(context, items)
         if isinstance(error, FieldConfigurationError):
             result["output"]["form_proposal"]["diagnostics"] = [deepcopy(error.diagnostic)]
         return result
@@ -337,7 +375,8 @@ def compile_form_proposal(ir_payload: Any, step_context: Any, *,
 
 def _compile_form_proposal(ir_payload: Any, step_context: Any, *, preserve_unspecified_properties: bool = False,
                            conversion_decisions=None) -> dict[str, Any]:
-    context = normalize_host_context(step_context)
+    context = _CompilationContext(step_context if isinstance(step_context, _CompilationContext)
+                                  else normalize_host_context(step_context))
     if conversion_decisions is not None:
         context["_conversion_decisions"] = conversion_decisions
     items = ir_payload.get("plan_items") if isinstance(ir_payload, Mapping) else None
@@ -941,7 +980,9 @@ def _compile_changes(base, slots, items, context):
         base["catalogVersion"] = temp["catalogVersion"]
     actions = [compiled[id(item)] for item in work]
     _reject_overlaps(actions)
-    _validate_action_sequence(actions, context)
+    # A raw-only batch already validated this exact candidate in _compile_form_actions.
+    if fields or properties:
+        _validate_action_sequence(actions, context)
     version = CHANGE_VERSION
     if any(item.get("slots", {}).get("properties") for item in fields) or semantic_creation_in(raw, context):
         version = creation_version(context, "append")
@@ -978,7 +1019,15 @@ def _action_references(value: Any) -> set[str]:
     return references
 
 
+def _move_sequence_key(actions: list[Mapping[str, Any]]) -> str:
+    return json.dumps([action["payload"] for action in actions], sort_keys=True)
+
+
 def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[str, Any]) -> list | None:
+    move_key = (_move_sequence_key(actions) if isinstance(context, _CompilationContext) and actions
+                and all(action["action"] == "form.move_component" for action in actions) else None)
+    if move_key is not None and move_key in context.moves:
+        return context.moves[move_key]
     from .conversion import validate_replacement_batch
     validate_replacement_batch(actions, context)
     schema = context.get("currentSchema", {})
@@ -1017,6 +1066,8 @@ def _validate_action_sequence(actions: list[dict[str, Any]], context: Mapping[st
             else:
                 destination = _field_insertion_index(target, fields, context)
             fields.insert(destination, field)
+    if move_key is not None:
+        context.moves[move_key] = fields
     return fields
 
 

@@ -12,6 +12,14 @@
 
 本轮按用户确认落地：**已有字段完整纯移动直接执行；涉及新增或其他修改仍点击应用；“表单最后”是整个画布所有组件之后**。沿用唯一actions及原Apply，没有第二套执行清单、平台事件或自动保存。
 
+### 单字段相对移动与失败展示
+
+- 以“将客户姓名移动到评分后面”为例：已有字段单项纯移动已明确源节点、锚点 ID 和前后关系时，Agent 直接用规划中的源和位置构造移动片段，不再让模型重写节点身份。仍走原片段、授权和完整候选校验；位置已满足则无动作，锚点不存在先澄清，不自行改用其他字段。未应用草稿续改、多项或混合变更不套用该路径。
+- 本次事件流在 `form_work_process` 中止后没有新正文增量或提案完成事件。ai-chat 收到表单提案步骤 `pipeline.step.aborted` 且 `abort_run=true` 时，立即将对应步骤和“确认方案”标为失败，固定耗时、取消排队的逐字播放，静态保留已收到的内容。后续诊断、Run 失败和归档不重启播放，失败不触发 Apply。不能仅凭一般 `pipeline.failed` 判定父 Run 失败。
+- 本地回放使用原事件中的规划和模拟画布，不代表真实画布已移动。Agent 插件与 ai-chat 消费包须分别更新后再联调。
+
+### 应用与回执
+
 - Agent复用 `form.move_component`，payload固定真实 `nodeId` 与 `target`：末尾为 `{kind:"root"}`，前后为 `{kind:"relative",anchorNodeId,position:"before"|"after"}`。动态canMove显式授权，PC Flow顶层普通字段，不因保存／入库限制只改顺序；不删除重建。源或锚点歧义原生澄清，源缺失须确认准备新增后补齐。新增直接一条add到目标位置，未应用草稿明确改位置时续改原add.target，身份、类型和其余配置保持。
 - 设计器用同一个移动资格函数投影 `nodePolicies.canMove` 并在Apply最终复验。仅PC Flow提供本地 `formDraftCapabilities.autoApplyMoves=true`；该开关不是Agent静态授权，不写入网络profile。本轮正式四模式profile已导出同步，动态canMove每轮从真实节点提供。
 - ai-chat只在**当前实时invocation完整返回成功**后自动提交整份纯move，不能在message.completed的瞬时成功状态触发。要求唯一完整提案、真实唯一源／锚点、diagnostics为空、全动作默认选中且未取消选择、无baseProposalId，并满足本地开关；失败、未终结、旧Run、历史／刷新、重复事件、同轮多份提案、pending续改、混合或新增均不自动。共享提案模型防止多renderer挂载重复Apply；宿主仍有独立幂等兜底。
@@ -51,6 +59,14 @@ Agent 1.3.11新增显式pending基准，不改变平台接口。每轮仍用相�
 2026-12-21 Agent追加覆盖修复：模型只返回“已追加备注、共9项”的摘要而缺少实际新增动作时，不能重新交付旧8项草稿；按本轮新增工作项核对数量、标题、类型和明确名称，保存缺口并定向修正一次，仍缺失则失败且保留旧草稿。仅追加不得更改、移除原建议；整批汇总再次核对。纯新增草稿的追加摘要与确认卡都依据最终完整 `actions`，不会因模型自报数量而增项。Mock覆盖请假申请单8→9→10字段、原勾选状态保留及最终事件载荷一致。此修复不改前端协议，不证明截图中“已应用”状态的成因或已修复；消费端仍须依据新 `proposalId/baseProposalId` 展示新完整草稿，仅以真实Apply回执标记应用，平台正文装配与部署另验收。
 
 2026-12-22 Agent续改标识修复：未应用草稿同轮增删时，本轮新增的clientRef不能复用旧草稿节点身份；Python仅为无其他引用的冲突新标识稳定分配新值，避开完整原草稿（含移除／未勾选项）、真实画布和本批显式标识。原动作身份与配置不变，有歧义引用仍拒绝，不绕过最终候选校验。注册链Mock复现客户反馈表五字段→去掉评论并新增三选项回访下拉→五字段待确认，画布不变；命名、位置、旧勾选及baseProposalId保持。不新增ai-chat或宿主接口，仍回传最新完整草稿并复验最终actions。日志中abort_run=true和run.failed表示本次失败；通用“其余任务将继续执行”不是部分成功证据，本仓库未修改平台提示。旧ZIP与线上插件未自动更新，发布和新Run另验收。
+
+2026-12-23 Agent通用续改入口修复：全部组件的本轮新增统一使用带明确target的 `form.add_component`，注册菜单与整批续改编译不接纳 `form.field.define`；首次生成不变，移除旧建议仍按actionId，名称、身份分配及原草稿保留复用既有机制。结构失败可带 `FORM_COMPONENT_IR_STRUCTURE_INVALID` 的source、能力、planItemIndex、安全路径、原因及固定缺项，不含业务原值；不放宽授权、引用或最终整批复验。该变化仅在Agent内部IR，不新增ai-chat或宿主接口；新完整提案仍按baseProposalId关联旧草稿，失败不清除原卡。不同类型、多项新增／移除和根级／真实锚点定位均使用同一机制，不按客户反馈案例写特例。旧ZIP、线上模型和部署须另行验收。
+
+2026-12-23 Agent失败传播修复：串行handler先判断失败状态，再读取阶段输出。Native失败且output为null时保留原错误码、摘要、诊断及当前handler的中止语义，不再触发NoneType次生异常；成功但输出不是有效检查点对象明确中止，不交付旧方案充当新结果，原pending草稿及真实画布不变。真实注册链Mock覆盖生成五字段后不应用并仅追加回访下拉到六字段、同轮增删、SDK字典／对象空失败及实际compiler拒绝后重修仍失败；线上底层Native原始失败原因此前被掩盖，需匹配新包的新Run验收，源码修复不表示已发布。
+
+同一子编排的pipeline.step.failed和pipeline.failed可能携不同事件ID，仅按事件ID去重不足；消费端须关联同Run与同pipeline的失败展示，保留不同步骤／不同Run独立错误和真实诊断，不删除平台事件，也不凭父run.completed推断子编排、提案或画布变更成功。两条通用“局部执行失败，其余任务继续执行”提示不是两次执行或局部字段成功。
+
+本轮用户授权的指定ai-chat当前checkout已单独修复：`src/runtime/runDiagnostics.ts`按同Run、同pipeline及相同公开message/code/reason/requestId/httpStatus，对步骤／子编排失败一对一关联，保留步骤为主卡和完整关联诊断；不同步骤、不同Run／pipeline、不同诊断及缺少关联标识不猜测合并。历史保存与回放先按原事件身份合并，再执行同规则，复制日志保留两层事件ID和诊断。`RunErrorCard.tsx`与复制文案改为“局部执行失败，请核对本次结果”，不承诺后续任务仍执行。消费端runtime/chat测试412项及typecheck通过，本轮6文件格式与diff检查通过；全仓format仅报告未改动package.json的既有格式问题。实际用户日志912个本Run事件只读回放到`createHistoryPresentation`得到1张诊断卡、1个关联事件，plan保持failed而父Run为succeeded，未冒充提案完成。尚未连接真实后端或可视浏览器验收，也未发包／部署；该消费端证据独立于Agent空输出修复。
 
 Agent上下文补充：纯提案讨论在同一注册流水线读取完整、含当前编辑／勾选状态的草稿，只交付不含actions或baseProposalId的no_change说明；消费端应保留原确认卡。只有明确移除全部建议产生的关联no_change才清除匹配旧卡。Agent模型视图内部区分pending、applied、absent及带诊断的unavailable，过滤已应用残留或不完整草稿，不改写宿主快照。成功Apply后的下一轮即使误带匹配的旧草稿，模型也只据最新真实画布处理已应用表单；宿主仍须发送成功标记、真实回执和新快照。失败／取消不能更新成功标记。
 

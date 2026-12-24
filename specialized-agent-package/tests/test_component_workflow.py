@@ -399,6 +399,64 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result["abort_run"])
                 self.assertFalse(run.delivered)
 
+    async def test_single_relative_move_uses_planned_source_and_target_without_regeneration(self):
+        context = host()
+        context["currentSchema"]["fields"][0]["props"]["label"] = "客户姓名"
+        context["currentSchema"]["fields"].append(
+            {"id": "rating", "componentName": "Rating", "props": {"label": "评分", "name": "rating"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+        target = {"kind": "relative", "anchorNodeId": "rating", "position": "after"}
+        request = "将客户姓名移动到评分后面"
+        work = plan(item("form_actions", "客户姓名", "Input", "existing", capability="form.move_component",
+                         requirements=request), target=target)
+        run = self.runner(work, [fragment("form.move_component", payload={"nodeId": "rating", "target": target})],
+                          context=context)
+        run.step.inputs = request
+        result = await self.finish(run)
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"] for action in proposal["actions"]], [{"nodeId": "existing", "target": target}])
+        self.assertEqual(len(run.calls), 1)
+
+    async def test_missing_planned_move_anchor_requires_answer_before_retargeting(self):
+        context = host()
+        context["currentSchema"]["fields"].append(
+            {"id": "note", "componentName": "Input", "props": {"label": "备注", "name": "note"}})
+        context["nodePolicies"]["existing"]["canMove"] = True
+        target = {"kind": "relative", "anchorNodeId": "missing", "position": "after"}
+        work = plan(item("form_actions", "原姓名", "Input", "existing", capability="form.move_component",
+                         requirements="将原姓名移到评分后面"), target=target)
+        replacement = fragment("form.move_component", payload={"nodeId": "existing",
+            "target": {**target, "anchorNodeId": "note"}})
+        run = self.runner(work, [replacement], context=context, answers=[{"kind": "text", "text": "改到备注之后"}])
+        run.step.inputs = "将原姓名移到评分后面"
+        result = await self.finish(run)
+        run.step.clarification.request.assert_awaited_once()
+        self.assertIn("目标字段", run.step.clarification.request.call_args.kwargs["question"])
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["actions"][0]["payload"]["target"]["anchorNodeId"], "note")
+
+    async def test_planned_relative_move_still_checks_permission_and_current_order(self):
+        for allowed, expected in ((False, "unsupported"), (True, "no_change")):
+            with self.subTest(allowed=allowed):
+                context = host()
+                context["currentSchema"]["fields"].append(
+                    {"id": "phone", "componentName": "Input", "props": {"label": "电话", "name": "phone"}})
+                context["nodePolicies"]["existing"]["canMove"] = allowed
+                work = plan(item("form_actions", "原姓名", "Input", "existing", capability="form.move_component",
+                                 requirements="将原姓名移到电话之前"),
+                            target={"kind": "relative", "anchorNodeId": "phone", "position": "before"})
+                run = self.runner(work, [], context=context)
+                run.step.inputs = "将原姓名移到电话之前"
+                result = await self.finish(run)
+                self.assertEqual(result["status"], "completed", result)
+                proposal = result["output"]["form_proposal"]
+                self.assertEqual(proposal["status"], expected, proposal)
+                self.assertNotIn("actions", proposal)
+                self.assertEqual(len(run.calls), 1)
+
     async def test_existing_field_pure_move_retains_anchor_and_does_not_apply_in_agent(self):
         context = host()
         context["currentSchema"]["fields"].extend([
@@ -1549,7 +1607,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_document_scope_exclusion_requires_real_answer_and_cannot_hide_missing_fields(self):
         for invalid in ("no_answer", "unknown_requirement", "omitted_field", "intermediate_omission",
-                        "reintroduced", "incomplete"):
+                        "reintroduced"):
             with self.subTest(invalid=invalid):
                 source = {"status": "needs_clarification", "coverage_assessment": "complete",
                     "fields": [{"field": {"label": label, "component_name": "Input"}, "source_text": label}
@@ -1570,8 +1628,6 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                         updated.update(status="needs_clarification", question="姓名是否必填？")
                 elif invalid == "reintroduced":
                     updated["excluded_requirements"][0]["requirement"] = "姓名"
-                else:
-                    updated["coverage_assessment"] = "incomplete"
                 run = self.runner(plan(intent="form_creation", document_source=source),
                     [plan(intent="form_creation", document_source=updated)],
                     answers=[{"kind": "text", "text": "基础字段保留"}], document_evidence={
@@ -1585,6 +1641,35 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("actions", proposal)
                 else:
                     self.assertFalse(run.delivered)
+
+    async def test_document_scope_answer_preserves_verified_fields_with_partial_coverage(self):
+        source = {"status": "needs_clarification", "coverage_assessment": "complete",
+            "fields": [{"field": {"label": label, "component_name": "Input"}, "source_text": label}
+                       for label in ("姓名", "工号")],
+            "unsupported_requirements": ["申请人签字：不支持手写签名。"],
+            "question": "是否保留基础字段？"}
+        updated = deepcopy(source)
+        updated.update(status="ready", coverage_assessment="incomplete", excluded_requirements=[{
+            "requirement": source["unsupported_requirements"][0], "clarification_answer": "基础字段保留"}])
+        updated.pop("question")
+        run = self.runner(plan(intent="form_creation", document_source=source),
+            [plan(intent="form_creation", document_source=updated)],
+            answers=[{"kind": "text", "text": "基础字段保留"}], document_evidence={
+                "status": "complete", "coverage": {"complete": True},
+                "messages": [{"role": "assistant", "content": "姓名、工号、申请人签字"}]})
+        run.step.inputs = "解析请假申请单.docx并追加字段数据"
+
+        result = await self.finish(run)
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal = result["output"]["form_proposal"]
+        self.assertEqual(proposal["status"], "ready", proposal)
+        self.assertEqual([action["payload"]["props"]["label"] for action in proposal["actions"]], ["姓名", "工号"])
+        self.assertIn("可能不完整", proposal["summary"])
+        self.assertIn("暂不导入", proposal["summary"])
+        self.assertIn("DOCUMENT_EVIDENCE_PARTIAL", {entry["code"] for entry in proposal["diagnostics"]})
+        run.step.document_evidence.read.assert_awaited_once()
+        run.step.clarification.request.assert_awaited_once()
 
     async def test_document_scope_exclusions_survive_pause_and_later_configuration_answer(self):
         blocker = "申请人签字：无法确定手写签名还是普通文本。"
@@ -5386,7 +5471,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(proposal["status"], "unsupported", proposal)
                     self.assertEqual(proposal["diagnostics"][0]["code"], "QUERY_UNSUPPORTED")
                 self.assertNotIn("actions", proposal)
-                self.assertEqual(len(run.calls), 2)
+                self.assertEqual(len(run.calls), 1)
 
     async def test_container_config_stays_one_action_and_does_not_write_fields(self):
         run = self.runner(plan(item("form_config", "表单", None, properties=["backgroundColor"]), intent="other"),

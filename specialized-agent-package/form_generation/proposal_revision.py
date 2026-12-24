@@ -29,8 +29,11 @@ REVISION_RULE = (
     "不改组件身份或类型；明确调整尚未应用新增字段的位置时可只提交target补丁，仍是待确认新增，不生成移动真实画布节点动作。其他动作仍提交完整payload。"
     "未修改动作由Python保留，不重新生成或遗漏；续改沿用原草稿的模式和确认卡，空画布也可续改append草稿。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
-    "新增建议使用已授权form.add_component及明确target附在同一plan_items，每个create工作项必须有实际新增动作，"
-    "不能只在summary声称已追加；只改原草稿字段配置应规划property_changes而非create。"
+    "新增建议只使用已授权form.add_component及明确target附在同一plan_items，不使用form.field.define，"
+    "label、required、options等配置平铺在payload.props，不嵌套字段IR的properties或选项存储对象。"
+    "新增选择组件的props.options为非空数组，每项仅含非空字符串label和value，保留明确选项及编码。"
+    "不要复制已有选项补丁的primaryKey、内部身份或其他配置。"
+    "每个create工作项必须有实际新增动作，不能只在summary声称已追加；只改原草稿字段配置应规划property_changes而非create。"
     "仅追加时updates和remove_action_ids均为空，不能把草稿clientRef当作当前画布node_id。"
     "component_work.itemId是本轮任务标识，不是可复用的旧草稿节点身份。新增clientRef避开完整原草稿及当前画布；"
     "Python仅为无其他引用的冲突新增标识稳定分配新值，不改旧建议身份；存在歧义引用时拒绝，不猜测改写。"
@@ -43,6 +46,45 @@ REVISION_RULE = (
     "不生成动作、不清除或替换原草稿；当前画布值仍走真实属性查询。"
     "明确引用的历史提案若没有完整可读内容，说明缺口或澄清目标，不猜测旧字段和动作。"
 )
+
+
+def revision_capabilities(context, *, components, properties, discussion=False):
+    from .action_rules import ACTION_KINDS, CLIENT_REF_PATTERN
+    from .creation import creation_options_schema
+    from .proposal import proposal_capabilities
+    from .reference import DESCRIPTION_CAPABILITY
+
+    names = {"proposal.no_change", "proposal.unsupported", "proposal.needs_clarification"}
+    if not discussion:
+        names |= {"proposal.begin", *ACTION_KINDS, "form.property.change", "form.property.query",
+                  "form.property.undo", DESCRIPTION_CAPABILITY}
+    menu = proposal_capabilities(context, components=components, properties=properties, only=names)
+    for entry in menu:
+        if entry["capability"] != "form.add_component":
+            continue
+        schema = entry["slots_schema"]
+        schema["additionalProperties"] = False
+        schema["properties"]["payload"] = {
+            "type": "object", "additionalProperties": False,
+            "required": ["clientRef", "componentName", "props", "target"],
+            "properties": {
+                "clientRef": {"type": "string", "pattern": CLIENT_REF_PATTERN.pattern},
+                "componentName": {"type": "string", "minLength": 1,
+                                  "description": "使用本轮工作项明确的真实组件类型，Python另行核对需求、规则范围与宿主新增授权。"},
+                "props": {"type": "object", "properties": {"options": creation_options_schema()}, "description":
+                    "保留真实配置；未指定的数据库字段名称可省略，由Python补齐。全部属性仍须通过创建授权和整批语义校验。"},
+                "target": {"oneOf": [
+                    {"type": "object", "additionalProperties": False, "required": ["kind"],
+                     "properties": {"kind": {"const": "root"}, "index": {"type": "integer", "minimum": 0}},
+                     "description": "明确根级下标，或省略index表示整个物理画布末尾；下标按保留草稿与本轮新增的执行顺序计算。"},
+                    {"type": "object", "additionalProperties": False,
+                     "required": ["kind", "anchorNodeId", "position"],
+                     "properties": {"kind": {"const": "relative"}, "anchorNodeId": {"type": "string", "minLength": 1},
+                                    "position": {"enum": ["before", "after"]}}},
+                ]},
+            },
+        }
+    return menu
 
 
 def snapshot_fingerprint(context):
@@ -281,6 +323,9 @@ def revision_items(slots, items, context):
         for index, action in enumerate(actions, start):
             action["payload"]["target"]["index"] = index
     additions = [deepcopy(item) for item in items if item.get("capability") != "proposal.begin"]
+    if any(item.get("capability") == "form.field.define" for item in additions):
+        raise CapabilityUnavailable("DRAFT_ADDITION_ENTRY_UNSUPPORTED",
+            "未应用草稿新增建议统一使用带明确target的form.add_component，不接受字段定义入口。")
     _allocate_addition_refs(original, actions, additions, context)
     from .components import CREATION_COMPONENTS
     from .creation import requires_name
@@ -319,8 +364,7 @@ def compile_revision(base, slots, items, context):
                     baseProposalId=original["proposalId"])
         return compiler._completed(base)
     if original["mode"] == "replace_empty_form":
-        if not compiler._is_blank_canvas(context) or any(item["capability"] not in {
-                "form.add_component", "form.field.define"} for item in work):
+        if not compiler._is_blank_canvas(context) or any(item["capability"] != "form.add_component" for item in work):
             raise CapabilityUnavailable("DRAFT_MODE_CONFLICT", "新建草稿只能在真实空白画布上续改纯新增建议。")
     base["status"] = "ready"
     kind = original["presentation"]["kind"]

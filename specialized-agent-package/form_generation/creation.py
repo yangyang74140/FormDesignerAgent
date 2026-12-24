@@ -381,6 +381,12 @@ def requires_name(component):
     return component not in AUXILIARY_COMPONENTS
 
 
+def creation_options_schema():
+    return {"type": "array", "minItems": 1, "maxItems": 1000, "items": {
+        "type": "object", "additionalProperties": False, "required": ["label", "value"],
+        "properties": {"label": {"type": "string", "minLength": 1}, "value": {"type": "string", "minLength": 1}}}}
+
+
 def creation_schemas(component):
     if component not in CREATION_COMPONENTS:
         return {}
@@ -394,9 +400,7 @@ def creation_schemas(component):
     else:
         result.update(deepcopy(STATIC_PROPERTIES[component]))
     if component in OPTION_COMPONENTS:
-        result["options"] = {"type": "array", "minItems": 1, "maxItems": 1000, "items": {
-            "type": "object", "additionalProperties": False, "required": ["label", "value"],
-            "properties": {"label": {"type": "string", "minLength": 1}, "value": {"type": "string", "minLength": 1}}}}
+        result["options"] = creation_options_schema()
     return result
 
 

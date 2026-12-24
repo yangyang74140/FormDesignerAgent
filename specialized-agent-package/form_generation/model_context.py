@@ -24,7 +24,7 @@ CONVERSATION_CONTEXT_RULE = (
 )
 
 
-def _conversation_context(context: Mapping[str, Any]) -> dict[str, Any]:
+def _conversation_context(context: Mapping[str, Any], *, include_draft=True) -> dict[str, Any]:
     from .proposal_revision import pending_proposal
     state = {"canvasSource": "currentSchema", "draftStatus": "absent"}
     result = {"proposalId": context.get("proposalId", ""),
@@ -41,6 +41,10 @@ def _conversation_context(context: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(proposal_id, str) and proposal_id and proposal_id == result["proposalId"]:
         state["draftStatus"] = "applied"
         return result
+    if not include_draft:
+        state.update(draftStatus="unavailable", code="PROPOSAL_DRAFT_NOT_SELECTED",
+                     message="当前任务未选择待确认草稿，仅使用真实画布；不从历史恢复草稿。")
+        return result
     try:
         if not isinstance(proposal_id, str) or not proposal_id.strip():
             raise CapabilityUnavailable("INVALID_PROPOSAL_DRAFT", "未取得完整待确认提案标识，不能依赖聊天历史补造草稿。")
@@ -55,9 +59,9 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
     from .action_rules import ACTION_KINDS
     from .creation import creation_availability
     from .persistence import binding_state
-    from .proposal import normalize_host_context
+    from .proposal import _host_snapshot
     from .form_config import property_index
-    context = normalize_host_context(context)
+    context = _host_snapshot(context)
     caps = context.get("capabilities", {})
     catalog = component_catalog(caps)
     policies = context.get("nodePolicies", {})
@@ -131,9 +135,9 @@ def _property_view(component: str, prop: str, metadata: Mapping[str, Any], conte
 def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
     from .creation import (BASIC_PROPERTIES, RESTRICTED_COMPONENTS, creation_availability, creation_definitions,
                            creation_enabled, locally_creatable, props_schema, validate_creation_definition)
-    from .proposal import normalize_host_context
+    from .proposal import _host_snapshot
     from .form_config import model_view, property_index
-    context = normalize_host_context(context)
+    context = _host_snapshot(context)
     if scope is None:
         catalog = component_catalog(context.get("capabilities"))
         scope = {"components": list(catalog), "properties": [
@@ -146,7 +150,7 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
     result = {key: deepcopy(context[key]) for key in (
         "requestId", "target", "schemaVersion", "selection", "canvas", "fieldNameRules", "optionRules",
         "supportedActionVersions", "history", "rules", "linkages") if key in context}
-    result.update(_conversation_context(context))
+    result.update(_conversation_context(context, include_draft=not scope.get("omit_conversation")))
     result["canvas"] = canonical_canvas(context.get("canvas"))
     nodes = set(scope.get("node_ids", []))
     requested = {}
@@ -158,7 +162,8 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
     result["currentSchema"]["fields"] = [deepcopy(node) if node.get("id") in nodes else {
         key: deepcopy(value) for key, value in node.items() if key in ("id", "componentName", "componentCategory")
     } | {"props": {key: deepcopy(value) for key, value in node.get("props", {}).items() if key in ("label", "name", "enableCustomTitle", "customTitle")}}
-        for node in schema.get("fields", [])]
+        for node in schema.get("fields", [])
+        if node.get("id") in nodes or scope.get("include_root_summaries", True)]
     caps = context.get("capabilities", {})
     result["capabilities"] = {key: deepcopy(caps[key]) for key in (
         "contextVersion", "catalogVersion", "supportedProposalContracts", "supportedActionVersions", "supportedPresentationKinds", "actions", "propertyEditing", "componentCreation", "componentConversion", "unsupportedIntents",
@@ -249,7 +254,4 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
             result["capabilities"]["formConfig"]["rules"] = deepcopy(config["rules"])
     unavailable.extend(form_unavailable)
     result["unavailableRequirements"] = unavailable
-    if not scope.get("knowledge_only") and schema.get("fields"):
-        from .field_clarification import available_components
-        result["fieldClarificationComponents"] = available_components(context)
     return result
