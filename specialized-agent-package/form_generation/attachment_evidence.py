@@ -149,7 +149,9 @@ def _evidence_source_kind(slots):
 def evidence_is_incomplete(evidence, slots=None):
     from .document_requirements import evidence_has_explicit_gap
 
-    if evidence_has_explicit_gap(evidence) or evidence.get("reason_code") in _INCOMPLETE_REASONS:
+    if (evidence.get("status") == "partial"
+            or evidence_has_explicit_gap(evidence)
+            or evidence.get("reason_code") in _INCOMPLETE_REASONS):
         return True
     coverage = evidence.get("coverage")
     if not isinstance(coverage, Mapping):
@@ -186,7 +188,7 @@ def evidence_source_gap(evidence, slots):
         and document_source.get("status") in {"ready", "partial", "unavailable"}
         and isinstance(document_source.get("fields"), list)
         and bool(document_source["fields"])
-        and evidence.get("status") in {"ready", "complete"}
+        and evidence.get("status") in {"ready", "complete", "partial"}
         and evidence.get("reason_code") not in _INCOMPLETE_REASONS
         and evidence.get("reason_code") not in _SCOPE_REASONS
         and (document_declares_partial or evidence_declares_partial)

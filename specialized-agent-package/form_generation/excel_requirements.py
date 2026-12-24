@@ -16,6 +16,9 @@ EXCEL_MATERIAL_RULE = (
     "确有截断时，只能使用本轮已公开且获授权的平台读取能力补读；没有此能力或补读后仍缺内容，明确说明平台未提供完整解析内容及缺失范围，"
     "不虚构读取工具、SDK参数或已补读事实，不把系统材料缺口变成重复上传或业务澄清。"
     "完整材料先逐行转换成excel_source，再由Python提取字段并整批编译，最终交付form_proposal确认提案；不能只返回执行计划、操作教程或普通文本。"
+    "字段说明表除按列排列的field_spec外，还支持vertical_field_spec：每行一项字段名称，columns为所选范围的真实Excel列字母，"
+    "header_row为所选范围首行，rows保留该范围逐行单元格；字段名称列默认是首列，可用field_column_index明确指定。"
+    "纵向清单标题和说明行须排除在所选字段范围之外；字段名称列外的非空内容不能忽略或猜义。"
     "必须保留选定范围内每一条非空数据行及其来源顺序；不能因为字段标题以“示例：”开头就自行删除、跳过或判为模板示例。"
     "只有原生解析结果明确标记该行非数据，或用户明确排除该行时才可不导入。字段长度是来源信息，不是必填配置，不得要求补长度才能生成。"
     "统计／概览工作表中的公式、汇总标签、统计结果和样本值不是字段选项来源；不得从SUMIF/COUNTIF等公式或统计分组反推静态选项。"
@@ -76,9 +79,10 @@ SOURCE_SCHEMA = {
         "question": {"type": "string", "minLength": 1, "maxLength": 4000},
         "file_name": {"type": "string", "minLength": 1, "maxLength": 255},
         "sheet_name": {"type": "string", "minLength": 1, "maxLength": 100},
-        "table_kind": {"type": "string", "enum": ["field_spec", "data_table"]},
+        "table_kind": {"type": "string", "enum": ["field_spec", "vertical_field_spec", "data_table"]},
         "header_row": {"type": "integer", "minimum": 1, "maximum": 1048576},
         "start_column": {"type": "integer", "minimum": 1, "maximum": 16384},
+        "field_column_index": {"type": "integer", "minimum": 0, "maximum": 63},
         "complete": {"type": "boolean"},
         "columns": {"type": "array", "minItems": 1, "maxItems": 64,
                     "items": {"type": "string", "maxLength": 500}},
@@ -106,7 +110,8 @@ SOURCE_SCHEMA = {
         "flatten_subforms": {"type": "boolean"},
     },
 }
-_TABLE_KEYS = {"sheet_name", "table_kind", "header_row", "start_column", "complete", "columns", "rows", "type_hints"}
+_TABLE_KEYS = {"sheet_name", "table_kind", "header_row", "start_column", "field_column_index",
+               "complete", "columns", "rows", "type_hints"}
 SOURCE_SCHEMA["properties"]["tables"] = {
     "type": "array", "minItems": 1, "items": {
         "type": "object", "additionalProperties": False,
@@ -248,6 +253,41 @@ def extract_excel_requirements(source, *, defer_component_resolution=False):
                 field["component_name"] = hints[index]
             result["fields"].append(field)
             result["locations"].append(f'{source["sheet_name"]}!{_column_name(index + source.get("start_column", 1) - 1)}{source["header_row"]}')
+        return result
+
+    if source["table_kind"] == "vertical_field_spec":
+        if source.get("type_hints"):
+            raise ValueError("纵向字段说明表不能通过样本类型建议覆盖明确的字段要求。")
+        first_column = source.get("start_column", 1)
+        expected_columns = [_column_name(first_column + index - 1) for index in range(len(columns))]
+        if [column.casefold() for column in columns] != [column.casefold() for column in expected_columns]:
+            raise ValueError("纵向字段说明表的 columns 必须按顺序列出所选范围的 Excel 列字母。")
+        field_column = source.get("field_column_index", 0)
+        if field_column >= len(columns):
+            raise ValueError("纵向字段说明表的字段名称列超出所选范围。")
+        for offset, row in enumerate(source["rows"]):
+            if not any(_text(cell) for cell in row):
+                continue
+            if any(_text(cell) for index, cell in enumerate(row) if index != field_column):
+                result.update(
+                    status="unsupported",
+                    question="纵向字段说明表在字段名称列以外还有内容，当前无法确认这些单元格的业务含义，不能忽略后生成表单。",
+                )
+                return result
+            label = _text(row[field_column])
+            if not label:
+                result.update(
+                    status="unsupported",
+                    question=f"纵向字段说明表第 {source['header_row'] + offset} 行在字段名称列为空，不能确定该行内容的含义。",
+                )
+                return result
+            result["fields"].append({"label": label})
+            result["locations"].append(
+                f'{source["sheet_name"]}!{_column_name(first_column + field_column - 1)}{source["header_row"] + offset}'
+            )
+        if not result["fields"]:
+            result.update(status="needs_clarification",
+                          question="所选纵向字段说明范围没有字段名称，请选择包含字段名称的完整范围。")
         return result
 
     if source.get("type_hints"):

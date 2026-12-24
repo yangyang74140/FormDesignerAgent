@@ -154,7 +154,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 1.2.84 明确来源边界：excel_source 仅用于本次确实引用 Excel 资料或已有冻结材料的需求。普通自然语言创建／追加表单无需上传文件，省略整个槽位；缺少文件不是不可读状态的证据。用户仅说“生成一个审批表”时走用途澄清，“全部”沿用当前业务问题的候选范围，不能擅自解释为全部工作表；含义不明继续业务澄清。引用的文件缺失、只有摘要或不可读时仍阻断，不忽略已冻结材料。最终交付的 display_summary 位于平台结果信封，与 summary 同源于最终提案，仍待澄清时附原 question，机器 output 仍仅为 `{form_proposal: proposal}`，不改变确认或 Apply 合同。
 
-该槽位的状态为 ready／needs_clarification／unsupported／unavailable，均保留原业务意图 form_creation／field_change。ready 要求 file_name、sheet_name、table_kind（field_spec／data_table）、header_row（1起始）、complete、完整 columns 与原始 rows；start_column 可选，1起始，缺省为A列。单元格仅接受字符串、有限数值、布尔或 null，行宽必须与表头一致。字段说明表读取全部选定定义，数据表完整表头加最多5条样本；未读完整不得 ready。材料最多64行／64列；字段数量由完整选定材料和Agent本地4 MiB完整草稿安全预算决定，超出预算明确阻断，不能截断或输出部分字段。
+该槽位的状态为 ready／needs_clarification／unsupported／unavailable，均保留原业务意图 form_creation／field_change。ready 要求 file_name、sheet_name、table_kind（field_spec／vertical_field_spec／data_table）、header_row（1起始）、complete、完整 columns 与原始 rows；start_column 可选，1起始，缺省为A列。单元格仅接受字符串、有限数值、布尔或 null，行宽必须与表头一致。纵向字段说明表每行一个字段名，columns按顺序列出实际Excel列字母，header_row为所选范围首行，field_column_index可选且0起始、默认0；范围须排除标题及说明行，字段名列以外的任何非空值均拒绝，不能猜义或静默丢弃。字段说明表读取全部选定定义，数据表完整表头加最多5条样本；未读完整不得 ready。材料最多64行／64列；字段数量由完整选定材料和Agent本地4 MiB完整草稿安全预算决定，超出预算明确阻断，不能截断或输出部分字段。
 
 明确选定多个表格时，ready 改用 file_name、complete、tables，顶层不混用 sheet_name／table_kind／header_row／start_column／columns／rows／type_hints。tables 数量由完整选定材料和Agent本地4 MiB完整草稿安全预算决定，各项包含上述单表完整来源和独立 complete；每表最多64行／64列，数据样本仍最多5条，任一表缺口或不支持均阻断整批。按数组顺序及表内行顺序提取，重复来源范围拒绝，任一表缺口或不支持均阻断整批 ready。子表单容器仍未支持；仅用户明确排除容器或接受平级提取时设置顶层 flatten_subforms=true，“子表单-XXX”工作表内字段才转成平级组件，否则先澄清。该开关不授予任何宿主容器、端／布局或组件操作能力。
 
@@ -432,7 +432,13 @@ ai-chat 严格识别上述原生身份及树结构后，把 custom 分支显示�
 
 多字段统一设置必填属于有限逐字段例外：用户明确要求至少两个已有字段统一设置 `required` 时，可跳过本地组件不支持、节点锁定或宿主本轮未授权的目标，并在 `summary` 与 `diagnostics` 中逐项列明原因。其他满足条件的属性仍须完整编译；此例外不绕过授权或编辑锁，也不适用于单字段、其他属性或全局协议／动作版本／快照／目录错误。
 
-逐组件生成与澄清的内部 IR 中，`proposal.needs_clarification` 可与当前组配置片段并存；`proposal.unsupported` 必须单独返回，且仅表示整个当前工作项无法执行；`proposal.no_change` 仅用于无变更工作项并单独返回。已在规划阶段拆出的独立未支持项由 Python 单独汇总，模型不能在组件片段中重复输出拒绝状态。混合状态与配置片段属于内部 IR 格式错误，不能静默删除其中一侧后交付。
+逐组件生成与澄清的内部 IR 中，`proposal.needs_clarification` 可与当前组配置片段并存；`proposal.unsupported` 必须单独返回，且仅表示整个当前工作项无法执行；`proposal.no_change` 仅用于无变更工作项并单独返回。已在规划阶段拆出的独立未支持项由 Python 单独汇总，模型不能在组件片段中重复输出拒绝状态。若新增字段的生成回答仍将 `proposal.unsupported` 与 `form.field.define` 混合，Agent 将按该字段整体未生成处理，并继续其他独立字段；仅当没有续改草稿、没有字段引用依赖且用户未要求全字段同时成立时适用。附件来源仅在材料已确认可用且范围明确时允许隔离单个组件失败；文档／图片按既有 `partial` 规则处理已核验字段并提示可能遗漏，XLSX／JSON不完整及任一来源范围歧义仍整批阻断。被跳过字段之前生成的片段一并丢弃，最终摘要和诊断保留具体字段、拒绝原因及诊断码。草稿续改、`require_all_components=true`、已有节点操作及其他结构错误仍按整批拒绝处理，不能静默删除字段配置或动作换取 ready。
+
+受控 IR 的结构、冻结值或授权候选不匹配统一返回 `FORM_COMPONENT_IR_STRUCTURE_INVALID`（`ir-structure.v1`），沿用前述安全路径和原因；已确定的新增工作项另带稳定 `itemId`、登记组件及可安全定位的属性键与中文属性名。不记录字段标题、模型提交的属性值或未知键。草稿续改使用同一诊断，仍不接受旧 `form.field.define` 入口，保留严格结构校验并阻止不完整提案交付。
+
+新增字段片段遗漏当前工作组的明确配置时，Agent 最多对同一组件执行一次定向修正，并向模型提供缺失与已提供的属性键；修正仍须通过原有结构、宿主授权、属性值及整批校验。再次遗漏时返回 `FORM_COMPONENT_FRAGMENT_MISSING` 并阻止交付，不删除要求或接受部分字段。Input 的内置格式及提示按 `formatValidation` 复合语义生成，使用真实授权的 `{format, message?}` 结构。
+
+串行阶段只接受映射类型的步骤结果；标记完成的结果必须带映射类型 `output`。缺失或空结果明确返回失败并终止当前流水线，不再通过 `.get()` 二次异常掩盖原始阶段边界，也不交付成功提案。
 
 生成校验只针对生成时快照；用户可编辑 payload，因此宿主必须再次校验最终草稿的目标、revision、能力/动作版本、before、依赖、引用、确定性顺序、位置与最终候选。类型转换的默认值、迁移、有损决定以及删除引用完整性须由支持处理器验证，不能用 UI 投影伪造。全部成功才原子应用，以独立 Apply 幂等键防重放，形成真实撤销事务；应用只更新画布，保存另行完成。完整请求和回执边界见[三端接入说明](../../doc/ai-chat-property-edit-integration.md)。
 

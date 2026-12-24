@@ -639,6 +639,33 @@ class ProposalRevisionPipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["status"], "failed", result)
                 self.assertEqual(result["diagnostics"][0]["code"], "DRAFT_ADDITIONS_MISMATCH")
                 run.step.event_publisher.assert_not_awaited()
+
+    async def test_revision_schema_error_identifies_component_and_property_without_values(self):
+        from test_component_workflow import item
+        host, original = self.pending_leave_form()
+        addition = {"capability": "form.add_component", "slots": {"payload": {
+            "clientRef": "leave-note", "componentName": ["PRIVATE_COMPONENT"],
+            "props": {"label": "PRIVATE_LABEL", "name": "leave_note", "required": False},
+            "target": {"kind": "root"},
+        }}}
+        run = self.registered_runner(host, original, [revision_ir(original, additions=[addition])],
+            base=False, work_item=item(label="PRIVATE_LABEL", component="Input.TextArea"))
+
+        result = await self.finish_registered(run)
+
+        self.assertEqual(result["status"], "failed", result)
+        diagnostic = result["diagnostics"][0]
+        self.assertEqual(diagnostic["code"], "FORM_COMPONENT_IR_STRUCTURE_INVALID")
+        self.assertEqual(diagnostic["componentName"], "Input.TextArea")
+        self.assertEqual(diagnostic["itemId"], "component_01")
+        self.assertEqual(diagnostic["property"], "component_name")
+        self.assertEqual(diagnostic["propertyLabel"], "字段类型")
+        self.assertEqual(diagnostic["path"], "$.plan_items[1].slots.payload.componentName")
+        self.assertIn("多行文本", result["summary"])
+        self.assertNotIn("PRIVATE_COMPONENT", repr(result))
+        self.assertNotIn("PRIVATE_LABEL", repr(result))
+        self.assertNotIn("leave_note", repr(result))
+
     async def test_revision_conflicts_only_for_new_or_relabelled_additions(self):
         from test_component_workflow import ComponentWorkflowTests
         for choice in ("keep", "update", "add", "custom"):
