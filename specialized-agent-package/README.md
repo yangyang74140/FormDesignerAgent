@@ -134,15 +134,9 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 检查点次数未减少；保存量包含每次完整信封而非峰值体积，新增规划标记令载荷略增。保存开销包含 `WorkCheckpoint.save` 内完整校验、预算序列化及Mock存取，**不含真实平台存储延迟**；恢复用例累计Mock读取约0.2 ms，完整预算开销另在脚本JSON的 `budget_ms` 输出，不与保存开销相加。不能声称检查点整体减少，或所有请求都变小：1项语义生成与草稿续改因规划提示增加而略增。真实平台的模型识别、隐式历史、SDK修复次数、附件装配、检查点服务及端到端耗时均未测量，不据本表承诺线上提速。
 
-复现当前版：
+以上性能数据为历史测量记录。2026-12-24 精简测试后，旧 benchmark 脚本及对应细粒度回归文件已移除，不再作为当前开发入口；如需重新做性能测量，应按当前实现使用一次性会话脚本，不把 benchmark 长期留在 Agent 包内。
 
-```sh
-python3 -B specialized-agent-package/tests/benchmark_workflow_efficiency.py --sizes 1 10 30 --repeats 3
-cd specialized-agent-package/tests
-python3 -B -m unittest test_deterministic_work test_workflow_optimization test_workflow_state_ownership test_compiler_work_reuse test_scoped_menu_building test_capability_profile test_compact_context test_component_reference test_proposal_revision test_revision_ir_contract test_pipeline_idle_budget -q
-```
-
-同一benchmark脚本按规划Schema是否声明新标记自适应，可用任务开始时保留的源码快照重放基线；不得用已经包含本轮改动的工作区冒充基线。本次组合回归执行502项，仅两项既有测试产生五个失败子例：`test_ordinary_requests_do_not_read_or_offer_document_sources` 的四个附件路由子例，以及 `test_document_scope_exclusion_requires_real_answer_and_cannot_hide_missing_fields` 的 `incomplete` 子例；均已在任务初始未提交源码复现，未混入修复。随后最终增量的20项定向回归通过，覆盖原生恢复、恢复前授权变化、完整草稿续改／讨论及失败不交付动作；不把此结果称为全仓测试通过。原始测量JSON和日志保留在本次会话产物，不打入插件。
+当时组合回归执行502项，仅两项既有测试产生五个失败子例：`test_ordinary_requests_do_not_read_or_offer_document_sources` 的四个附件路由子例，以及 `test_document_scope_exclusion_requires_real_answer_and_cannot_hide_missing_fields` 的 `incomplete` 子例；均已在任务初始未提交源码复现，未混入修复。随后最终增量的20项定向回归通过，覆盖原生恢复、恢复前授权变化、完整草稿续改／讨论及失败不交付动作；该段仅保留历史验收背景，不代表当前测试文件仍存在。原始测量JSON和日志保留在当次会话产物，不打入插件。
 
 ## 2026-12-15 平台思考时限语义更正
 
@@ -942,13 +936,20 @@ ready、有效契约、匹配 kind、注册组件与当前业务白名单必须�
 
 ## 校验
 
-本地测试无需平台 SDK：
+本地仅维护精简核心回归，保护公开动作契约、宿主能力/拒绝边界、确定性编译和少量工作流冒烟。日常开发不要默认跑全量测试，也不要为每个组件或缺陷新建测试文件；优先运行与改动直接相关的已有测试，例如：
+
+```sh
+cd specialized-agent-package/tests
+python3 -B -m unittest test_change_contract test_capability_refusal -q
+```
+
+需要整体复验核心套件时再手动执行：
 
 ```sh
 python3 -B -m unittest discover -s specialized-agent-package/tests -q
 ```
 
-回归须覆盖四种提案状态、10 种生成组件、唯一 actions 草稿、无重复快照、无持久化 ID、空白 Flow 限制、字段命名、保留名、重复 clientRef、选项完整性、可写属性、增量动作目标、依赖及位置选择子集和唯一最终事件。`test_capability_refusal.py` 额外覆盖缺失/空能力目录、禁用及未知属性拒绝、整批拒绝、真实权限保留、宿主候选交集与最终拒绝事件。`test_output_preview.py` 的单提案回归需验证字典、通用映射、属性对象和不可变 dataclass 返回值均只输出一次完整提案、唯一业务事件及诊断，并保留失败对象的错误码和中止标记；本次结果由实施会话回填。`test_host_context.py` 额外验证不同形态与过期 compiler 上下文、本轮快照隔离、并发运行互不串单、缺失 handler 快照仍拒绝动作，以及上下文诊断脱敏和原生失败诊断保留。旧三组件编译器只作为兼容模块保留，不注册为生产 Pipeline，也不参与新建表单输出。
+新增测试必须保护跨组件公共契约、关键权限/安全边界、确定性编译结果或不可由现有核心测试覆盖的高风险回归；Prompt 文案、内部实现细节、单组件重复场景、一次性历史缺陷和重复 fixture 不单独建测试。核心测试与 fixture 的 Python 总量原则上控制在约 8,000 行以内，超过前先合并或删除重复覆盖。
 
 平台验收仍需提供真实 `specialized.builder` SDK，并验证完整 JSON 交付、ai-chat 一次性渲染、设计器事务执行、Apply 幂等、一次撤销、保存重开、`clientRef -> final ID` 回执、SSE 重连去重、取消和 revision 冲突处理。
 
