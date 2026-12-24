@@ -28,14 +28,9 @@ from .attachment_evidence import (evidence_is_incomplete, evidence_scope_questio
                                   requests_json_material,
                                   validate_evidence_json_source)
 from .document_requirements import (DOCUMENT_REQUIREMENTS_RULE, document_evidence_packet, document_source_schema,
-<<<<<<< HEAD
                                     evidence_has_explicit_gap, evidence_has_messages,
                                     explicitly_references_document_or_image, explicitly_references_image,
                                     requests_document_evidence)
-=======
-                                    evidence_has_messages,
-                                    explicitly_references_document_or_image, requests_document_evidence)
->>>>>>> 83cb06d44f72cc08f6863aa83b3906d62ae4a8b6
 from .component_json_source import freeze_attachment_source, frozen_json_source
 from .structured_work import model_requirement_input, structured_entries
 
