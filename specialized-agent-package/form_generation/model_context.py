@@ -93,7 +93,8 @@ def requirement_context(context: Mapping[str, Any]) -> dict[str, Any]:
             "nodes": nodes, "components": [{"componentName": name, "label": label,
                 "hostDeclared": name in catalog and catalog[name].get("supported") is not False,
                 "create": creation_availability(name, context),
-                **({"propertyIndex": get_component_rules(name).property_name_index()}
+                **({"propertyIndex": get_component_rules(name).property_name_index(executable=True),
+                    **_requirement_default_rule(name, catalog.get(name, {}), context)}
                    if name in canvas_components and name in PROPERTY_COMPONENTS else {})}
                 for name, label in COMPONENT_LABELS.items()]}
 
@@ -125,11 +126,29 @@ def _property_view(component: str, prop: str, metadata: Mapping[str, Any], conte
     saved_lock = bool(definition.get("savedLock", definition.get("lockedWhenSaved", False)) or rule.saved_lock)
     if rule.editable_after_save:
         saved_lock = False
+    raw_content = rules.default_content_schema() if prop == "defaultValue" else None
     return {**{key: deepcopy(definition[key]) for key in ("operations", "valueSchema", "default", "clearValue", "reset", "writable", "readable") if key in definition},
+            **({"rawContentSchema": raw_content} if raw_content else {}),
             **display, "description": rule.description,
             "savedLock": saved_lock,
             "editableAfterSave": rule.editable_after_save,
             "dependencies": list(rules.dependencies(prop))}
+
+
+def _requirement_default_rule(component: str, metadata: Mapping[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
+    rules = get_component_rules(component)
+    if "defaultValue" not in rules.properties:
+        return {}
+    try:
+        if metadata.get("supported") is False:
+            raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"{component} 未获宿主授权。")
+        view = _property_view(component, "defaultValue", metadata, context)
+    except (CapabilityUnavailable, Rejected) as error:
+        return {"defaultValueRule": {"supported": False, "code": error.code, "reason": str(error)}}
+    contract = {key: deepcopy(view[key]) for key in (
+        "operations", "valueSchema", "rawContentSchema", "default", "clearValue", "reset", "writable", "readable", "description")
+        if key in view}
+    return {"defaultValueRule": {"supported": True, **contract}}
 
 
 def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -210,8 +229,11 @@ def model_host_context(context: Mapping[str, Any], scope: Mapping[str, Any] | No
                         schema = validate_creation_definition(name, prop, definition, context)
                     except (CapabilityUnavailable, Rejected):
                         continue
-                    display = get_component_rules(name).property_metadata(prop)
-                    creation_props[prop] = {"valueSchema": deepcopy(schema), **display}
+                    rules = get_component_rules(name)
+                    display = rules.property_metadata(prop)
+                    raw_content = rules.default_content_schema() if prop == "defaultValue" else None
+                    creation_props[prop] = {"valueSchema": deepcopy(schema), **display,
+                        **({"rawContentSchema": raw_content} if raw_content else {})}
                 if creation_props and visible["create"].get("supported") is not False:
                     visible["create"]["properties"] = creation_props
         if name in PROPERTY_COMPONENTS and not scope.get("creation_only"):

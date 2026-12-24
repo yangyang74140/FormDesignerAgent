@@ -43,6 +43,14 @@ _CONVERSATION_RULE = (
     "历史产物、节点身份不能替代本轮完整currentSchema、target、revision、profileRef与能力校验。"
     "合并原始需求和累计业务问答，不重复已回答问题，不改写已冻结值；无法对应本轮真实目标时澄清或阻断。"
 )
+_DEFAULT_VALUE_RULE = (
+    "默认值按当前组件defaultValueRule或属性视图的valueSchema、operations及说明记录，不用统一包装替代不同组件规则。"
+    "仅声明rawContentSchema的组件允许将明确的静态内容无损整理为{mode:custom,value:原内容}，Python在冻结和比较前同源归一；"
+    "字符串、数字、布尔、数组和业务对象不互转，空串、0、false不等于无默认值。"
+    "无默认值和系统日期/时间须用该组件已登记的显式模式，系统模式不提前计算当前时间；"
+    "明确自定义文字undefined/systemDate不按模式词猜测。清空、重置和删除覆盖不是set，不填带value的替代默认对象，"
+    "也不标configuration_complete；公式、远程默认值及未授权操作仍拒绝。未加载目标规则时保留原明确值与业务要求，不能猜测或删减。"
+)
 _CLARIFICATION_RULE = (
     "业务含义、目标或用户明确要求确认的事项尚未确定时，必须输出结构化问题并调用原生问题澄清，"
     "不能只在summary、requirements、拒绝理由或平台计划中写“请确认”，也不能猜测同音词、错别字。"
@@ -645,7 +653,9 @@ def _item_property(item, prop):
         prop = "label"
     component = item.get("target_component_name") or item.get("component_name")
     if component in PROPERTY_COMPONENTS:
-        return get_component_rules(component).canonical_property(prop)
+        rules = get_component_rules(component)
+        return (rules.execution_property(prop) if item["operation"] == "property_changes"
+                else rules.canonical_property(prop))
     return prop
 
 
@@ -660,12 +670,30 @@ def _property_option_value(item, prop, value):
     return deepcopy(matches[0]) if len(matches) == 1 else value
 
 
+def _item_requirement_value(item, prop, value):
+    value = _property_option_value(item, prop, value)
+    component = item.get("target_component_name") or item.get("component_name")
+    if component in PROPERTY_COMPONENTS:
+        return get_component_rules(component).normalize_requirement_value(prop, value)
+    return deepcopy(value)
+
+
+def _same_requirement_value(left, right):
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_same_requirement_value(left[key], right[key]) for key in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(_same_requirement_value(a, b) for a, b in zip(left, right))
+    return left == right
+
+
 def _known_values(item):
     values = {}
     for entry in item.get("confirmed", []):
         source_prop = entry["property"]
         prop = _item_property(item, source_prop)
-        value = _property_option_value(item, prop, entry["value"])
+        value = _item_requirement_value(item, prop, entry["value"])
         if item["operation"] == "create" and item.get("component_name") == "Input":
             if source_prop == "format":
                 value = _creation_mapped_value(value, ["format"])
@@ -674,7 +702,7 @@ def _known_values(item):
         if prop in values:
             if item["operation"] == "create":
                 value = _merge_creation_values(values[prop], value)
-            elif type(values[prop]) is not type(value) or values[prop] != value:
+            elif not _same_requirement_value(values[prop], value):
                 raise ValueError("同一配置存在冲突的明确值。")
         values[prop] = deepcopy(value)
     return values
@@ -695,9 +723,9 @@ def _freeze_values(item, values, host=None):
     frozen = _confirmed_values_frozen(item, host)
     for prop, value in values.items():
         prop = _item_property(item, prop)
-        value = _property_option_value(item, prop, value)
-        if prop in known and (type(known[prop]) is not type(value) or known[prop] != value):
-            if frozen:
+        value = _item_requirement_value(item, prop, value)
+        if prop in known and not _same_requirement_value(known[prop], value):
+            if frozen or prop in item.get("resolvedPlanProperties", []):
                 raise ValueError(f"当前回答不能改写已保存字段中冻结的明确配置：{prop}。")
         known[prop] = deepcopy(value)
     item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
@@ -791,7 +819,15 @@ def _number_range_edit(item):
     return item["operation"] == "property_changes" and item.get("component_name") == "NumberPicker"
 
 
-def _group_item_properties(item, *, defer_unknown=False):
+def _group_item_properties(item, *, defer_unknown=False, host=None):
+    component = item.get("target_component_name") or item.get("component_name")
+    if component in PROPERTY_COMPONENTS:
+        rules = get_component_rules(component)
+        item["properties"] = [rules.canonical_property(prop) for prop in item["properties"]]
+        item["confirmed"] = [{**entry, "property": rules.canonical_property(entry["property"])}
+                             for entry in item.get("confirmed", [])]
+        node = node_index(host.get("currentSchema", {})).get(item.get("node_id")) if host else None
+        rules.prepare_property_plan(item, node)
     item["properties"] = list(dict.fromkeys(_item_property(item, prop) for prop in item["properties"]))
     known = _known_values(item)
     item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
@@ -864,7 +900,7 @@ def _canonical_item(value, host, index, *, defer_unknown=False):
     if item["operation"] == "unsupported" and item.get("independent"):
         item["groups"] = [[]]
     else:
-        _group_item_properties(item, defer_unknown=defer_unknown)
+        _group_item_properties(item, defer_unknown=defer_unknown, host=host)
     return item
 
 
@@ -1482,6 +1518,11 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
             "跨字段约束明确时提供shared_requirements；每项requirements保留自身全部要求，二者一起完整覆盖原文及回答。此时逐项模型不再收到整轮原文或平台历史。"
             "不能证明无损拆分时省略shared_requirements，保留原完整上下文路径；不截断原文，完整原文始终保存供编译、恢复及复核。",
             "已有数字字段的最小值、最大值及对应开关、提示是一项numericRange，properties只列numericRange。confirmed可用minEnable/min/minMessage/maxEnable/max/maxMessage记录明确的子项值，这些不是独立修改权限；不要把只改一侧的部分范围冻结为整个范围。",
+            "Input与Input.TextArea的显示计数器只规划textLengthLimit，不把showLimitHint/textMaxLength列为独立执行属性。"
+            "明确上限用正整数；仅明确开启时可在内部confirmed记录textLengthLimit=true表达待补上限的意图，"
+            "Python沿用当前真实合法上限，无上限时原生提供默认200字/自定义选择；不能自行把true当1或填200。"
+            "明确关闭可在内部confirmed用textLengthLimit=false，Python转换为已授权clear；最终动作不接受布尔阈值。",
+            _DEFAULT_VALUE_RULE,
             "已有单选/多选字段设置默认值时，confirmed保留用户实际说出的选项名称或明确保存值；单选是字符串，多选是字符串数组。规划索引不含选项，不把名称猜成编码或序号。选项未同时修改时，Python基于绑定字段的真实选项解析后再冻结。",
             "设计器内始终已有表单；currentSchema.fields为空表示空画布上的表单，不再询问是否准备表单。按原始业务意图区分整表推荐form_creation和局部增删改field_change，不依赖画布或最终动作。没有真实修改目标时说明或询问目标，不改成新增。整表推荐和字段新增遇到同标题仍完整列为create，保留明确配置，由Python接入原生同名字段澄清。用途或字段范围未定可填question并保留完整已知要求，不把平台task_plan当成用户要求。",
             "重新解释业务回答时，user_input.previous_plan是此前真实规划，不是新的用户要求。只按当前问题和累计回答补齐或调整待新增字段；用户明确要求保留文本写法时，可将此前规划的日期、数字等待新增类型改为本轮授权的文本类型。未涉及的字段、顺序和明确配置保留，数据库字段名称name不改写；已有节点不能借澄清切换身份、类型或改成删除重建。document_source也须遵守同一规则，保留原始证据与未涉及字段。",
@@ -1680,7 +1721,7 @@ async def _preflight(context):
                     raise ValueError("目标回答不属于本轮真实组件候选。")
             item["node_id"], item["component_name"] = chosen["id"], chosen["componentName"]
             _normalize_planned_option_default(item, chosen)
-            _group_item_properties(item)
+            _group_item_properties(item, host=host)
         await resolve_creations(facade, data, host, data["items"], "component_work:duplicates")
         _unique_targets(data["items"])
         required_items = [item for item in data["items"]
@@ -1846,7 +1887,7 @@ async def _replan(context, domain_rule):
                                              if prop not in current_values}, host)
                 current["properties"] = list(dict.fromkeys([
                     *current["properties"], *previous.get("properties", []), *_known_values(current)]))
-                _group_item_properties(current, defer_unknown=(
+                _group_item_properties(current, host=host, defer_unknown=(
                     not updated.get("base_proposal_id")
                     and previous.get("component_name") in (None, current.get("component_name"))))
             _unique_targets(updated["items"])
@@ -2320,6 +2361,7 @@ def _normalize_creation_slots(slots, item, schema):
         destination = destinations.get(prop)
         if destination is None:
             continue
+        value = _item_requirement_value(item, prop, value)
         values[prop] = _merge_creation_values(values[prop], value) if prop in values else deepcopy(value)
         source = slots if not bucket else slots[bucket]
         del source[key]
@@ -2388,6 +2430,17 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                 raise ValueError("proposal.no_change不能夹带组件配置片段。")
     if item["operation"] == "create" and "form.field.define" in schemas:
         entries = _coalesce_creation_fragments(entries, item, schemas["form.field.define"])
+    if not states and item["operation"] == "property_changes":
+        provided = {entry["slots"]["property"] for entry in entries
+                    if isinstance(entry.get("slots"), dict)
+                    and isinstance(entry["slots"].get("property"), str)}
+        known = _known_values(item)
+        frozen = {entry["property"]: entry for entry in item.get("frozenOperations", [])}
+        for prop in item.get("resolvedPlanProperties", []):
+            if prop in group and prop not in provided:
+                slots = frozen[prop] if prop in frozen else {"node_id": item["node_id"],
+                    "property": prop, "operation": "set", "value": deepcopy(known[prop])}
+                entries.append({"capability": "form.property.change", "slots": deepcopy(slots)})
     seen = set()
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {"capability", "slots"} or entry["capability"] not in schemas:
@@ -2538,7 +2591,7 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                     prop = rules.canonical_property(key)
                     if prop in normalized:
                         raise ValueError("转换目标配置不能通过别名重复填写。")
-                    normalized[prop] = value
+                    normalized[prop] = rules.normalize_requirement_value(prop, value)
                 for prop, value in _known_values(item).items():
                     normalized.setdefault(prop, deepcopy(value))
                 payload["props"] = normalized
@@ -2571,9 +2624,6 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
     if item.get("target_component_name"):
         from .conversion import CONVERSION_QUESTIONS
         missing.difference_update(CONVERSION_QUESTIONS.get(item["target_component_name"], {}))
-    if not states and missing and item["operation"] in {
-            "create", "property_changes", "property_query", "form_config", "form_actions"}:
-        raise _FragmentMissing(item, group_index, missing, seen)
     if (not states and item["operation"] == "form_actions" and item.get("capability")
             and not any(entry["capability"] == item["capability"] for entry in entries)):
         raise ValueError("当前组件片段遗漏已明确的生命周期动作，不能仅交付其他配置。")
@@ -2611,14 +2661,14 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
             if slots.get("operation") == "set":
                 prop = slots["property"]
                 if "value" in slots:
-                    slots["value"] = _property_option_value(item, prop, slots["value"])
+                    slots["value"] = _item_requirement_value(item, prop, slots["value"])
                 if prop == "defaultValue" and prop in known and "value" in slots and _uses_snapshot_option_labels(item):
                     node = node_index(host["currentSchema"])[item["node_id"]]
                     slots["value"] = resolve_default_option(node, slots["value"], prefer_value=True)
                 actual[prop] = slots.get("value")
             frozen = next((entry for entry in item.get("frozenOperations", [])
                            if entry["property"] == slots["property"]), None)
-            if frozen is not None and frozen != slots:
+            if frozen is not None and not _same_requirement_value(frozen, slots):
                 if (frozen.get("operation") != "set" or slots.get("operation") != "set"
                         or _confirmed_values_frozen(item, host)):
                     raise ValueError("回答不能改写已保存字段的配置操作或真实来源。")
@@ -2636,13 +2686,20 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                     or RANGE_PANEL_PROPERTIES.intersection(known) - actual.keys()):
                 raise ValueError("生成片段遗漏已冻结的数值边界或提示。")
     for prop in set(known) & set(actual):
-        if type(known[prop]) is not type(actual[prop]) or known[prop] != actual[prop]:
+        if not _same_requirement_value(known[prop], actual[prop]):
             if prop == "options" and item["operation"] == "property_changes":
                 if _confirmed_option_state_matches(item, actual[prop], known[prop], host):
                     continue
                 raise ValueError("生成片段中的选择项与明确的完整选项状态不一致。")
             if _confirmed_values_frozen(item, host):
                 raise ValueError(f"生成片段改写已保存字段中冻结的明确值：{prop}。")
+            if prop in item.get("resolvedPlanProperties", []):
+                raise ValueError(f"生成片段改写当前字段中冻结的明确值：{prop}。")
+    if not states and missing and item["operation"] in {
+            "create", "property_changes", "property_query", "form_config", "form_actions"}:
+        error = _FragmentMissing(item, group_index, missing, seen)
+        error.entries = deepcopy(entries)
+        raise error
     return _json(sorted(entries, key=lambda entry: not entry["capability"].startswith("proposal.")))
 
 
@@ -2664,7 +2721,7 @@ def _make_pending(item, component_index, group_index, entries, host=None):
                 values.update(slots["payload"]["changes"])
             elif entry["capability"] == "form.property.change":
                 frozen = item.setdefault("frozenOperations", [])
-                if slots not in frozen:
+                if not any(_same_requirement_value(slots, previous) for previous in frozen):
                     previous = next((previous for previous in frozen
                                      if previous["property"] == slots["property"]), None)
                     if previous is not None:
@@ -2721,11 +2778,31 @@ async def _generate_group(context, data, host, component_index, domain_rule):
                                "entries": [{"capability": "form.field.define", "slots": seed}]}
             return _completed(data, "已从冻结的真实XLSX需求读取当前组件配置。")
         menu, scope = _menu(item, group, host, group_index)
+        repair_entries = []
+        partial_entries = []
 
         def compile_fragment(ir, *, direct):
             try:
                 if not direct:
                     _check_current(context, data)
+                if repair_entries and isinstance(ir, dict) and isinstance(ir.get("plan_items"), list):
+                    ir = deepcopy(ir)
+                    preserved = {entry["slots"]["property"]: entry for entry in repair_entries}
+                    additions, seen = [], set()
+                    for entry in ir["plan_items"]:
+                        if not isinstance(entry, dict) or not isinstance(entry.get("slots"), dict):
+                            raise ValueError("定向修复片段结构无效。")
+                        prop = entry["slots"].get("property")
+                        if isinstance(prop, str):
+                            if prop in seen:
+                                raise ValueError("当前工作组重复配置同一语义属性。")
+                            seen.add(prop)
+                            if prop in preserved:
+                                if not _same_requirement_value(entry, preserved[prop]):
+                                    raise ValueError("定向修复不能改写此前已校验的配置。")
+                                continue
+                        additions.append(entry)
+                    ir["plan_items"] = [*deepcopy(repair_entries), *additions]
                 entries = _validate_fragment(ir, item, group, host, group_index, menu)
                 # Only local construction owns this task's state. Model repairs can call us repeatedly.
                 updated = data if direct else deepcopy(data)
@@ -2749,6 +2826,9 @@ async def _generate_group(context, data, host, component_index, domain_rule):
                         "question": question, "summary": slots["summary"], "choices": choices}
                     updated["pending"]["formConfigIssue"] = {"property": error.property}
                 return _completed(updated, "表单配置值需要澄清，等待用户补充业务设置。")
+            except _FragmentMissing as error:
+                partial_entries[:] = error.entries
+                return _failed(error, "component_fragment_scope_mismatch")
             except _CreationRefusalMismatch as error:
                 return _failed(error, "component_creation_refusal_mismatch")
             except (Rejected, ValueError, TypeError, KeyError) as error:
@@ -2815,6 +2895,7 @@ async def _generate_group(context, data, host, component_index, domain_rule):
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。当前requirements与shared_requirements（如有）共同保留完整任务约束；未提供shared_requirements时另保留原文，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
                 "新增首组使用一个form.field.define部分字段；同一字段的兼容配置片段由Python合并，不表示可以新增其他字段。文档复合项应在规划澄清后拆为独立骨架，当前只处理itemId对应的一个真实字段，不重复生成拆分后的其他字段。client_ref由Python稳定分配，不输出client_ref。基础label/name/required/placeholder/options只放slots同名槽位，不能放入properties或props；扩展properties只能使用菜单中真实声明的语义键和值约束，不在多个位置重复写同一配置。标题和具体类型已知时必须原样保留，未知留空交原生业务补齐；不能猜required=false、真实options或复杂默认值。name仅明确数据库字段名称时原样提供，否则Python按最终标题生成。后续组仅form.field.define.slots.properties片段，不新增第二个字段、不改已完成值。",
                 "已有节点每个当前属性一条form.property.change，固定node_id；copy只使用本轮明确加载的真实source_node_id/source_property。复合语义不能拆底层叶子或任意切组，属性依赖在当前组或前序配置；全部完成后才使用完整最新宿主整批校验。",
+                _DEFAULT_VALUE_RULE,
                 *(["本批次统一设置必填时，Python已跳过不支持或未获授权的字段；跳过项列在skipped_properties。不得为这些字段生成动作、改写其授权状态或因此拒绝其他可执行配置。"]
                   if item.get("skippedProperties") else []),
                 _COMPONENT_IR_STATUS_RULE,
@@ -2824,6 +2905,23 @@ async def _generate_group(context, data, host, component_index, domain_rule):
         for attempt in range(2):
             result = _envelope(await traced_generate(context, **request))
             _check_current(context, data)
+            missing = next((entry for entry in result.get("diagnostics", [])
+                            if entry.get("code") == "FORM_COMPONENT_FRAGMENT_MISSING"), None)
+            if (not attempt and result.get("status") != "completed"
+                    and result.get("error_code") == "component_fragment_scope_mismatch"
+                    and item["operation"] == "property_changes" and missing
+                    and missing.get("missingProperties") and not missing.get("unknownPropertyCount")):
+                preview = compile_form_proposal(_component_ir(data, item, partial_entries), host,
+                    preserve_unspecified_properties=True)["output"]["form_proposal"]
+                if preview.get("status") == "unsupported":
+                    break
+                repair_entries[:] = deepcopy(partial_entries)
+                request = {**request, "input_data": {**request["input_data"], "fragment_repair": deepcopy(missing)},
+                    "prompt_rules": [*request["prompt_rules"],
+                        "上一片段遗漏fragment_repair.missingProperties中的明确配置。仅补当前组遗漏项；"
+                        "此前合法片段由Python保留，不得改写其值、操作或目标。缺少真实业务值时返回问题澄清，"
+                        "不得猜值、删要求、改用底层存储键或扩大授权；修复结果仍完整校验，仅允许本次定向修复。"]}
+                continue
             if result.get("error_code") != "component_creation_refusal_mismatch" or attempt:
                 break
             request = {**request, "input_data": {**request["input_data"], "creation_refusal_correction": {
@@ -3369,6 +3467,7 @@ async def _accept_group(context, data, host, component_index, group_index, domai
                             "host_context": _visible_host(host, scope, item)},
                 allowed_capabilities=menu, allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
                 compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
+                    _DEFAULT_VALUE_RULE,
                     *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
                     "回答后的输出必须且只能是{plan_items:[{capability,slots},...]}；只使用本轮菜单中的能力，不输出解释文字、最终提案、actions或其他组件。"
                     "只补充当前题目缺失信息；保留当前组件已明确的值和所有前序片段。只输出当前组IR，不生成proposal.begin或最终提案。回答仍不足时返回needs_clarification，不能标记完成或猜值。",
@@ -3780,6 +3879,31 @@ async def _advance_work(context, domain_rule):
             item = data["items"][component_index]
         if item.get("unresolvedPlanProperties"):
             return await _resolve_plan_properties(context, data, host, component_index, domain_rule)
+        if data.get("pending") is None and item["operation"] == "property_changes":
+            rules = get_component_rules(item["component_name"])
+            facade = _Questions(context, data["hostFingerprint"], item.setdefault("propertyPlanAnswers", {}))
+            try:
+                from .properties import _definition, _operation_allowed, _policy
+                from .modes import require_flow
+                require_flow(host, properties=True)
+                node = node_index(host["currentSchema"])[item["node_id"]]
+                for prop in item["properties"]:
+                    if prop not in rules.properties:
+                        continue
+                    definition = _definition(node, prop, host["capabilities"], host)
+                    _policy(node, prop, definition, host)
+                    rules.validate_handler(prop, definition)
+                for operation in item.get("frozenOperations", []):
+                    definition = _definition(node, operation["property"], host["capabilities"], host)
+                    _operation_allowed(definition, operation["operation"])
+                if await rules.complete_property_plan(item, host, facade):
+                    return _completed(data, "已明确当前字段的业务配置，等待校验。")
+            except (Rejected, CapabilityUnavailable) as error:
+                message = error.message if isinstance(error, Rejected) else str(error)
+                data["terminalDiagnostics"] = [{"code": error.code, "message": message}]
+                data["terminalIR"] = {"plan_items": [{"capability": "proposal.unsupported", "slots": {
+                    "summary": message, "code": error.code}}]}
+                return _completed(data, "当前字段配置未获授权，未生成部分提案。")
         if data.get("pending") is None and item["operation"] == "create":
             facade = _Questions(context, data["hostFingerprint"])
             if await resolve_creations(facade, data, host, [item], f'{item["itemId"]}:duplicate'):
@@ -4199,7 +4323,7 @@ def register_component_workflow(builder, *, domain_rule, deliver) -> list[str]:
                    "input_from": "original_input" if original else "previous_step",
                    "output_type": "json" if final else "internal",
                    "output_visibility": "final_artifact" if final else "internal",
-                   "reasoning_visibility": "trace_only",
+                   "reasoning_visibility": "visible" if key in {WORK_PLAN_STEP, PROCESS_STEP} else "trace_only",
                    "timeout_ms": 0 if key in {WORK_PLAN_STEP, PROCESS_STEP, ASSEMBLE_STEP} else 120000}
         if final:
             options["output_contract"] = FORM_PROPOSAL_CONTRACT

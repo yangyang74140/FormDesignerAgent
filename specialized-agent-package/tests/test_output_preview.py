@@ -53,12 +53,13 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.agent, "create_external_agent", return_value=builder):
             self.agent.register_agent(SimpleNamespace())
         steps = {call.kwargs["key"]: call.kwargs for call in builder.pipeline_step.call_args_list}
+        final_step_key = "form.proposal.generate"
         self.assertEqual(next(iter(steps)), "form_work_plan")
-        self.assertEqual(list(steps)[-1], self.agent.FORM_PROPOSAL_STEP)
+        self.assertEqual(list(steps)[-1], final_step_key)
         self.assertEqual(steps["form_work_plan"]["title"], "梳理本次表单需求")
         self.assertEqual(steps["form_work_process"]["title"], "整理字段配置")
         self.assertEqual(steps["form_work_assemble"]["title"], "检查整份方案")
-        self.assertEqual(steps[self.agent.FORM_PROPOSAL_STEP]["title"], "整理方案结果")
+        self.assertEqual(steps[final_step_key]["title"], "整理方案结果")
         self.assertEqual(steps["form_work_plan"]["running_title"], "正在梳理本次表单需求")
         self.assertEqual(steps["form_work_assemble"]["completed_title"], "方案检查完成")
         self.assertEqual(steps["form_work_plan"]["input_from"], "original_input")
@@ -70,14 +71,15 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
         for key, entry in steps.items():
             if key != "form_work_plan":
                 self.assertEqual(entry["input_from"], "previous_step")
-            if key != self.agent.FORM_PROPOSAL_STEP:
+            if key != final_step_key:
                 self.assertEqual(entry["output_type"], "internal")
                 self.assertEqual(entry["output_visibility"], "internal")
-            self.assertEqual(entry["reasoning_visibility"], "trace_only")
+            self.assertEqual(entry["reasoning_visibility"],
+                             "visible" if key in {"form_work_plan", "form_work_process"} else "trace_only")
             self.assertEqual(entry["timeout_ms"], 0 if key in {
                 "form_work_plan", "form_work_process", "form_work_assemble"
             } else 120000)
-        step = steps[self.agent.FORM_PROPOSAL_STEP]
+        step = steps[final_step_key]
         self.assertEqual(step["output_visibility"], "final_artifact")
         self.assertEqual(step["reasoning_visibility"], "trace_only")
         self.assertEqual(step["output_contract"], self.agent.FORM_PROPOSAL_CONTRACT)

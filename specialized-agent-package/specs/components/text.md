@@ -31,8 +31,9 @@
 
 ### 默认值、长度与复合格式
 
-- 默认值是模式与内容的一个原子操作，不单独开放 defaultValueConfig。设计器面板还提供 formula 模式；本地 Agent 未开放公式默认值，不能透传对象、字符串化公式或改用其他动作绕过限制。
+- 默认值是模式与内容的一个原子操作，不单独开放 defaultValueConfig。组件规则声明内部静态内容为字符串，规划／生成／回答中的同一明确内容先整理为 `{mode:"custom",value:原字符串}` 再冻结比较；空串和多行原样保留，字面文字 undefined/systemDate 不猜模式。此整理不改变最终Schema，不将数字、布尔或null转成字符串。设计器面板还提供 formula 模式；本地 Agent 未开放公式默认值，不能透传对象、字符串化公式或改用其他动作绕过限制。
 - `textLengthLimit` 设置正数开启计数器及输入长度限制；本地关闭语义为 `{enabled:false,maxLength?:正数}`，clear 关闭并保留历史阈值，reset 关闭并恢复 200。快照带 maxLength，缺省 200。宿主本轮 schema 可进一步收窄输入；当前真实目录只接受正整数 set，不接受关闭对象，关闭应使用 clear/reset。最终静态默认文本按 JavaScript UTF-16 长度不得超过启用的长度限制，独立 showLimitHint/textMaxLength 叶子在明确授权时也执行相同候选校验。
+- 已有文本字段仅要求开启计数器时，规划与分组归一为唯一 `textLengthLimit`：用户明确上限优先，其次沿用真实字段显式存在的合法正整数 `props.textMaxLength`；缺失或非法则用原生问题提供“使用默认200字／自定义上限”，允许直接输入，并告知同时限制输入长度。不能因展示快照缺省200就自动采用；用户选择默认后才设置200，不把布尔开关当数值。关闭归为已授权clear，底层叶子仍不成为独立动作。Python已确定的计数器片段可在模型遗漏时补回并完整校验，冲突值、安全与授权错误仍拒绝。具体流程与一次普通属性漏项修复边界见[包README](../../README.md#显示计数器的规划补值与片段修复)。
 - 格式枚举：`none/chinese/number/letter/letter_num/phone/tel/postcode/idcard/email`。数字格式允许负数和小数；内置手机、电话、邮编、身份证、邮箱规则来自共享运行时，不冒充完整业务身份认证；空值跳过格式校验，必填另行判断。
 - `formatValidation` 是已有 AI 目录的复合语义，不是普通面板键。set/copy 使用 `{format,message?}`，message 最多 200 字符，未知键拒绝；缺少 message 时删除旧 formatMessage，不能自动复制旧提示。`format=none` 可保留显式 message 作为不生效的存储配置，与宿主 schema 一致。clear/reset 写 none 并删除提示；unset 拒绝。所有写入需要有界 schema 和专用 handler，不创建任意 rules 数组。
 - 共享运行时优先使用 `validation.pattern`，缺省再取 `props.pattern`，已有自定义正则会遮蔽内置 format。当前宿主格式处理器对 pattern 冲突整体拒绝，clear/reset 也不绕过；本地复合格式路径同样拒绝非空 pattern。单独 format/formatMessage 的本地候选校验也阻止启用被遮蔽的内置格式。

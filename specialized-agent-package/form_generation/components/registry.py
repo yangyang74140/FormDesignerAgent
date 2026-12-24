@@ -16,7 +16,7 @@ from .definitions import (
     NumberPicker, PersonSelect, RadioGroup, RangePicker, Rating, SelectMulti, SelectSingle, Switch,
     TimePicker, Upload,
 )
-from .validation import reject, validate_schema
+from .validation import Rejected, reject, validate_schema
 
 
 @dataclass(frozen=True)
@@ -55,13 +55,27 @@ class ComponentRules:
             reject("AMBIGUOUS_PROPERTY", "属性名称对应多个语义，请明确所需配置。", True)
         return matches[0] if matches else prop
 
+    def execution_property(self, prop: str) -> str:
+        canonical = self.canonical_property(prop)
+        return getattr(self._definition, "EXECUTION_PROPERTIES", {}).get(canonical, canonical)
+
+    def prepare_property_plan(self, item: dict[str, Any], node: Mapping[str, Any] | None) -> None:
+        prepare = getattr(self._definition, "prepare_property_plan", None)
+        if prepare:
+            prepare(item, node)
+
+    async def complete_property_plan(self, item, host, questions) -> bool:
+        complete = getattr(self._definition, "complete_property_plan", None)
+        return await complete(item, host, questions) if complete else False
+
     def uses_canvas_references(self, prop: str) -> bool:
         return prop not in getattr(self._definition, "LOCAL_REFERENCE_PROPERTIES", ())
 
-    def property_name_index(self) -> dict[str, list[str]]:
-        """Return each named semantic key with its panel label and recognition aliases."""
+    def property_name_index(self, *, executable: bool = False) -> dict[str, list[str]]:
+        """Return panel labels and aliases; storage knowledge is not an execution target."""
         return {prop: [rule.label, *rule.aliases]
-                for prop, rule in self._properties.items() if rule.label}
+                for prop, rule in self._properties.items() if rule.label
+                and (not executable or self.execution_property(prop) == prop)}
 
     def property_metadata(self, prop: str) -> dict[str, Any]:
         rule = self._properties.get(self.canonical_property(prop))
@@ -89,6 +103,24 @@ class ComponentRules:
     def intrinsic_schema(self, prop: str) -> dict[str, Any] | None:
         rule = self._properties.get(prop)
         return deepcopy(rule.schema) if rule else None
+
+    def default_content_schema(self) -> dict[str, Any] | None:
+        rule = self._properties.get("defaultValue")
+        return deepcopy(rule.default_content_schema) if rule else None
+
+    def normalize_requirement_value(self, prop: str, value: Any) -> Any:
+        """Normalize internal requirement content, never broaden executable value schemas."""
+        prop = self.canonical_property(prop)
+        rule = self._properties.get(prop)
+        if rule and prop == "defaultValue" and rule.default_content_schema:
+            try:
+                validate_schema(value, rule.default_content_schema)
+            except Rejected as error:
+                if error.code != "INVALID_VALUE":
+                    raise
+            else:
+                return {"mode": "custom", "value": deepcopy(value)}
+        return deepcopy(value)
 
     def property_storage(self, prop: str) -> str:
         storage = getattr(self._definition, "property_storage", None)

@@ -251,10 +251,14 @@ class CompactContextTests(unittest.TestCase):
             "id": "attachment", "componentName": "Upload", "props": {"label": "合同文件"},
         })
         visible = MODEL.requirement_context(host)
-        serialized = json.dumps(visible)
+        components = {item["componentName"]: item for item in visible["components"]}
+        self.assertIn("valueSchema", components["Input"]["defaultValueRule"])
+        self.assertNotIn("defaultValueRule", components["DatePicker"])
+        serialized = json.dumps({**visible, "components": [
+            {key: value for key, value in entry.items() if key != "defaultValueRule"}
+            for entry in visible["components"]]})
         for name in ("valueSchema", "operations", "propertyRules", "handlerId", "dependencies", "storageKeys"):
             self.assertNotIn(name, serialized)
-        components = {item["componentName"]: item for item in visible["components"]}
         self.assertEqual(len(components), 37)
         self.assertEqual(components["Input"]["propertyIndex"]["descriptionDisplay"], ["描述显示方式", "说明展示方式"])
         self.assertIn("按钮文案", components["Upload"]["propertyIndex"]["buttonText"])

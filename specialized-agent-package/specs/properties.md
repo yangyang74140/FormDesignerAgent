@@ -40,7 +40,7 @@
 | 面板标准中文名 | Agent 语义／存储映射 | 值与当前边界 |
 | --- | --- | --- |
 | 自定义标题／自定义标题文字 | `enableCustomTitle`／`customTitle` | 开关为布尔，文字最多 50 字符；文字修改依赖最终开关已开启，允许同批开启后填写。2026-11-30 本地宿主接入 Input，2026-12-01 复用相同定义接入 Input.TextArea，均仅 PC Flow；仍须本轮目录和节点授权 |
-| 显示计数器 | `textLengthLimit` 成组处理 `showLimitHint/textMaxLength` | set 正整数开启并设置输入长度上限；关闭用 clear，重置用 reset。仅要求开启时取真实快照已有有效阈值，不能确定则澄清，不猜数值。本地叶子登记不等于宿主开放独立布尔写入 |
+| 显示计数器 | `textLengthLimit` 成组处理 `showLimitHint/textMaxLength` | set 正整数开启并设置输入长度上限；关闭用 clear，重置用 reset。明确上限优先，仅要求开启时沿用真实字段显式合法阈值；没有则原生澄清“使用默认200字／自定义上限”，说明同时限制输入长度，用户选择后才用200。规划、分组与动作不以独立叶子为执行目标，不将布尔值转换为数值；本地叶子知识不授予独立写入 |
 | 组件尺寸 | `size` | 面板“默认／大／小”对应 `medium/large/small`；简称“尺寸”只作别名 |
 | 字段标题位置 | `titlePosition` → `labelPosition` | 面板“上下／左右”对应 `top/left`；简称“标题位置”只作别名；unset/reset 恢复继承 |
 | 文字对齐方式 | `titleAlign` → `textAlign` | 面板“左对齐／右对齐”对应 `left/right`；简称“标题对齐”只作别名；当前控制字段标题，不是输入内容 |
@@ -51,7 +51,7 @@
 
 标准名、补充识别别名和已核验选项通过 `PropertyRule.label/aliases/options` 随公共、族或组件规则维护，由注册表统一归一化和返回脱离原数据的元数据；不另建整份重复组件规则。`数据库字段名称` 只作受保护身份名的识别映射，不加入可写属性注册表。
 
-第一阶段 `requirement_context` 为画布中各已登记的组件类型提供一份 `propertyIndex`，用 `{语义键: [面板标准名, ...别名]}` 投影同一份组件规则。全组件名称索引仍用于识别新增目标，属性索引覆盖所有实际画布节点类型，含未选中的节点。该索引只有名称元数据，识别成功不授予写入权。
+第一阶段 `requirement_context` 为画布中各已登记的组件类型提供一份 `propertyIndex`，用 `{语义键: [面板标准名, ...别名]}` 投影同一份组件规则。全组件名称索引仍用于识别新增目标，属性索引覆盖所有实际画布节点类型，含未选中的节点。`propertyIndex` 只有名称元数据；默认值另附该类型的一份 `defaultValueRule`，复用真实执行Schema、operations、清空／重置声明与本地简短说明，模式型组件另给 `rawContentSchema`。不可用时保留 supported=false 及真实原因，不附全量属性目录；未在画布的类型按需在后续加载。识别和默认值知识均不授予写入权。
 
 第二阶段 `model_host_context(context, scope)` 为需求分析涉及的属性及其依赖读取已获真实授权的本地执行Schema及标准label/aliases/options和description，选项继续服从执行Schema。提案链路显式传入范围，只有独立调用省略scope时才使用完整本地视图。编译始终使用独立的完整快照。模型使用规范语义键生成IR，编译器接受标准中文名与别名，最终payload.property仍为既有语义键。修改、查询、复制和同属性冲突共享归一化；“显示计数器”固定指向复合语义，不静默退化为叶子开关。
 
@@ -217,6 +217,29 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 - 说明不读取属性当前值，宿主 canRead=false、readable=false 或未提供 query 操作不会拦截规则说明；当前值查询、修改、复制、撤销继续走原授权与 PC Flow 门禁。说明可在 mobile/Grid 下解释既有规则，并明确当前操作范围；不授权这些模式下的属性操作。模式值本身仍按统一输入规范校验。
 
 回归覆盖原始用户问题穿过准备→引导→最终输出路径、无宿主上下文、空表、明确禁止读取、全部已登记属性与组件隔离、标准中文名单项查询、选中类型歧义、未知项、混入操作拒绝及当前值读取门禁。真实模型能否准确选择该 IR 仍需上传更新插件后用真实平台验收；本地测试不代表已部署。
+
+## 组件默认值模式与内部需求归一
+
+默认值按“组件 × 模式 × 内容类型 × 操作”解释。组件模板的初始配置、字段默认值配置、运行时当前业务值彼此独立；不能从一种推造另一种。`PropertyRule.default_content_schema` 仅由实际使用 mode/value 的组件或共享族声明，`ComponentRules.normalize_requirement_value` 对匹配的静态内容无损包装，再由原真实Schema和最终候选验证。它不加载新能力、不转换数据类型、不修复非法结构；正式模式对象幂等保留，模式缺失、未知模式、多余键及非法内容仍拒绝。
+
+| 组件／族 | 默认值的正式语义类型 | 模式、清空及保留边界 |
+| --- | --- | --- |
+| Input、Input.TextArea | undefined 或 custom 的 mode/value 对象；custom 为原字符串 | 内部字符串可归一为custom；空串、多行保留。clear/reset 成对清模式和静态值，不把空串视为无 |
+| NumberPicker | undefined 或 custom；custom 为有限数字 | 内部数字可归一，0合法，布尔和数字字符串不转换；存储数值不按百分比／千分比显示倍率重算，范围仍按最终候选 |
+| DatePicker、TimePicker | undefined/custom 及各自 systemDate/systemTime；custom 为日期／时间字符串 | 内部字符串仅包装，不猜格式或替换日期；系统模式不计算当前时钟，custom 须匹配最终format |
+| RangePicker | undefined/custom/systemDate；custom 是恰含起止两项的字符串数组 | 不接受start/end对象、单端或倒置区间；最终按dateFormat验证真实日期、顺序和范围；无／系统模式不携带静态value |
+| SelectSingle、Radio.Group | 真实选项value字符串 | 不套mode对象，保留0与前导零；解析名称仅用真实唯一选项。下拉单选clear/reset写空串，单选框删除局部默认，均维护activeKey |
+| SelectMulti、CheckboxGroup | 唯一真实选项value字符串数组 | 空数组合法；clear/reset为空数组并维护activeKey；最终选项及选择数限制仍校验 |
+| Switch、Rating、CustomProgress | 分别为布尔、有限评分数字、有限进度数字 | false、0是值而非缺失；不套mode，不把字符串转数字或截断越界；真实operations独立，不能因本地存在clear规则扩大宿主授权 |
+| RichText | 安全静态HTML字符串 | clear/reset为空串；仍经同一显式HTML白名单，不strip危险内容后放行，不改成文本mode对象 |
+| CascaderSelect、AreaCascader | 前者为真实完整叶子路径／路径数组，后者为真实地区叶ID／ID列表 | 不能混用路径与叶ID；保留真实ID类型及模式。级联clear=null、reset=[]；地区默认值与标签快照原子维护 |
+| CustomDatasourceCascader、RepeatCycle、MessageRemind | 各自有界路径包装对象、周期对象、完整提醒对象 | 原对象保持，不以mode/value、单个ID或统一空对象替代；专有元数据及清理副作用仍由对应处理器负责 |
+| Upload、ImageUpload、AssociateForm/Process/Document/Data | 附件／关联仅空列表或已登记清理；图片仅真实已有uid的保留列表 | 不造远程ID、URL或记录；图片只按原序删减并保留元数据与开关，关联清理缓存由专有处理器原子完成 |
+| PersonSelect、DepartmentSelect、CorrespondenceUnit及未登记defaultValue的组件 | 不开放默认值写入或无该属性 | 不借空列表、clear/reset/copy或新增绕过接口暂缓，不按名称推导默认值能力 |
+
+归一覆盖逐组件规划分组、当前片段、回答解释和确认值回填；明确赋值直构同样在归一后执行。冻结比较逐层核对类型和内容，不把对象／数组内的false与0、true与1当作同值。新增片段只在当前创建菜单声明的位置整理值，转换按已冻结目标组件规则处理；两者仍分别验证独立创建／目标授权。外部直接编译、已交付actions及用户编辑草稿仍须符合原正式值Schema，不能把内部整理能力当作宽松执行协议。已有字段的冻结条件仍只由真实 `props.sourceFieldId` 决定；真实内容或模式改变照常拒绝，改名后不重新按标题找目标。
+
+`""`、0、false、[]、null、缺失与clear/reset/unset不等价；字面自定义文字undefined/systemDate也不是动态模式。无法唯一解释的业务信息走原生澄清，已明确非法类型、公式和未知结构不得通过字符串化、丢键或猜值修复。真实operations、节点锁、保存锁、引用、端／布局、安全及整批候选约束均不因归一放宽。此为Agent本地实现和Mock回归，不代表真实模型、宿主安装或部署已验收。
 
 ## 设置、清空、删除、重置与复制
 

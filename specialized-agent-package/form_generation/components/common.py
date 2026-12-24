@@ -40,6 +40,7 @@ class PropertyRule:
     value_format: Mapping[str, Any] | None = None
     editable_after_save: bool = False
     display_options: tuple[tuple[Any, str], ...] = ()
+    default_content_schema: Mapping[str, Any] | None = None
 
 
 def boolean(**kwargs: Any) -> PropertyRule:

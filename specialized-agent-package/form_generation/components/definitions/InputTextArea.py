@@ -1,7 +1,9 @@
 """Input.TextArea properties and shared text behavior."""
 from ..common import PropertyRule, boolean
 from ._shared import text
-from ._shared.text import clear, dependencies, matches, normalize_copy, simulate, snapshot, validate, validate_candidate
+from ._shared.text import (EXECUTION_PROPERTIES, clear, complete_property_plan, dependencies,
+                           matches, normalize_copy, prepare_property_plan, simulate, snapshot,
+                           validate, validate_candidate)
 
 RAW_PROPERTY_NAMES = ("label", "required", "placeholder")
 RAW_CREATE_PROPERTY_NAMES = (*RAW_PROPERTY_NAMES, "name")

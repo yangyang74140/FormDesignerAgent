@@ -13,8 +13,9 @@ def structured_entries(item, group, group_index, known):
     if operation == "property_query" and item.get("node_id") and group:
         return [{"capability": "form.property.query", "slots": {
             "node_id": item["node_id"], "property": prop}} for prop in group]
+    frozen = {entry["property"]: entry for entry in item.get("frozenOperations", [])}
     if (item.get("configuration_complete") is not True or item.get("references")
-            or not set(group) <= known.keys()):
+            or not set(group) <= known.keys() | frozen.keys()):
         return None
     if operation == "create":
         from .components import OPTION_COMPONENTS
@@ -30,8 +31,10 @@ def structured_entries(item, group, group_index, known):
                 slots.setdefault("properties", {})[prop] = deepcopy(known[prop])
         return [{"capability": "form.field.define", "slots": slots}]
     if operation == "property_changes" and item.get("node_id") and group and "options" not in group:
-        from .field_conflicts import set_entries
-        return set_entries(item["node_id"], {prop: known[prop] for prop in group})
+        return [{"capability": "form.property.change", "slots": deepcopy(frozen[prop])
+                 if prop in frozen else {"node_id": item["node_id"], "property": prop,
+                                         "operation": "set", "value": deepcopy(known[prop])}}
+                for prop in group]
     if operation == "form_config" and group:
         return [{"capability": "form.update_form_config", "slots": {
             "payload": {"changes": {prop: deepcopy(known[prop])}}}} for prop in group]

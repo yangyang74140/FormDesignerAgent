@@ -11,9 +11,11 @@
 | 未应用提案续改、基准、快照与保留动作 | [续改契约](./actions.md#未应用提案续改1311) | `proposal_revision.py`、`component_workflow.py` 规划及共享工作步骤、提案编译入口 |
 | 组件列表、组件属性与单项规则知识说明 | [说明查询契约](./properties.md#组件与属性知识说明2026-11-30) | `form_generation/reference.py`、组件注册规则 |
 | 公共属性、面板标准中文名、语义值、授权、清空与依赖 | [属性规则](./properties.md) | `form_generation/components/common.py`、`registry.py`、`properties.py` |
+| 组件默认值模式、内容类型与内部无损归一 | [默认值规则](./properties.md#组件默认值模式与内部需求归一) | 组件及共享族规则、`components/registry.py`、`component_workflow.py` |
 | 哪些组件支持生成或属性修改 | [组件目录](./components/README.md) | `form_generation/components/` |
 | 如何从真实设计器转换组件或属性到 Agent | [组件与属性转换规范](../../component-conversion.md) | `components/`、`host.py`、`modes.py` 与对应编译入口；按用户指定路径核验宿主 |
 | 文本、数字、日期时间、选项的特殊规则 | 组件目录中的各族规范 | `components/definitions/<组件名>.py`；复用处理在 `_shared/` |
+| 显示计数器执行规划、默认200／自定义问答及一次普通漏项修复 | [计数器流程](../README.md#显示计数器的规划补值与片段修复)、[文本规则](./components/text.md#默认值长度与复合格式) | 文本共享规则、`components/registry.py`、`component_workflow.py` |
 | form_context.v2、本地静态能力profile、完整最新画布与按需规则 | [属性输入合同](./properties.md#静态能力profile合同2026-12-04)、[Agent README](../README.md) | `capability_profile.py`、`context_contract.py`、`requirements.py`、`model_context.py`、根目录`sync_component_contracts.py` |
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |
 | 三端展示、确认、应用与保存 | [接入说明](../../doc/ai-chat-property-edit-integration.md) | 消费端与设计器宿主另行实现 |

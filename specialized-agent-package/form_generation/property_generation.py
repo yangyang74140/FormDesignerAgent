@@ -35,7 +35,10 @@ def property_group_rules(scope: Mapping[str, Any]) -> list[str]:
                      "仅改部分边界或提示时，从真实快照保留未要求修改的已启用边界和提示，未知必需值才澄清；"
                      "省略一侧会关闭并清理该侧，只请求关闭整组时用clear。")
     if properties & {"selectionLimit", "textLengthLimit"}:
-        rules.append("selectionLimit用{count:整数,message:提示}。textLengthLimit开启须真实正整数阈值，未知则澄清，关闭用clear；不能拆底层叶子或把缺失、空对象当作关闭。")
+        rules.append("selectionLimit用{count:整数,message:提示}。textLengthLimit开启须真实正整数阈值；"
+                     "confirmed中的上限已由Python从用户明确值、当前合法阈值或原生回答确定，不得改写。"
+                     "未知时请求业务澄清，默认200字须用户选择后才使用，不把布尔值当数字；关闭用clear。"
+                     "不能拆showLimitHint/textMaxLength底层叶子或把缺失、空对象当作关闭。")
     if properties & {"isUnique", "uniqueMessage"}:
         rules.append("不允许重复值isUnique与提示uniqueMessage仅配置属性，不以查重服务为前提；提示依赖最终isUnique=true，不声称已执行查重。")
 

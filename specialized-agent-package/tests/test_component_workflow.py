@@ -2659,7 +2659,8 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(config["timeout_ms"], 0 if key in {
                 workflow.WORK_PLAN_STEP, workflow.PROCESS_STEP, workflow.ASSEMBLE_STEP
             } else 120000)
-            self.assertEqual(config["reasoning_visibility"], "trace_only")
+            self.assertEqual(config["reasoning_visibility"],
+                             "visible" if key in {workflow.WORK_PLAN_STEP, workflow.PROCESS_STEP} else "trace_only")
             if index == len(run.keys) - 1:
                 self.assertEqual(config["output_contract"], "form_agent_proposal.v1")
                 self.assertEqual(config["output_visibility"], "final_artifact")
@@ -5113,7 +5114,7 @@ class ComponentWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_fragment_missing_diagnostics_do_not_include_business_values(self):
         work = item("property_changes", "私密姓名", "Input", "existing", ["label", "required"])
         run = self.runner(plan(work), [fragment("form.property.change", node_id="existing", property="label",
-            operation="set", value="私密新值")])
+            operation="set", value="私密新值")] * 2)
         result = await self.finish(run)
         self.assertEqual(result["status"], "failed", result)
         diagnostic = next(entry for entry in result["diagnostics"] if entry["code"] == "FORM_COMPONENT_FRAGMENT_MISSING")

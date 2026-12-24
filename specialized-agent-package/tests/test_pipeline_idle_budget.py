@@ -17,7 +17,8 @@ class PipelineIdleBudgetTests(WorkflowTestCase):
         self.assertEqual(len(steps), 4)
         self.assertEqual([step["timeout_ms"] for step in steps], [0, 0, 0, 120000])
         self.assertEqual([step["output_visibility"] for step in steps], ["internal"] * 3 + ["final_artifact"])
-        self.assertTrue(all(step["reasoning_visibility"] == "trace_only" for step in steps))
+        self.assertEqual([step["reasoning_visibility"] for step in steps],
+                         ["visible", "visible", "trace_only", "trace_only"])
 
     async def test_plan_checkpoint_precedes_component_model_and_final_delivery(self):
         run = self.runner(plan(item()), [creation(required=False)])
