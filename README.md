@@ -1,5 +1,17 @@
 # FormDesignerAgent
 
+## 项目开发工具
+
+本项目通过 [`.github/mcp.json`](./.github/mcp.json) 提供 Driver AI 的资料和生命周期两个 Streamable HTTP MCP 配置，通过 [二开开发 Skill](./.github/skills/agent-development/SKILL.md) 使用配套流程。原始 1.0.0 工具包的四个文件保存在该 Skill 的 `resources/`，未改写原文和摘要；不放入 `specialized-agent-package/` 上传源码目录。
+
+**本机填写 Token：**打开仓库根目录 `.mcp.json`，找到 `driver-ai-agent-development-lifecycle.headers.Authorization`，仅将 `REPLACE_WITH_YOUR_MANAGEMENT_TOKEN` 替换为平台的账号管理 Token，保留前面的 `Bearer `。Token 从平台“接口文档 → 使用二开能力包”获取，不发到聊天中。该本地文件已加入 `.gitignore`，优先于 `.github/mcp.json`，包含两个 MCP 的完整配置；不要强制提交或分享它。共享配置仍只引用环境变量 `${DRIVER_AI_MANAGEMENT_TOKEN}`，不保存凭证。
+
+填写后，在 Copilot 应用的项目设置中审阅并启用仓库 MCP 配置，在 Customize / Installed 中核对连接；若当前会话未更新，新开本项目会话。资料端无需 Token。新增配置是否已加载，以应用实际显示和工具发现为准。
+
+当前地址 `http://192.168.0.150:8080` 已完成资料端初始化及六项只读工具发现；管理端无凭证返回 HTTP 401。用户明确选择继续按当前内网 HTTP 配置，认证头将通过明文 HTTP 传输；本机 Token 也以明文保存在已忽略的本地配置中，文件权限应限制为当前用户。原包声明协议 `2026-07-28`，资料端实际协商 `2025-11-25`；管理端协议及宿主原生 Elicitation 尚待核验，不能以聊天确认替代敏感写操作审批。
+
+原始 CLI 要求 Python 3.11+，且上传仅接受 HTTPS 或 localhost；本机默认 Python 3.9.6 不满足要求。MCP 连接不依赖这一本地 CLI；当前根目录打包命令也不因此改变。CLI 上传另需配置其环境变量，不能从本地 MCP 配置读取 Token，不将 MCP 配置落盘称为上传或部署已完成。
+
 ## 生成上传压缩包
 
 在仓库根目录执行（需要 Python 3）：
