@@ -16,7 +16,7 @@
 
 当真实画布为空且携带有效pending的 `replace_empty_form` 草稿时，若本轮规划明确为 `field_change` 且所有工作项都是新增字段，Python自动冻结该草稿为 `base_proposal_id`，续改后保留原动作并追加新字段。明确另建表单的 `form_creation`、删除／修改等非纯新增操作不会触发自动关联；普通非空画布需求也不消费无关草稿。最终仍校验快照指纹、目标、宿主能力和完整批次。
 
-内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`。续改 `form.add_component` 时，payload 是局部补丁，只提交本次改变的顶层项或 `props` 项；Python将其合并到原载荷，未提及的字段标题、数据库字段名称及其他配置保持原值。明确传入的 `nodeId`、`fieldId`、`clientRef` 或 `componentName` 必须与原动作相同，不能借局部补丁改身份或类型。用户明确调整尚未应用新增字段的位置时，可局部修改原 `target`，仅允许合法 root 下标／物理末尾或当前真实画布 relative 锚点；整批复验后仍须点击应用，不生成移动草稿clientRef的动作。其他动作仍提交完整payload；属性建议也不换目标语义。未修改动作由Python保留。本轮新增建议统一使用 `form.add_component`，续改菜单及整批编译均不接受 `form.field.define`；首次逐组件生成不受影响。新增结构为 `slots.payload={clientRef,componentName,props,target}`，`target` 必须存在：`{kind:"root",index?}` 或 `{kind:"relative",anchorNodeId,position}`（before/after）。root省略index表示整个物理画布末尾；相对位置只引用本轮真实已读取的画布锚点。此规则对全部组件通用，不据字段标题、选项或数量设分支，合法缺省name由既有命名器补齐。字段缺核心信息仍经原补齐与整批校验，不返回部分ready。
+内部 `proposal.begin.slots.draft_revision` 固定包含 `proposal_id`、`updates` 和 `remove_action_ids`。每个update是 `{action_id,payload}`。续改 `form.add_component` 时，payload 是局部补丁，只提交本次改变的顶层项或 `props` 项；Python将其合并到原载荷，未提及的字段标题、数据库字段名称及其他配置保持原值。`nodeId`、`fieldId`、`clientRef` 等身份不可修改。用户明确要求改变未应用新增字段的组件类型时，可更新原动作的 `componentName`，动作仍为同一条 `form.add_component`，保留 `actionId`、`clientRef` 和位置，不生成 `form.convert_component`。目标类型必须通过本地创建规则及本轮真实宿主创建授权；原有及本次修改的配置按目标组件重新校验，缺少真实选项或其他可补齐值时走原生澄清，未知、越权或不兼容配置阻断，不静默丢弃。单选／多选相关转换仍须先确认目标类型与真实选项；最终提案仍待用户应用。真实画布节点继续使用独立 `form.convert_component` 路径。用户明确调整尚未应用新增字段的位置时，可局部修改原 `target`，仅允许合法 root 下标／物理末尾或当前真实画布 relative 锚点；整批复验后仍须点击应用，不生成移动草稿clientRef的动作。其他动作仍提交完整payload；属性建议也不换目标语义。未修改动作由Python保留。本轮新增建议统一使用 `form.add_component`，续改菜单及整批编译均不接受 `form.field.define`；首次逐组件生成不受影响。新增结构为 `slots.payload={clientRef,componentName,props,target}`，`target` 必须存在：`{kind:"root",index?}` 或 `{kind:"relative",anchorNodeId,position}`（before/after）。root省略index表示整个物理画布末尾；相对位置只引用本轮真实已读取的画布锚点。此规则对全部组件通用，不据字段标题、选项或数量设分支，合法缺省name由既有命名器补齐。字段缺核心信息仍经原补齐与整批校验，不返回部分ready。
 
 本轮新增 `SelectSingle`、`SelectMulti`、`Radio.Group` 或 `CheckboxGroup` 时，`payload.props.options` 复用首次新增的非空数组规则，每项只能有非空字符串 `label` 和 `value`。已有选项补丁引用的 `primaryKey` 不属于新增配置。若首次续改仅误带字符串或整数身份，Agent 在独立副本中去掉该键建立比对模板，不直接交付；模型须一次返回与模板一致的完整 `plan_items`，包括 `updates`、`remove_action_ids`、顺序、位置、身份、选项和其他配置。此纠正与新增缺口修正共用一次机会。若还存在新增规划不匹配、其他未知选项键、再次夹带身份或改动模板，整批拒绝，不单独交付删除或新增。通过后仍按原数字编码、授权与整批编译规则生成确认草稿。
 
@@ -220,7 +220,7 @@ JSON 材料的当前范围见 [JSON 字段材料](../README.md#json-字段材料
 
 root若显式带index，使用**先移除源后的列表**下标，范围0至原长度减1；省略才是物理末尾，不接受null、负值、越界或其他位置键。业务IR可用anchorLabel／anchorName／useSelection定位唯一真实锚点，编译后仅留anchorNodeId。源重名须原生选择，不靠猜类型缩小为一个；源缺失先原生询问是否准备新增，拒绝则no_change；同意后按新增授权及结构补齐，保留原位置。锚点缺失或歧义为target业务澄清，不能默默追加。
 
-新增并定位只生成一条位于目标位置的add，不先add再move不存在节点。字段IR的明确末尾用 `proposal.begin.slots.target={kind:"root"}`，最终add的index为整个根列表长度；未指定位置仍是旧“最后field之后、尾部辅助之前”默认。未应用新增草稿可明确续改原add.target，其他配置及未修改动作保留；身份和类型不可变，仍须点击应用。
+新增并定位只生成一条位于目标位置的add，不先add再move不存在节点。字段IR的明确末尾用 `proposal.begin.slots.target={kind:"root"}`，最终add的index为整个根列表长度；未指定位置仍是旧“最后field之后、尾部辅助之前”默认。未应用新增草稿可明确续改原add.target；用户明确要求改类型时，也可修订原add.componentName。两者均保留动作身份及其他配置，类型修改按目标新增授权与规则整批复验，仍须点击应用。
 
 逐组件移动模型视图须保留本轮完整根节点顺序，包括末尾辅助节点；源与已声明引用使用受控详情，其他节点仅保留轻量身份摘要，不因此授予额外节点操作权限。普通属性工作项不扩大读取范围。明确移动需求输出原 `form.move_component`，是否无需移动由独立完整快照编译器判断，不以模型 `proposal.no_change` 代替动作校验。
 

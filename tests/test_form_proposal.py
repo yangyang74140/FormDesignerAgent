@@ -9,6 +9,8 @@ from test_form_field_list import apply_field_actions, assert_action_draft, asser
 
 
 proposal = load_compiler_module("proposal")
+proposal_revision = load_compiler_module("proposal_revision")
+component_workflow = load_compiler_module("component_workflow")
 
 
 def host_context(**overrides):
@@ -56,6 +58,22 @@ def compile_items(items, context=None):
 
 
 class FormProposalCompilerTests(unittest.TestCase):
+    def test_bound_evidence_question_names_uploaded_attachment_and_full_scope(self):
+        question = component_workflow._bound_evidence_question(
+            "读取用于生成字段的内容",
+            [{"filename": "学生信息表.xlsx"}],
+        )
+        self.assertIn("学生信息表.xlsx", question)
+        self.assertIn("完整选定字段范围", question)
+
+    def test_bound_evidence_question_preserves_specific_question(self):
+        question = component_workflow._bound_evidence_question(
+            "读取学生信息表.xlsx中已确认的Sheet1字段定义",
+            [{"name": "学生信息表.xlsx"}],
+        )
+        self.assertTrue(question.startswith("读取学生信息表.xlsx中已确认的Sheet1字段定义"))
+        self.assertIn("完整选定字段范围", question)
+
     def test_ready_actions_use_selection_and_preserve_revision(self):
         result = compile_items([
             {"capability": "proposal.begin", "slots": {"summary": "更新事由并插入备注。", "result_kind": "form_actions"}},
@@ -200,6 +218,110 @@ class FormProposalCompilerTests(unittest.TestCase):
             ])
         self.assertEqual(rejected["status"], "unsupported")
         self.assertEqual(rejected["diagnostics"][0]["code"], "PERSISTED_FIELD_REPLACEMENT_FORBIDDEN")
+
+    def test_pending_add_type_revision_keeps_identity_and_recompiles_as_add(self):
+        context = host_context()
+        components = context.context["capabilities"]["components"]
+        components["Input"]["create"] = {"supported": True, "writableProps": ["label", "name", "required", "placeholder"]}
+        components["SelectSingle"]["create"] = {
+            "supported": True, "writableProps": ["label", "name", "required", "options"],
+        }
+        context.context["supportedActionVersions"] = {
+            "form.add_component": ["form_change_actions.v1"],
+        }
+        draft = compile_items([
+            {"capability": "proposal.begin", "slots": {"summary": "新增备注", "result_kind": "form_actions"}},
+            {"capability": "form.add_component", "slots": {"payload": {
+                "clientRef": "draft-note", "componentName": "Input",
+                "props": {"label": "备注", "name": "note"},
+                "target": {"kind": "root", "index": 0},
+            }}},
+        ], context)
+        draft["snapshotFingerprint"] = proposal_revision.snapshot_fingerprint(context.context)
+        context.context["proposalDraft"] = draft
+
+        result = proposal_revision.compile_revision(
+            {"protocol": "form-agent.v1", "summary": "调整待确认字段类型",
+             "target": {"schemaId": "leave-form", "baseRevision": "rev-10"}},
+            {"draft_revision": {
+                "proposal_id": draft["proposalId"],
+                "updates": [{"action_id": draft["actions"][0]["actionId"], "payload": {
+                    "componentName": "SelectSingle",
+                    "props": {"options": [{"label": "普通", "value": "1"}]},
+                }}],
+                "remove_action_ids": [],
+            }},
+            [],
+            context.context,
+        )
+
+        self.assertEqual(result["status"], "completed", result)
+        proposal_result = result["output"]["form_proposal"]
+        self.assertEqual(proposal_result["status"], "ready")
+        self.assertEqual(len(proposal_result["actions"]), 1)
+        action = proposal_result["actions"][0]
+        self.assertEqual(action["action"], "form.add_component")
+        self.assertEqual(action["actionId"], draft["actions"][0]["actionId"])
+        self.assertEqual(action["payload"]["clientRef"], "draft-note")
+        self.assertEqual(action["payload"]["componentName"], "SelectSingle")
+        self.assertEqual(action["payload"]["props"]["label"], "备注")
+        self.assertEqual(action["payload"]["props"]["options"], [{"label": "普通", "value": "1"}])
+
+        with self.assertRaises(proposal_revision.CapabilityUnavailable) as denied:
+            proposal_revision.compile_revision(
+                {"protocol": "form-agent.v1", "summary": "改为未登记组件",
+                 "target": {"schemaId": "leave-form", "baseRevision": "rev-10"}},
+                {"draft_revision": {
+                    "proposal_id": draft["proposalId"],
+                    "updates": [{"action_id": draft["actions"][0]["actionId"], "payload": {
+                        "componentName": "UnregisteredComponent",
+                    }}],
+                    "remove_action_ids": [],
+                }},
+                [],
+                context.context,
+            )
+        self.assertEqual(denied.exception.code, "UNSUPPORTED_COMPONENT")
+
+    def test_pending_add_type_revision_cannot_change_identity(self):
+        original = {
+            "clientRef": "draft-note", "componentName": "Input",
+            "props": {"label": "备注"}, "target": {"kind": "root"},
+        }
+        with self.assertRaisesRegex(ValueError, "身份"):
+            proposal_revision._merge_add_component_payload(original, {"clientRef": "other"})
+
+    def test_revision_planner_rewrites_pending_type_create_to_draft_update(self):
+        data = {
+            "items": [{
+                "operation": "create", "label": "整改状态", "component_name": "SelectSingle",
+                "draft_action_id": "add-status", "draft_source_component_name": "Radio.Group",
+            }],
+        }
+        ir = {"plan_items": [
+            {"capability": "proposal.begin", "slots": {"draft_revision": {
+                "proposal_id": "proposal-1", "updates": [], "remove_action_ids": [],
+            }}},
+            {"capability": "form.add_component", "slots": {"payload": {
+                "clientRef": "status-ref", "componentName": "SelectSingle",
+                "props": {"label": "整改状态", "name": "status", "options": [
+                    {"label": "未开始", "value": "1"},
+                ]},
+                "target": {"kind": "root"},
+            }}},
+        ]}
+
+        component_workflow._validate_revision_additions(ir, data)
+
+        self.assertEqual(len(ir["plan_items"]), 1)
+        revision = ir["plan_items"][0]["slots"]["draft_revision"]
+        self.assertEqual(revision["updates"], [{
+            "action_id": "add-status",
+            "payload": {
+                "componentName": "SelectSingle",
+                "props": {"label": "整改状态", "options": [{"label": "未开始", "value": "1"}]},
+            },
+        }])
 
     def test_unregistered_extensions_reject_references_and_resource_claims_without_actions(self):
         for action, payload in (

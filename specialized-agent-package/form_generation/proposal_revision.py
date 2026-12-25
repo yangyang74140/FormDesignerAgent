@@ -26,7 +26,10 @@ REVISION_RULE = (
     "proposal.begin.slots.draft_revision填写proposal_id、updates和remove_action_ids；"
     "updates按原actionId提交修改。修改form.add_component时，payload只写本次明确改变的顶层项或props项，"
     "Python会合并到原动作载荷并保留未提及配置；props内每个配置值整体替换，复合配置须保留未改子项，"
-    "不改组件身份或类型；明确调整尚未应用新增字段的位置时可只提交target补丁，仍是待确认新增，不生成移动真实画布节点动作。其他动作仍提交完整payload。"
+    "用户明确要求修改未应用新增字段的组件类型时，可在同一form.add_component局部补丁中更新componentName；"
+    "actionId、clientRef及其他身份保持不变，不生成form.convert_component。类型变化后按目标组件的本地创建规则、"
+    "本轮真实创建授权及整批候选校验重新编译；目标不支持或配置不兼容时照常澄清或拒绝，不静默丢弃配置。"
+    "明确调整尚未应用新增字段的位置时可只提交target补丁，仍是待确认新增，不生成移动真实画布节点动作。其他动作仍提交完整payload。"
     "未修改动作由Python保留，不重新生成或遗漏；续改沿用原草稿的模式和确认卡，空画布也可续改append草稿。"
     "删除草稿建议只填写remove_action_ids，不能生成删除画布节点的动作。"
     "新增建议只使用已授权form.add_component及明确target附在同一plan_items，不使用form.field.define，"
@@ -70,7 +73,7 @@ def revision_capabilities(context, *, components, properties, discussion=False):
             "properties": {
                 "clientRef": {"type": "string", "pattern": CLIENT_REF_PATTERN.pattern},
                 "componentName": {"type": "string", "minLength": 1,
-                                  "description": "使用本轮工作项明确的真实组件类型，Python另行核对需求、规则范围与宿主新增授权。"},
+                                  "description": "仅在用户明确修改未应用新增字段类型时更新；须为真实组件类型，并通过目标创建规则及本轮宿主新增授权。"},
                 "props": {"type": "object", "properties": {"options": creation_options_schema()}, "description":
                     "保留真实配置；未指定的数据库字段名称可省略，由Python补齐。全部属性仍须通过创建授权和整批语义校验。"},
                 "target": {"oneOf": [
@@ -178,9 +181,12 @@ def _merge_add_component_payload(original, patch):
             merged["props"] = props
         else:
             merged[key] = deepcopy(value)
-    for key in ("nodeId", "fieldId", "clientRef", "componentName"):
+    for key in ("nodeId", "fieldId", "clientRef"):
         if merged.get(key) != original.get(key):
-            raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写新增字段的身份或类型。")
+            raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "续改不能改写新增字段的身份。")
+    component = merged.get("componentName")
+    if not isinstance(component, str) or not component.strip():
+        raise CapabilityUnavailable("INVALID_DRAFT_EDIT", "新增字段的目标组件类型必须是非空真实组件名称。")
     return merged
 
 

@@ -528,6 +528,54 @@ def _attachment_has_extension(value, extensions):
     return False
 
 
+def _attachment_names(value):
+    """Collect user-visible attachment names for evidence target binding."""
+    from pathlib import PurePath
+
+    names = []
+    if isinstance(value, Mapping):
+        for key in ("filename", "file_name", "name", "path"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                name = PurePath(candidate.split("?", 1)[0]).name
+                if name and name not in names:
+                    names.append(name)
+        for key in ("attachments", "attachment", "files", "file", "artifact_identities"):
+            if key in value:
+                for name in _attachment_names(value[key]):
+                    if name not in names:
+                        names.append(name)
+    elif isinstance(value, list):
+        for item in value:
+            for name in _attachment_names(item):
+                if name not in names:
+                    names.append(name)
+    return names
+
+
+def _bound_evidence_question(question, attachment_metadata):
+    """Make the read query identify the prepared attachment without choosing an ID."""
+    question = question.strip()
+    names = []
+    for metadata in attachment_metadata:
+        for name in _attachment_names(metadata):
+            if name not in names:
+                names.append(name)
+    additions = []
+    if names:
+        listed = "、".join(names)
+        if not any(name.casefold() in question.casefold() for name in names):
+            additions.append(f"本轮已上传附件：{listed}。请读取该附件。")
+    if not re.search(r"(?:完整|全部|表单项|选定范围)", question):
+        additions.append("请返回用于生成或追加表单的完整选定字段范围及其原文。")
+    if not additions:
+        return question[:4000]
+    suffix = "\n" + "\n".join(additions)
+    if len(question) + len(suffix) <= 4000:
+        return question + suffix
+    return question[:max(1, 4000 - len(suffix))].rstrip() + suffix
+
+
 def _without_attachment_material(value):
     if isinstance(value, Mapping):
         return {key: _without_attachment_material(item) for key, item in value.items()
@@ -1009,6 +1057,45 @@ def _inherit_pending_blank_form(slots, host, source_key, document_evidence):
         slots["base_proposal_id"] = proposal_id
 
 
+def _annotate_pending_draft_targets(data, host):
+    """Resolve type edits against pending add actions before create validation."""
+    proposal_id = data.get("base_proposal_id")
+    if not proposal_id:
+        return
+    from .proposal_revision import pending_proposal
+
+    proposal = pending_proposal(host, proposal_id)
+    draft_actions = []
+    by_label = {}
+    for action in proposal["actions"]:
+        if action.get("action") != "form.add_component":
+            continue
+        payload = action.get("payload", {})
+        props = payload.get("props", {}) if isinstance(payload, Mapping) else {}
+        label = props.get("label") if isinstance(props, Mapping) else None
+        entry = {
+            "action_id": action["actionId"],
+            "client_ref": payload.get("clientRef"),
+            "component_name": payload.get("componentName"),
+            "label": label,
+        }
+        draft_actions.append(entry)
+        if isinstance(label, str) and label.strip():
+            by_label.setdefault(label.strip(), []).append(entry)
+    data["pendingDraftActions"] = draft_actions
+    for item in data.get("items", []):
+        if item.get("operation") != "create" or not isinstance(item.get("label"), str):
+            continue
+        candidates = by_label.get(item["label"].strip(), [])
+        if len(candidates) != 1:
+            continue
+        candidate = candidates[0]
+        if item.get("component_name") and item["component_name"] != candidate["component_name"]:
+            item["draft_action_id"] = candidate["action_id"]
+            item["draft_client_ref"] = candidate["client_ref"]
+            item["draft_source_component_name"] = candidate["component_name"]
+
+
 def _freeze_plan(slots, host, user_input, document_evidence=None, *,
                  previous_document_source=None, previous_json_source=None, json_clarification_answer=None,
                  clarification_history=(), attachment_evidence=None, image_attachment=False):
@@ -1221,6 +1308,7 @@ def _freeze_plan(slots, host, user_input, document_evidence=None, *,
     _unique_targets(data["items"])
     if data.get("base_proposal_id"):
         from .proposal_revision import pending_proposal
+        _annotate_pending_draft_targets(data, host)
         data["mode"] = pending_proposal(host, data["base_proposal_id"])["mode"]
         data["revisionScope"] = resolve_scope({
             "base_proposal_id": data["base_proposal_id"],
@@ -1346,7 +1434,8 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
             require_attachment = True
         reader = getattr(getattr(context, "document_evidence", None), "read", None)
         if read_plan["decision"] == "read_attachment" and callable(reader):
-            document_evidence = document_evidence_packet(await reader(question=read_plan["question"]))
+            read_question = _bound_evidence_question(read_plan["question"], attachment_metadata)
+            document_evidence = document_evidence_packet(await reader(question=read_question))
             if fingerprint != _fingerprint(context):
                 return _failed("读取文档期间画布、修订或宿主授权发生变化。", "document_evidence_context_stale")
         elif read_plan["decision"] == "read_attachment":
@@ -1526,6 +1615,9 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
             "用户明确要求对多个已有字段统一设置必填时，每个目标字段都规划为property_changes并列出required，包括尚未确认支持性的目标；Python解析真实节点后逐字段检查。不得因单个字段不支持、被锁定或缺少本轮授权而把整批标为unsupported，也不得为这些字段绕过授权生成动作。",
             "已有节点node_id必须来自索引。未明确目标时填null，label/component_name保留真实已知信息，由独立原生前置问题选择，不能猜选中节点。新增node_id=null，标题或类型未定填null，不能默认Input。用户明确的数据库字段名称放可选name，Python冻结保留，未提供则省略。复制、关联和锚点的真实来源放references，包含node_id与property，未知来源明确澄清。",
             "用户承接、修改或移除未应用提案建议时，base_proposal_id选择host_index.proposalDraft的真实proposalId；items只列本次相关要求和需要读取的规则，未修改动作由Python保留。若真实画布为空、存在有效pending的replace_empty_form草稿，且用户按field_change继续新增字段，必须按该完整草稿追加，不再询问是否准备空白表单；Python会在此严格条件下补绑基准，确保最终保留原动作并合入新增动作。明确新建另一张表单时request_intent=form_creation，不消费无关草稿。仅问这份提案有哪些字段、拟配置或选择理由时，同样选择该基准，items仅用no_change，request_intent=other，由后续只读步骤结合完整草稿回答，requirements保留用户问题而不是猜测答案；不是component_description或property_query。泛问组件规则仍用component_description且不选基准；问当前画布值仍用property_query，不把未应用值当作当前值。草稿新增节点仍不是画布已有节点，node_id填null，不把clientRef或actionId放入node_id；模式继承完整草稿。新需求、纯规则说明或修改已应用画布时省略base_proposal_id，不消费无关草稿。",
+            "当base_proposal_id已选择且用户修改草稿中已有新增字段的组件类型时，按该草稿字段的原label定位原add_component，"
+            "仍将node_id置null；component_name填写目标组件类型并保留完整类型变更要求，不能把它当作另一条独立新增字段。"
+            "Python会按唯一标题与原草稿动作复核并把类型变更编译为原add_component的draft_revision更新；若同名草稿动作不唯一，必须澄清，不能猜测。",
             "每项必须提供confirmed数组；没有明确配置时为空数组。用户已明确的配置逐项放confirmed:[{property,value}]，冻结真实值；明确值不能仅保留在requirements。已有属性的面板选项使用已登记的真实value，不能把中文label当编码；描述显示方式平铺=text、问号=icon，不猜未登记映射。新增字段标题使用label（不是title），具体类型用component_name，表单名称才放slots.title；component_name是组件身份，不列入properties或confirmed.property，不能当作可写属性。properties与confirmed.property优先使用propertyIndex中的正式语义键，也可保留准确的面板名称或已登记别名，由Python按当前组件规则归一；新增或转换目标不在画布而未加载索引时，保留完整业务要求并在后续加载目标规则，不据此拒绝，不猜内部叶子键。场景不明确时给question和恰好三个scenario_options，其他入口由Python提供。requirements保留工作项完整要求；仅将模型明确标记为独立的unsupported需求从可执行项中分离，原文和独立拒绝项共同保留全部要求，不因能力不足静默删除。创建和已有属性授权独立。form_actions可带原有capability，不能另创动作；容器全局配置单独form_config，不能扫写全部字段。",
             "当前项全部明确配置已无损放入身份槽位和confirmed且不再需要语义解释时，可标configuration_complete=true，Python直接构造原受控IR并校验。"
             "有未结构化要求、缺值、待推荐选项、复制、清空/重置/删除覆盖、公式、选项补丁或复合子项整理时不得标记，仍走原生成及澄清。此标记不能省略要求、扩权或跳过校验。"
@@ -3593,14 +3685,57 @@ async def _accept_group(context, data, host, component_index, group_index, domai
 
 
 def _validate_revision_additions(ir, data):
-    planned = [item for item in data["items"] if item["operation"] == "create"]
-    if not planned:
+    draft_edits = [item for item in data["items"]
+                   if item["operation"] == "create" and item.get("draft_action_id")]
+    planned = [item for item in data["items"]
+               if item["operation"] == "create" and not item.get("draft_action_id")]
+    if not planned and not draft_edits:
         return
     state = next(entry for entry in ir["plan_items"] if entry["capability"].startswith("proposal."))
     if state["capability"] not in {"proposal.begin", "proposal.no_change"}:
         return
+    revision = state["slots"].get("draft_revision")
+    if draft_edits:
+        if not isinstance(revision, Mapping):
+            raise CapabilityUnavailable("DRAFT_ADDITIONS_MISMATCH",
+                "草稿中的组件类型修改必须提交原新增动作的draft_revision更新，不能作为新字段添加。")
+        updates = list(revision.get("updates", []))
+        update_ids = {update.get("action_id") for update in updates if isinstance(update, Mapping)}
+        edit_entries = []
+        for item in draft_edits:
+            action_id = item["draft_action_id"]
+            if action_id in update_ids:
+                continue
+            matches = []
+            for entry in ir["plan_items"]:
+                if entry["capability"] != "form.add_component":
+                    continue
+                payload = entry.get("slots", {}).get("payload", {})
+                props = payload.get("props", {}) if isinstance(payload, Mapping) else {}
+                if (payload.get("componentName") == item.get("component_name")
+                        and isinstance(props, Mapping)
+                        and props.get("label") == item.get("label")):
+                    matches.append(entry)
+            if len(matches) != 1:
+                raise CapabilityUnavailable("DRAFT_ADDITIONS_MISMATCH",
+                    f"草稿字段“{item.get('label') or '待补充字段'}”的类型修改未对应原新增动作，不能按新字段交付。")
+            payload = matches[0]["slots"]["payload"]
+            patch = {"componentName": item["component_name"]}
+            props = payload.get("props", {})
+            if isinstance(props, Mapping):
+                changed_props = {key: deepcopy(value) for key, value in props.items() if key != "name"}
+                if changed_props:
+                    patch["props"] = changed_props
+            updates.append({"action_id": action_id, "payload": patch})
+            edit_entries.append(matches[0])
+        if edit_entries:
+            kept = [entry for entry in ir["plan_items"] if entry not in edit_entries]
+            ir["plan_items"] = kept
+            revision["updates"] = updates
     additions = [entry for entry in ir["plan_items"] if entry["capability"] == "form.add_component"]
     labels = "、".join(item.get("label") or "待补充名称的字段" for item in planned)
+    if not planned:
+        return
     if len(additions) < len(planned):
         raise CapabilityUnavailable("DRAFT_ADDITIONS_INCOMPLETE",
             f"待确认方案尚未包含本轮要求新增的完整字段（{labels}）；"
@@ -3619,7 +3754,7 @@ def _validate_revision_additions(ir, data):
                for key in ("label", "component_name", "name")):
             raise CapabilityUnavailable("DRAFT_ADDITIONS_MISMATCH",
                 f"新增动作未对应本轮要求的“{item.get('label') or '待补充字段'}”及其明确类型，不能用其他字段凑足数量。")
-    if all(item["operation"] == "create" for item in data["items"]):
+    if not draft_edits and all(item["operation"] == "create" for item in data["items"]):
         revision = state["slots"]["draft_revision"]
         if revision["updates"] or revision["remove_action_ids"] or len(ir["plan_items"]) != len(additions) + 1:
             raise CapabilityUnavailable("DRAFT_ADDITIONS_MISMATCH", "本轮仅追加字段，不能修改或移除原有待确认建议。")

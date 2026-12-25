@@ -401,6 +401,8 @@ Python校验真实序号、非空原因、独立性与新增范围，将问题�
 
 2026-12-23 通用新增入口对齐：续改菜单与本轮结构校验统一使用 `form.add_component`，不再提供 `form.field.define`。后者仍用于首次逐组件字段生成，但其必需名称和默认位置语义不适合与保留草稿原始动作混用。续改新增明确提供 `payload={clientRef,componentName,props,target}`；`target={kind:"root",index?}` 或真实画布锚点的 `{kind:"relative",anchorNodeId,position}`，省略 root 的 index 仍表示整个物理画布末尾，不猜测插入位置。缺少 `props.name` 复用既有命名器；删除建议只使用 `remove_action_ids`。整批续改编译同样拒绝旧字段定义入口（`DRAFT_ADDITION_ENTRY_UNSUPPORTED`），不作隐式转换或兜底。这是所有组件／表单的通用机制，不按业务标题、固定选项、字段数或下标特判；原动作、配置、勾选、卡片与模式保留，身份、范围、真实创建授权、位置、依赖及整批校验不放宽。
 
+2026-12-25 未应用新增字段类型续改：用户明确要求修改选定 pending 草稿中 `form.add_component` 的组件类型时，更新同一动作的 `componentName`，保留 `actionId`、`clientRef`、位置及未提及配置，不生成 `form.convert_component`。目标类型仍取本地创建规则与本轮真实 `create` 授权交集；合并后的完整新增动作重新走目标组件配置、选项、命名、依赖和整批候选校验。目标需要真实选项或其他可补齐配置时继续原生业务澄清，越权、未知或不兼容配置明确阻断，不自动删属性。真实画布节点仍走独立转换动作及其澄清／入库／引用门禁；最终草稿仍需用户应用。本地回归不代表线上部署。
+
 受控IR结构错误不再只有笼统的“片段不符合当前组件的受控IR结构”：统一使用 `FORM_COMPONENT_IR_STRUCTURE_INVALID`（`ir-structure.v1`）记录 `source/path/reason`，续改中的已登记能力另带 `capability/planItemIndex`，已登记必需项缺失可带 `missingSlots`。已确定的新增工作项另带稳定 `itemId`、登记组件及可安全定位的属性键与中文名称，不回显字段标题。路径只保留本地固定结构键和数组下标，不记录未知键、字段标题、配置值或原始IR。联合分支全部失败时，仅能按已匹配的唯一冻结判别项定位具体错误，不能选“最接近”分支当作成功；无匹配和 `oneOf` 多匹配仍拒绝，未知配置继续使用原安全槽位诊断。线上原始被拒IR未在已提供流日志中，不能据本地复现断言其具体缺键；新诊断与真实模型行为须用新Run验证，现有ZIP及部署不会自动更新。
 
 2026-12-23 失败结果传播修复：静态串行处理在读取阶段输出或计算下一工作阶段前，先检查结果状态。Native Capability 返回失败且 `output=null` 时，原 `error_code`、摘要和诊断保留，沿用当前handler的中止语义，并附已有无业务内容 trace；不再因读取 `revisionIR` 等内部键触发 `NoneType` 次生异常而覆盖原错误。只有成功且输出为有效检查点对象才推进；成功但空输出或非法类型以 `component_serial_work_invalid` 中止，不重试已完成任务、不交付旧草稿或部分确认卡。续改失败不清除、应用或保存原草稿。Mock覆盖真实注册链生成五字段→不应用→只追加回访下拉六字段、原同轮增删五字段、失败空输出的字典／对象信封、编译拒绝重修后仍失败以及相邻阶段失败；不以本地Mock推断线上原始Native失败原因已修复，发包后仍需新Run核验。
@@ -419,7 +421,7 @@ Python校验真实序号、非空原因、独立性与新增范围，将问题�
 
 宿主可在每轮完整 `form_context.v2` 中附 `proposalDraft`，内容为用户当前编辑后的完整待确认提案（同一份唯一 `actions`，不是已应用画布）。生成时的 `snapshotFingerprint` 须原样保留；该指纹绑定完整快照、目标、revision、动态授权及节点策略，不绑定 requestId、当前选中项或最近应用标记，也不是安全凭证。旧包没有指纹的历史提案不能直接进入此确定性续改路径，需要重新生成；不补造指纹。
 
-需求分析显式选择 `base_proposal_id`，自动补齐原草稿所需规则。生成内部 `proposal.begin.slots.draft_revision={proposal_id,updates:[{action_id,payload}],remove_action_ids:[]}`；Python保留所有未修改动作，只按ID修改或移除建议，整批重新编译。续改 `form.add_component` 时，`payload` 是局部补丁：仅提交本次改变的顶层项或 `props` 项，Python合并到原动作，保留未提及的字段标题、数据库字段名称、配置、身份和位置；身份和类型冻结，明确调整位置时复验目标和顺序。其他动作仍按完整payload更新。新增建议须使用已授权动作与明确位置，不能以草稿clientRef充当真实节点。续改继承原模式及确认卡，`replace_empty_form` 仍限真实空表纯新增；不会写入画布或保存。最终保持唯一 `actions`，增加可选关联元数据 `baseProposalId`，不另造应用动作或SDK接口。该路径要求本轮真实双确认能力，复杂位置子集与尚未支持的草稿动作明确拒绝。
+需求分析显式选择 `base_proposal_id`，自动补齐原草稿所需规则。生成内部 `proposal.begin.slots.draft_revision={proposal_id,updates:[{action_id,payload}],remove_action_ids:[]}`；Python保留所有未修改动作，只按ID修改或移除建议，整批重新编译。续改 `form.add_component` 时，`payload` 是局部补丁：仅提交本次改变的顶层项或 `props` 项，Python合并到原动作，保留未提及的字段标题、数据库字段名称、配置、身份和位置。身份不可变；用户明确要求改变新增字段类型时可更新 `componentName`，按目标创建规则及宿主授权重新编译，不生成真实节点转换动作。明确调整位置时复验目标和顺序。其他动作仍按完整payload更新。新增建议须使用已授权动作与明确位置，不能以草稿clientRef充当真实节点。续改继承原模式及确认卡，`replace_empty_form` 仍限真实空表纯新增；不会写入画布或保存。最终保持唯一 `actions`，增加可选关联元数据 `baseProposalId`，不另造应用动作或SDK接口。该路径要求本轮真实双确认能力，复杂位置子集与尚未支持的草稿动作明确拒绝。
 
 `proposalId` 和截图中的 `proposal_id` 归一为**最近成功应用**标记；两者同时提供且不一致时拒绝。仅生成、编辑、勾选或续改不能更新应用标记。已经应用的提案不能再作为pending草稿。普通新请求可以忽略无关草稿；历史正文仅辅助理解，缺少完整材料不猜测动作。
 
