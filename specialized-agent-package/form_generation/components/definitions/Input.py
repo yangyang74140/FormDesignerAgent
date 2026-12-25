@@ -6,8 +6,8 @@ from typing import Any, Mapping
 from ..common import PropertyRule, boolean, enum, string
 from ..validation import reject, validate_schema
 from ._shared import text
-from ._shared.text import (EXECUTION_PROPERTIES, complete_property_plan, matches,
-                           normalize_copy, prepare_property_plan)
+from ._shared.text import (EXECUTION_PROPERTIES as TEXT_EXECUTION_PROPERTIES,
+                           complete_property_plan, matches, normalize_copy)
 from ._shared.display_formats import format_validation
 
 INPUT_FORMAT_OPTIONS = (
@@ -16,6 +16,11 @@ INPUT_FORMAT_OPTIONS = (
     ("postcode", "邮政编码"), ("idcard", "身份证号码"), ("email", "邮箱"),
 )
 INPUT_FORMATS = [value for value, _ in INPUT_FORMAT_OPTIONS]
+EXECUTION_PROPERTIES = {
+    **TEXT_EXECUTION_PROPERTIES,
+    "format": "formatValidation",
+    "formatMessage": "formatValidation",
+}
 FORMAT_VALIDATION_SCHEMA = {
     "type": "object",
     "properties": {
@@ -25,6 +30,37 @@ FORMAT_VALIDATION_SCHEMA = {
     "required": ["format"],
     "additionalProperties": False,
 }
+def prepare_property_plan(item, node):
+    text.prepare_property_plan(item, node)
+    if item["operation"] != "property_changes":
+        return
+
+    confirmed = item.get("confirmed", [])
+    leaf_values = {entry["property"]: entry["value"] for entry in confirmed
+                   if entry["property"] in {"format", "formatMessage"}}
+    requested = set(item.get("properties", [])) | set(leaf_values)
+    if not requested.intersection({"format", "formatMessage"}):
+        return
+
+    props = node.get("props", {}) if isinstance(node, Mapping) else {}
+    value = {"format": leaf_values.get("format", props.get("format", "none"))}
+    if "formatMessage" in leaf_values:
+        value["message"] = leaf_values["formatMessage"]
+    elif "formatMessage" in props:
+        value["message"] = props["formatMessage"]
+
+    item["properties"] = list(dict.fromkeys(
+        "formatValidation" if prop in {"format", "formatMessage"} else prop
+        for prop in item["properties"]
+    ))
+    item["confirmed"] = [entry for entry in confirmed
+                         if entry["property"] not in {"format", "formatMessage"}]
+    item["confirmed"].append({"property": "formatValidation", "value": value})
+    item["resolvedPlanProperties"] = list(dict.fromkeys([
+        *item.get("resolvedPlanProperties", []), "formatValidation"
+    ]))
+
+
 PROPERTIES = {
     **text.PROPERTIES,
     "allowClear": boolean(reset=False, has_reset=True, aliases=('清空按钮',), description='显示清除按钮设为 true，隐藏设为 false。修改开关不会立即清空字段值。', label="清除按钮"),

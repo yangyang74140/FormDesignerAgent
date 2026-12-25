@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "driver-ai-agent-development-docs": {
+      "type": "http",
+      "url": "http://192.168.0.150:8080/mcp/v1/agent-development/docs/",
+      "tools": [
+        "discover_by_need",
+        "list_capabilities",
+        "get_capability_detail",
+        "search_sdk",
+        "list_doc_sections",
+        "read_doc_sections"
+      ]
+    },
+    "driver-ai-agent-development-lifecycle": {
+      "type": "http",
+      "url": "http://192.168.0.150:8080/mcp/v1/agent-development/lifecycle/",
+      "headers": {
+        "Authorization": "Bearer ${DRIVER_AI_MANAGEMENT_TOKEN}"
+      },
+      "tools": ["*"]
+    }
+  }
+}

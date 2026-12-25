@@ -1,0 +1,27 @@
+{
+  "package_version": "1.0.0",
+  "mcp_protocol_version": "2026-07-28",
+  "docs_endpoint": "/mcp/v1/agent-development/docs/",
+  "lifecycle_endpoint": "/mcp/v1/agent-development/lifecycle/",
+  "cli_min_python": "3.11",
+  "package_scan_policy_version": "owned-package-v1",
+  "max_package_bytes": 52428800,
+  "max_file_count": 500,
+  "file_summaries": [
+    {
+      "path": "README.md",
+      "size_bytes": 2343,
+      "sha256": "228f4939cfeab2ae146a9568206515b9fce12d3ccdfb57c4e6051d036998b818"
+    },
+    {
+      "path": "SKILL.md",
+      "size_bytes": 1871,
+      "sha256": "3820deef8f009483540560b3607cd3a4e1ca2c95802f3c73d27a53eb60cf1b21"
+    },
+    {
+      "path": "agent_development_package_cli.py",
+      "size_bytes": 11924,
+      "sha256": "e32dde0e044754a1b71da00b56d7e10e1a4fb8231fa99ebc0e7d85cd37ccc5f6"
+    }
+  ]
+}
