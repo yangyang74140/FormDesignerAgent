@@ -235,7 +235,7 @@ class ChangeContractTests(unittest.TestCase):
     def test_published_examples_are_current_compiler_output(self):
         import json
         from pathlib import Path
-        root = Path(__file__).resolve().parents[2] / "doc"
+        root = Path(__file__).resolve().parents[1] / "doc"
         for prefix in ("form-change", "form-create", "property"):
             with self.subTest(prefix=prefix):
                 ctx = json.loads((root / (prefix + "-context.example.json")).read_text())

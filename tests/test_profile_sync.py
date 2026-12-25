@@ -6,7 +6,7 @@ import unittest
 
 from compiler_package import load_compiler_module
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("form_agent_profile_sync_tests", ROOT / "sync_component_contracts.py")
 SYNC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SYNC)

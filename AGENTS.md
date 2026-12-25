@@ -132,7 +132,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 | `specialized-agent-package/form_generation/` | 提案编排；`action_rules/` 管动作注册与校验，`components/` 管组件规则，`host.py` 读宿主能力 | 按职责修改；不要把组件规则重新集中到 proposal.py 或 properties.py |
 | `specialized-agent-package/form_generation/document_requirements.py` | 按平台原生解析证据建立文档／图片字段提取结构，并检查明确的不完整状态 | 调整文档材料接入、完整性与字段来源时读取；不实现文件解析器或扩大宿主能力 |
 | `specialized-agent-package/form_generation/components/definitions/` | 每个组件的同名属性文件；`InputTextArea.py` 对应 `Input.TextArea`；`_shared/` 放实际复用的族处理 | 组件专有属性与行为放在对应文件；公共文件保留在 components 根层，统一由 registry.py 注册；不为未实现的组件创建空定义 |
-| `specialized-agent-package/tests/` | 精简后的核心契约回归：动作协议、宿主能力/拒绝边界、确定性编译和少量工作流冒烟 | 默认只运行与改动直接相关的现有测试；不得为每个组件、历史缺陷或实现细节默认新建测试文件 |
+| `tests/` | 仓库根目录的核心契约回归：动作协议、宿主能力/拒绝边界、确定性编译和少量工作流冒烟 | 测试及 fixture 统一放在此处，不放回插件目录；默认只运行与改动直接相关的现有测试，不为每个组件、历史缺陷或实现细节默认新建测试文件 |
 | `doc/ai-chat-property-edit-integration.md` | 本项目维护的 Agent、ai-chat、设计器三端接入说明及待办 | 涉及跨端输出、确认、属性修改和应用回执时读取；历史待办不代表功能已部署 |
 | `doc/component-property-inventory.md` | 七类组件的属性、类型、默认值、复杂结构和宿主能力核验记录 | 设计属性动作或核对可写配置时读取；“建议”与“已实现”必须区分 |
 | `doc/property-context.example.json` | 属性场景的宿主输入示例 | 理解 context 时按需对照，不包含全部通用规则 |
@@ -192,7 +192,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - 不为单个组件重复复制同结构测试，不为 Prompt 文案、内部实现细节、一次性历史缺陷、重复 fixture 或已被上层契约覆盖的路径新增独立测试。
 - 判断是否核心的标准：删除该测试后，如果同一错误仍会被另一条核心测试稳定发现，则该测试通常不是核心测试。
 - 日常开发只运行与本次改动直接相关的最小测试集合，不默认执行全量 discover；完整核心套件仅在协议、编译器、宿主能力基线或发布前需要整体复验时手动运行。
-- `specialized-agent-package/tests/` 的 Python 测试与 fixture 总量原则上控制在约 8,000 行以内；超过前应先合并或删除重复测试，而不是继续追加。
+- 测试及 fixture 统一位于仓库根目录 `tests/`，与 `specialized-agent-package/` 上传源码分离，不在插件目录内新增测试。Python 测试与 fixture 总量原则上控制在约 8,000 行以内；超过前应先合并或删除重复测试，而不是继续追加。
 
 ## 6. 按任务阅读与验证
 

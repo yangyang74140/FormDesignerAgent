@@ -19,7 +19,7 @@ import zipfile
 from test_form_field_list import assert_action_draft
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "specialized-agent-package"
 SPEC = importlib.util.spec_from_file_location("form_agent_packaging", ROOT / "package_agent.py")
 PACKAGING = importlib.util.module_from_spec(SPEC)

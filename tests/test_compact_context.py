@@ -194,7 +194,7 @@ class CompactContextTests(unittest.TestCase):
 
 
     def test_generated_contracts_are_reproducible_and_detect_tampering(self):
-        path = Path(__file__).resolve().parents[2] / "sync_component_contracts.py"
+        path = Path(__file__).resolve().parents[1] / "sync_component_contracts.py"
         spec = importlib.util.spec_from_file_location("contract_sync_test", path)
         sync = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(sync)
@@ -348,7 +348,7 @@ class CompactContextTests(unittest.TestCase):
 class RealDemandPipelineTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[1] / "specialized-agent-package"
         name = "real_demand_pipeline_tests"
         package = ModuleType(name)
         package.__path__ = [str(root)]

@@ -703,7 +703,7 @@ PC Flow 通过 `form.update_form_config` 支持真实容器面板的11项语义�
 
 ## 已有画布追加与最新列表
 
-宿主每轮发送最新 `currentSchema` 和 `target.revision`，不能只发送上轮新增字段。以 `tests/fixtures/student-form-data.json` 为例，现有字段为姓名、学号、性别、出生日期、班级、联系电话、备注：
+宿主每轮发送最新 `currentSchema` 和 `target.revision`，不能只发送上轮新增字段。以仓库根目录的 `tests/fixtures/student-form-data.json` 为例（不随插件上传），现有字段为姓名、学号、性别、出生日期、班级、联系电话、备注：
 
 - “追加监护人和监护人电话”：输入 IR 使用 `form_fields + append` 并省略定位 target；默认插入到最后一个 `componentCategory=field` 的组件之后，缺省 category 视为字段。编译后的新增动作有明确 root index；末尾若有非字段组件，新增字段插入到它之前。
 - “在学号后新增监护人和监护人电话”：模型从当前快照定位学号，也可将原样标签交给编译器唯一匹配；编译器按顺序生成 root 下标 `2`、`3` 的新增动作，避免多个字段在同一锚点后插入时顺序颠倒。
@@ -928,7 +928,7 @@ ready、有效契约、匹配 kind、注册组件与当前业务白名单必须�
 
 `bootstrap.py` 使用 `from .agent_definition import register_agent`，由平台在固定 Revision 包命名空间中加载；包内模块全部使用相对导入，不手动注册全局模块或改写 `sys.path`。入口应通过平台包加载器导入，不能作为独立脚本执行。
 
-上传 ZIP 根目录包含 `manifest.yaml`、`bootstrap.py`、`agent_definition.py`、`README.md`、`form_generation/` 及 `specs/`；递归包含动作和组件子包源码、业务规范。发布包不包含 `tests/`、测试数据、`__pycache__/` 或隐藏文件；测试在源码目录运行。升级保持原 `agent_key`、`plugin_key`，提升包版本，通过“更新代码包”上传并重新校验发布。
+上传 ZIP 根目录包含 `manifest.yaml`、`bootstrap.py`、`agent_definition.py`、`README.md`、`form_generation/` 及 `specs/`；递归包含动作和组件子包源码、业务规范。测试及 fixture 统一位于仓库根目录 `tests/`，不放在插件目录内。发布包不包含测试、测试数据、`__pycache__/` 或隐藏文件；现有打包脚本原本就排除测试，迁移主要避免手动压缩插件目录时误带测试，不额外缩小脚本生成的 ZIP。升级保持原 `agent_key`、`plugin_key`，提升包版本，通过“更新代码包”上传并重新校验发布。
 
 请使用仓库根目录的 `python3 -B package_agent.py` 生成上传包。脚本只按 `manifest.yaml` 的版本进行普通 DEFLATE 压缩，并核对 ZIP 内是未加密的 UTF-8 原文、内容与读入文件一致；不会修改源文件。原文读取、压缩或核对失败时保留旧 ZIP。脚本不运行测试，不检查测试缓存、Python 语法、相对导入、全仓库指纹或 ZIP 体积，不调用 7-Zip；`--output /tmp/form-agent.zip` 可指定产物。测试及上传验收由用户手动执行，打包成功不代表测试通过、平台接受该体积或已经部署。
 
@@ -938,15 +938,16 @@ ready、有效契约、匹配 kind、注册组件与当前业务白名单必须�
 
 本地仅维护精简核心回归，保护公开动作契约、宿主能力/拒绝边界、确定性编译和少量工作流冒烟。日常开发不要默认跑全量测试，也不要为每个组件或缺陷新建测试文件；优先运行与改动直接相关的已有测试，例如：
 
+以下命令均从仓库根目录执行，测试及 fixture 位于该目录下的 `tests/`：
+
 ```sh
-cd specialized-agent-package/tests
-python3 -B -m unittest test_change_contract test_capability_refusal -q
+PYTHONPATH=tests python3 -B -m unittest test_change_contract test_capability_refusal -q
 ```
 
 需要整体复验核心套件时再手动执行：
 
 ```sh
-python3 -B -m unittest discover -s specialized-agent-package/tests -q
+python3 -B -m unittest discover -s tests -q
 ```
 
 新增测试必须保护跨组件公共契约、关键权限/安全边界、确定性编译结果或不可由现有核心测试覆盖的高风险回归；Prompt 文案、内部实现细节、单组件重复场景、一次性历史缺陷和重复 fixture 不单独建测试。核心测试与 fixture 的 Python 总量原则上控制在约 8,000 行以内，超过前先合并或删除重复覆盖。

@@ -322,25 +322,21 @@
 
 ### 8.2 命令
 
-以下命令均从本仓库根目录运行。先选择覆盖改动的实际测试文件，可用同一个 pattern 或多个测试模块组合；例如修改属性规则与宿主兼容时：
+测试及 fixture 位于仓库根目录 `tests/`，不放在 `specialized-agent-package/` 内。以下命令均从本仓库根目录运行。先选择覆盖改动的现有核心测试，不默认为每个组件新建测试文件；例如修改属性规则与宿主兼容时：
 
 ```bash
-PYTHONPATH=specialized-agent-package/tests python3 -B -m unittest test_properties test_host_property_compatibility -q
+PYTHONPATH=tests python3 -B -m unittest test_properties test_host_property_compatibility -q
 ```
 
-名称映射与模型输入受影响时，从现有 `test_property_labels`、`test_modes`、`test_output_preview` 中选择相关模块；知识说明受影响时选择 `test_component_reference`。例如同时修改名称与说明：
+修改端与布局时选择 `test_modes`；涉及字段生成、统一变更或原始动作时选择 `test_form_field_list`、`test_change_contract` 或 `test_form_proposal`；注册与输出通道选择 `test_output_preview`。以上仅是当前测试入口导航，不表示跑完它们就覆盖全部组件；来源核对仍需完成，持久用例按 `AGENTS.md` 的核心测试准入规则维护，不恢复已删除的逐组件专项文件。
+
+日常只运行与改动相关的最小集合。共用规则、能力基线或多条编译路径受到影响、确需整体复验时，再手动运行现有完整核心回归：
 
 ```bash
-PYTHONPATH=specialized-agent-package/tests python3 -B -m unittest test_property_labels test_component_reference -q
+python3 -B -m unittest discover -s tests -q
 ```
 
-以上名称仅是当前测试入口导航，不表示跑完它们就覆盖全部组件。新增规则仍需补来源清单与本次路径对应的用例。修改端与布局时选择 `test_modes.py`；涉及字段生成、统一变更或原始动作时选择对应编译测试，不能只运行上面的属性测试。共用规则、组件登记／导入或多条编译路径受到影响时，运行现有完整 Agent 回归：
-
-```bash
-python3 -B -m unittest discover -s specialized-agent-package/tests -q
-```
-
-只有需要交付上传插件时才运行打包，它会先执行测试并验证源码与导入完整性，随后生成 ZIP：
+只有需要交付上传插件时才运行打包；它仅压缩运行源码及规范并核对未加密原文，不运行测试或语法／导入检查：
 
 ```bash
 python3 -B package_agent.py

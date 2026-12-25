@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[1] / "specialized-agent-package"
         package_name = "form_preview_test_package"
         package = ModuleType(package_name)
         package.__path__ = [str(root)]
@@ -89,7 +89,7 @@ class OutputPreviewTests(unittest.IsolatedAsyncioTestCase):
 
 
     def test_bootstrap_uses_revision_package_relative_import(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[1] / "specialized-agent-package"
         from importlib import import_module
 
         for package_name in ("form_revision_a", "form_revision_b"):
