@@ -55,6 +55,42 @@ def range_panel_values(value: Mapping[str, Any]) -> dict[str, Any]:
     return values
 
 
+def numeric_range_from_panel_values(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert panel leaf values into the compound numericRange value."""
+    result = {}
+    nested = values.get("numericRange")
+    if nested is not None:
+        if not isinstance(nested, Mapping):
+            raise ValueError("numericRange 必须是对象。")
+        result = {bound: dict(side) for bound, side in nested.items()}
+
+    for bound in ("min", "max"):
+        enable_key = bound + "Enable"
+        message_key = bound + "Message"
+        has_leaf = any(key in values for key in (enable_key, bound, message_key))
+        if not has_leaf:
+            continue
+        enabled = values.get(enable_key, bound in values or message_key in values)
+        if enabled is False:
+            if bound in values or message_key in values or bound in result:
+                raise ValueError(f"{bound}范围已关闭，不能同时提供边界值或提示。")
+            continue
+        side = result.get(bound, {})
+        if not isinstance(side, Mapping):
+            raise ValueError(f"{bound}范围必须是对象。")
+        side = dict(side)
+        if bound in values:
+            if "value" in side and side["value"] != values[bound]:
+                raise ValueError(f"{bound}范围存在冲突的明确值。")
+            side["value"] = values[bound]
+        if message_key in values:
+            if "message" in side and side["message"] != values[message_key]:
+                raise ValueError(f"{bound}范围存在冲突的提示内容。")
+            side["message"] = values[message_key]
+        result[bound] = side
+    return result
+
+
 def snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
     props = node.get("props", {})
     if prop == "defaultValue":

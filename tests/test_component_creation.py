@@ -10,6 +10,7 @@ C = load_compiler_module('creation')
 P = load_compiler_module('proposal')
 M = load_compiler_module('model_context')
 F = load_compiler_module('field_clarification')
+W = load_compiler_module('component_workflow')
 
 
 def context_for(component):
@@ -38,6 +39,36 @@ def raw(component, props, context):
 
 
 class ComponentCreationTests(unittest.TestCase):
+    def test_number_picker_range_leaves_compile_as_one_creation_property(self):
+        item = {
+            "operation": "create",
+            "component_name": "NumberPicker",
+            "properties": ["minEnable", "min", "maxEnable", "max"],
+            "confirmed": [
+                {"property": "minEnable", "value": True},
+                {"property": "min", "value": 5},
+                {"property": "maxEnable", "value": True},
+                {"property": "max", "value": 30},
+            ],
+        }
+        W._group_item_properties(item)
+        self.assertEqual(item["properties"], ["numericRange"])
+        self.assertEqual(item["confirmed"], [{
+            "property": "numericRange",
+            "value": {"min": {"value": 5}, "max": {"value": 30}},
+        }])
+
+    def test_number_picker_creation_fragment_normalizes_range_leaves(self):
+        item = {"operation": "create", "component_name": "NumberPicker"}
+        slots = {"properties": {
+            "minEnable": True, "min": 5, "maxEnable": True, "max": 30,
+        }}
+        schema = {"properties": {"properties": {"properties": {"numericRange": {}}}}}
+        W._normalize_creation_slots(slots, item, schema)
+        self.assertEqual(slots, {"properties": {
+            "numericRange": {"min": {"value": 5}, "max": {"value": 30}},
+        }})
+
     def test_all_33_minimum_creation_paths_and_snapshot_preservation(self):
         self.assertEqual(len(C.STATIC_PROPERTIES), 33)
         for component in C.STATIC_PROPERTIES:

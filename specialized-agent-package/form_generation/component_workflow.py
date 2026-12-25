@@ -9,7 +9,11 @@ import re
 
 from .components import COMPONENT_ALIASES, COMPONENT_LABELS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from .components.definitions._shared.choice import resolve_default_option
-from .components.definitions.NumberPicker import RANGE_PANEL_PROPERTIES, range_panel_values
+from .components.definitions.NumberPicker import (
+    RANGE_PANEL_PROPERTIES,
+    numeric_range_from_panel_values,
+    range_panel_values,
+)
 from .components.validation import Rejected, validate_schema
 from .creation import creation_availability, requires_name
 from .field_conflicts import resolve_creations, resolve_custom, resolve_revision, set_entries
@@ -690,6 +694,7 @@ def _same_requirement_value(left, right):
 
 def _known_values(item):
     values = {}
+    numeric_range_values = {}
     for entry in item.get("confirmed", []):
         source_prop = entry["property"]
         prop = _item_property(item, source_prop)
@@ -699,12 +704,21 @@ def _known_values(item):
                 value = _creation_mapped_value(value, ["format"])
             elif source_prop == "formatMessage":
                 value = _creation_mapped_value(value, ["message"])
+        if item["operation"] == "create" and item.get("component_name") == "NumberPicker":
+            if prop in RANGE_PANEL_PROPERTIES or prop == "numericRange":
+                numeric_range_values[prop] = (
+                    _merge_creation_values(numeric_range_values[prop], value)
+                    if prop in numeric_range_values else deepcopy(value)
+                )
+                continue
         if prop in values:
             if item["operation"] == "create":
                 value = _merge_creation_values(values[prop], value)
             elif not _same_requirement_value(values[prop], value):
                 raise ValueError("同一配置存在冲突的明确值。")
         values[prop] = deepcopy(value)
+    if numeric_range_values:
+        values["numericRange"] = numeric_range_from_panel_values(numeric_range_values)
     return values
 
 
@@ -832,7 +846,7 @@ def _group_item_properties(item, *, defer_unknown=False, host=None):
     known = _known_values(item)
     item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
     props = [*item["properties"], *known]
-    if _number_range_edit(item):
+    if component == "NumberPicker":
         props = ["numericRange" if prop in RANGE_PANEL_PROPERTIES else prop for prop in props]
     item["properties"] = list(dict.fromkeys(props))
     if item["operation"] == "create" and item.get("component_name") in PROPERTY_COMPONENTS:
@@ -2335,6 +2349,16 @@ def _normalize_creation_slots(slots, item, schema):
     declared = schema.get("properties", {})
     semantic = declared.get("properties", {}).get("properties", {})
     raw = declared.get("props", {}).get("properties", {})
+    if (item.get("component_name") == "NumberPicker" and "numericRange" in semantic
+            and isinstance(slots.get("properties"), dict)):
+        properties = slots["properties"]
+        range_values = {key: properties[key] for key in ("numericRange", *RANGE_PANEL_PROPERTIES)
+                        if key in properties}
+        if range_values:
+            normalized = numeric_range_from_panel_values(range_values)
+            for key in range_values:
+                properties.pop(key, None)
+            properties["numericRange"] = normalized
     destinations = {prop: ("", prop) for prop in BASIC_PROPERTIES if prop in declared}
     destinations.update({prop: ("properties", prop) for prop in semantic})
     for key in raw:
