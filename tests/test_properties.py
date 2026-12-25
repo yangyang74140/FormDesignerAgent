@@ -170,6 +170,18 @@ class PropertyTests(unittest.TestCase):
         for value in ({"mode": "custom", "value": "0"}, {"mode": "custom", "value": True}, {"mode": "formula", "value": "1+1"}):
             self.rejected(run([change("defaultValue", value)], context))
 
+    def test_upload_file_type_aliases_normalize_to_extensions(self):
+        rules = COMPONENT_RULES.get_component_rules("Upload")
+        for value in ("PDF", "pdf", "*.pdf", "application/pdf"):
+            with self.subTest(value=value):
+                self.assertEqual(rules.normalize_requirement_value("customAllowedTypes", value), ".pdf")
+        self.assertEqual(
+            rules.normalize_requirement_value("customAllowedTypes", "application/pdf,*.DOCX"),
+            ".pdf,.docx",
+        )
+        with self.assertRaises(Exception):
+            rules.normalize_requirement_value("customAllowedTypes", "image/*")
+
     def test_input_component_registers_and_validates_all_text_rules(self):
         rules = COMPONENT_RULES.get_component_rules("Input")
         names = COMPONENT_RULES.property_names("Input")

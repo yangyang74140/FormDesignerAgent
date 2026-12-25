@@ -111,6 +111,9 @@ class ComponentRules:
     def normalize_requirement_value(self, prop: str, value: Any) -> Any:
         """Normalize internal requirement content, never broaden executable value schemas."""
         prop = self.canonical_property(prop)
+        normalize = getattr(self._definition, "normalize_requirement_value", None)
+        if normalize:
+            return deepcopy(normalize(prop, value))
         rule = self._properties.get(prop)
         if rule and prop == "defaultValue" and rule.default_content_schema:
             try:

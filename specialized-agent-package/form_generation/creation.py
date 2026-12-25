@@ -238,6 +238,7 @@ def validate_creation_properties(component, basic, values, context, *, field=Non
                 raise CapabilityUnavailable("PROPERTY_CONFLICT", "同一属性不能通过不同名称重复配置。")
             definition = definitions.get(prop)
             schema = validate_creation_definition(component, prop, definition, context)
+            value = rules.normalize_requirement_value(prop, value)
             validate_schema(value, schema)
             intrinsic = rules.intrinsic_schema(prop)
             if intrinsic:

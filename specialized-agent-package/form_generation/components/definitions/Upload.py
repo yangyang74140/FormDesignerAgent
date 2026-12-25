@@ -21,6 +21,26 @@ DISPLAY_ACTIONS = (
 )
 DISPLAY_FIELDS = (("uploader", "附件上传人"), ("uploadTime", "上传时间"), ("fileSize", "附件大小"))
 DISPLAY_DEFAULT = {"hiddenActions": [], "visibleFields": ["uploader", "uploadTime", "fileSize"], "showAttachmentTip": True}
+_UPLOAD_TYPE_ALIASES = {
+    "pdf": (".pdf",), "application/pdf": (".pdf",),
+    "doc": (".doc",), "application/msword": (".doc",),
+    "docx": (".docx",), "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (".docx",),
+    "xls": (".xls",), "application/vnd.ms-excel": (".xls",),
+    "xlsx": (".xlsx",), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (".xlsx",),
+    "ppt": (".ppt",), "application/vnd.ms-powerpoint": (".ppt",),
+    "pptx": (".pptx",), "application/vnd.openxmlformats-officedocument.presentationml.presentation": (".pptx",),
+    "txt": (".txt",), "text/plain": (".txt",),
+    "csv": (".csv",), "text/csv": (".csv",),
+    "zip": (".zip",), "application/zip": (".zip",),
+    "rar": (".rar",), "application/vnd.rar": (".rar",),
+    "7z": (".7z",), "application/x-7z-compressed": (".7z",),
+    "jpg": (".jpg",), "jpeg": (".jpeg",), "image/jpeg": (".jpg",),
+    "png": (".png",), "image/png": (".png",),
+    "gif": (".gif",), "image/gif": (".gif",),
+    "webp": (".webp",), "image/webp": (".webp",),
+    "mp4": (".mp4",), "video/mp4": (".mp4",),
+    "mp3": (".mp3",), "audio/mpeg": (".mp3",),
+}
 DISPLAY_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
@@ -59,7 +79,18 @@ def _deferred(prop: str) -> None:
 
 def _extensions(value: Any) -> str:
     validate_schema(value, {"type": "string"})
-    tokens = [token.lower() for token in re.split(r"[,，\s]+", value.strip()) if token]
+    tokens = []
+    for raw in re.split(r"[,，\s]+", value.strip()):
+        if not raw:
+            continue
+        token = raw.lower()
+        alias = _UPLOAD_TYPE_ALIASES.get(token)
+        if alias is None and token.startswith("*."):
+            alias = _UPLOAD_TYPE_ALIASES.get(token[2:])
+        if alias is not None:
+            tokens.extend(alias)
+        else:
+            tokens.append(token)
     if any(not re.fullmatch(r"\.[a-z0-9]+(?:[._-][a-z0-9]+)*", token) for token in tokens):
         reject("INVALID_UPLOAD_FORMAT", "自定义格式必须是带点的文件扩展名；不接受MIME、通配符、路径或任意代码。")
     return ",".join(dict.fromkeys(tokens))
@@ -76,6 +107,10 @@ def clear(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
 
 def normalize_set(node: Mapping[str, Any], prop: str, value: Any) -> Any:
     _deferred(prop)
+    return _extensions(value) if prop == "customAllowedTypes" else value
+
+
+def normalize_requirement_value(prop: str, value: Any) -> Any:
     return _extensions(value) if prop == "customAllowedTypes" else value
 
 
