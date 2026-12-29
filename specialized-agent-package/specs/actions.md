@@ -316,6 +316,32 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 保留 `form.apply_property_change` 和独立 `form.undo_property_transaction` 名称及既有语义，放在顶层 actions。属性 rule/linkage 暂不支持，不生成动作。它们不借通用动作路径绕过属性授权。修改动作的新值只在 payload，原状态只在 preconditions.before，不返回 after。set/copy 带 value；clear/unset/reset 不带 value。专用撤销要求见[属性规则](./properties.md)。
 
+### 已有单行文本关联字段
+
+本轮仅PC Flow已有Input的 `form.apply_property_change`，property为`relatedField`，operation为set或clear，handler为`related-field.v1`。set／改绑值如下；没有新动作、第二套目录载荷或整包props旁路：
+
+```json
+{
+  "nodeId": "真实目标节点",
+  "componentName": "Input",
+  "property": "relatedField",
+  "operation": "set",
+  "value": {
+    "sourceNodeId": "真实来源节点",
+    "relatedType": "person",
+    "componentName": "Input",
+    "relatedFieldId": "真实目录字段",
+    "label": "真实字段名称"
+  }
+}
+```
+
+relatedType仅form/document/process/person/department；form来源另携真实`relatedFormId`，其他类型不得夹带。sourceNodeId／relatedFormId／relatedFieldId最多200字符，label最多1000字符，均非空字符串，与正式宿主定义一致；value拒绝额外键。身份不由模型生成，label仅来自真实目录。clear不带value，删除局部绑定和该目标根级relatedFields映射，不写null／空对象；before仍仅在`preconditions.before`保留真实局部存在性和值。
+
+设置先经两轮原生“问题澄清”，分别固定当前画布来源和接口目录字段；普通网络context伪造目录不授予编译权限。来源身份、关联表单、目录、明确要求、节点显式锁、端／布局、动作及操作授权均独立校验。同批删除或改写／重建来源不能沿用旧目录，不按类型重新绑定；纯移动保留来源身份。新增关联、copy/reset/unset和其他组件仍不开放。
+
+宿主Apply须重新读取真实目录、复验before和revision，在候选副本中原子更新局部绑定与根级`schema.props.relatedFields`，改绑清除旧目标映射并保留其他目标，旧来源歧义拒绝。点击确认、一步撤销和保存分离不变。候选失效、目录不可用或不完整、明确冲突返回无动作诊断，不静默交付部分绑定。详见[文本规则](./components/text.md#选择关联表单字段首期接入)及[三端接入](../../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入)。
+
 ## 引导确认（非执行产物）
 
 默认使用表单业务域，生成／创建／新增的动词不改变领域，“学生表”等按表单理解。澄清只围绕本次表单的业务用途、表单项、名称／描述、校验、选项、组件、分组、布局或提交后联动等缺失信息，不问 MySQL、SQL 建表、Markdown 表格、Excel/CSV 或输出文件格式，不重复已明确要求。业务方向不是新能力白名单：未支持配置须明确说明限制，不能通过追问暗示可执行。表单专属路由、提示约束和线上验证边界见 [默认表单业务域](../README.md#默认表单业务域1235)；该变更不新增动作、IR 槽位、卡片或平台事件。

@@ -25,7 +25,7 @@
 | allowClear | 布尔，单行专有 | 默认 false；clear/reset 关闭；仅编辑输入框提供清除按钮 |
 | showLimitHint、textMaxLength | textLengthLimit 复合语义；本地另登记同名布尔／有限数值叶子 | 默认 false／200；面板阈值至少 1，无额外整数限制；叶子 textMaxLength 依赖 showLimitHint=true。实际宿主只开放复合语义且阈值须正整数 |
 | enableQuickCopy、enableLinkParser | 同名布尔 | 默认 false；clear/reset 关闭；复制／链接解析只在相应只读、查看路径消费，不改变编辑输入值 |
-| relatedField | 宿主有界结构 | 需要专用 handler、远程元数据及节点绑定／表单 relatedFields 同步；当前 AI 宿主未注册，不开放 |
+| relatedField | 有界来源身份与真实字段结构 | 本轮仅 PC Flow 已有 Input 的 set／改绑／clear，专用 `related-field.v1`、真实目录和原子双写；两轮原生澄清，详见下节。新增及 copy/reset/unset 不开放 |
 | isUnique、uniqueMessage | 布尔／字符串，单行专有 | 模板 false／提示未存储；配置不要求查重服务。指定本地宿主 isUnique 支持 set/reset，reset 写 false 并保留提示；uniqueMessage 支持 set/clear/reset，清空／重置写空串，修改依赖最终 isUnique=true。同批启用时生成动作依赖，仍需本轮目录及节点授权 |
 | format、formatMessage | 枚举／字符串，单行专有；实际宿主通过 formatValidation 成组修改 | 默认 none／提示未存储；format clear/reset 为 none；单独 formatMessage 依赖最终 format!=none，面板未声明提示长度上限 |
 
@@ -38,6 +38,19 @@
 - `formatValidation` 是已有 AI 目录的复合语义，不是普通面板键。set/copy 使用 `{format,message?}`，message 最多 200 字符，未知键拒绝；缺少 message 时删除旧 formatMessage，不能自动复制旧提示。`format=none` 可保留显式 message 作为不生效的存储配置，与宿主 schema 一致。clear/reset 写 none 并删除提示；unset 拒绝。所有写入需要有界 schema 和专用 handler，不创建任意 rules 数组。
 - 共享运行时优先使用 `validation.pattern`，缺省再取 `props.pattern`，已有自定义正则会遮蔽内置 format。当前宿主格式处理器对 pattern 冲突整体拒绝，clear/reset 也不绕过；本地复合格式路径同样拒绝非空 pattern。单独 format/formatMessage 的本地候选校验也阻止启用被遮蔽的内置格式。
 - 唯一性属性配置与运行时校验分离。Agent 仅配置 isUnique 和 uniqueMessage，不要求 serviceAvailable，不调用查重接口；重复判定和提示展示由表单设计器项目负责。当前 PC／移动共享运行时没有执行查重，不能声称配置应用后已验证值唯一性或后端约束生效，也不在 Agent 中用客户端数组扫描替代服务。关联字段、公式、独立规则和联动仍不能因面板存在而获得 Agent 授权。
+
+### 选择关联表单字段首期接入
+
+本轮只恢复 **PC Flow 已有 Input 的设置、改绑和clear解除**，不恢复其他组件、创建关联、copy/reset/unset或公式。公共来源与目录逻辑位于 `form_generation/related_fields.py`，Input 只登记自身规则，不在编排器复制组件属性。每轮仍需真实属性目录、专用 `related-field.v1`、操作、节点写入和显式锁校验；保存／入库本身不锁此配置。
+
+1. 第一轮使用原生“问题澄清”选择当前完整画布上的真实关联来源：AssociateForm、AssociateDocument、AssociateProcess、PersonSelect或DepartmentSelect，分别对应form/document/process/person/department。排除目标自身和子表单内来源；同类型多个来源按nodeId区分，不按类型选首个，关联表单须已配置外部表单身份。
+2. 选定后通过公开HTTP门面读取固定 `POST /api/intellidraw/v1/form/designer/get/getType`，参数 `type:"Input"`、relatedType，以及关联表单所需formId；只读配置目录，不调用业务记录接口。外部formId按 `props.associateForm.formId/id`、`props.formId/id/dataFormId/bindFormId` 首个非null原值核验，仅非空字符串或有限安全整数，trim后最多200字符；空白、布尔、对象或非法数字不回退后备ID。第二轮沿用原生卡片选择真实字段，不把目录塞进澄清答案、不恢复已撤回的搜索／分页或组合选择器。
+
+   目录key按 `fieldKey/fieldName/dbName/dataKey/dataIndex/id/key/value` 的首个非null原值读取，字符串保留前导零及原串，数字仅有限安全整数，不合法不fallback。标签按 `label/title/name/fieldTitle`（含已登记中文对象标签）再回退key；原序深度优先以 ` / ` 保留路径，有key父项可选，无key仅作分组，不从未知disabled/selectable字段推导权限。响应提取与宿主同源：`d=response.data ?? response`，`v`为对象d（否则空对象），`n`为对象v.data（否则空对象），依次取 `[d,v.list,v.records,v.items,v.data,n.list,n.records]` 中第一个数组，不合并其他列表、不递归猜包装。逐一检查response、d、n的完整性与成功状态；`complete=false`、truncated／hasMore／hasNext为true、nextCursor不是缺失／null／空串（包括0和false）均拒绝。total若存在须为有限安全非负整数，且等于所选原始顶层数组长度而不是展平数。信封缺失、无身份叶子及非法树拒绝，不截断候选。
+3. 受控set值仅含 `sourceNodeId`、`relatedType`、`componentName:"Input"`、`relatedFieldId`，以及适用的 `relatedFormId` 和来自目录的 `label`；各身份字符串最多200字符，label最多1000字符，与真实宿主执行定义一致，拒绝额外键。来源或字段不存在、身份重复、类型／外部表单改变、目录失败／不完整、与已明确要求冲突均阻断，不猜ID、截断或静默换源。
+4. 来源、真实目录和第二轮问题由当前Run内部检查点冻结，暂停恢复不重跑已完成模型、不重复取目录；快照、授权、revision或业务基址变化即失效。网络context里的同名目录不能成为可信证据；普通文本恢复草稿须重新读取和确认，不继承旧远程授权。认证仅在真实HTTP调用时读取，不进入模型、检查点或提案。
+5. 最终仍是一条 `form.apply_property_change`，before为局部原状态，set新值仅在payload.value；clear不带value，删除局部绑定和该目标根映射，不能写null或空对象。Agent完整候选与宿主Apply均按来源name保存根 `schema.props.relatedFields`，目标条目使用relatedComponentName=目标name、componentType=Input、目标标题label、relatedType、relatedFieldId及当前宿主formId（不是外部relatedFormId）。改绑先移除唯一旧目标再追加，保留其他目标、未知无关数据及legacy单对象。所选来源的剩余映射仅接受对象或纯对象数组，primitive或混合数组不能安全追加时拒绝，不覆盖未知数据；clear仍保留无关primitive映射。多条目标占用拒绝；缺局部但唯一根残留的clear仍清理，无局部及根变化才no_change。旧局部自有sourceNodeId时不fallback；否则以唯一一致根映射解析或在无根时仅接受唯一同类来源，歧义／失效／循环拒绝。宿主Apply独立重读真实目录、复验并一次提交，两端不依赖提案携带的目录授权。
+6. ai-chat原三列差异表用 `related-field` 展示描述投影中文来源及字段名称，旧绑定缺身份／标签如实说明，执行载荷不变。用户仍须点击应用，原子提交、一步撤销与独立保存不变。Agent本地生成与宿主真实应用、平台HTTP和模型、网关装配及部署分别验收；当前源码不证明已部署。
 
 ## 端、布局和运行时差异
 
@@ -52,7 +65,7 @@
 
 ## 本地规则与真实宿主目录
 
-当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。2026-11-30 补入仅 Input PC Flow 的 readOnlyDisplay（布尔、default=false、scalar.v1、set/reset），context 从真实目录自动导出节点 allowedProperties 和 resolvedProperties。同日修复 Input PC Flow 的自定义标题接入：enableCustomTitle 为布尔，默认 false，支持 set/reset；customTitle 为最多 50 字符的字符串，默认空串，支持 set/clear/reset。两者复用 scalar.v1，文字修改须满足最终 enableCustomTitle=true，允许同批开启并填写；关闭开关保留已有文字。context 导出真实存储状态和节点授权，Agent 为同批文字动作生成开关依赖。其他组件、布局和端不因此开放。同次按用户确认的职责边界补入 Input PC Flow 的 isUnique/uniqueMessage 配置，复用 scalar.v1；开关与提示操作、最终条件见上表，配置无需查重服务。仍未开放 relatedField，也未单独开放 showLimitHint/textMaxLength、format/formatMessage。缺少本轮目录或节点授权时必须返回 unsupported，不合成授权、不输出部分成功。
+当前 `property-engine-catalog.ts` 对 Input 提供公共标题／描述／权限／布局语义，以及 placeholder、defaultValue、textLengthLimit、enableQuickCopy、enableLinkParser、allowClear、formatValidation。2026-11-30 补入仅 Input PC Flow 的 readOnlyDisplay（布尔、default=false、scalar.v1、set/reset），context 从真实目录自动导出节点 allowedProperties 和 resolvedProperties。同日修复 Input PC Flow 的自定义标题接入：enableCustomTitle 为布尔，默认 false，支持 set/reset；customTitle 为最多 50 字符的字符串，默认空串，支持 set/clear/reset。两者复用 scalar.v1，文字修改须满足最终 enableCustomTitle=true，允许同批开启并填写；关闭开关保留已有文字。context 导出真实存储状态和节点授权，Agent 为同批文字动作生成开关依赖。其他组件、布局和端不因此开放。同次按用户确认的职责边界补入 Input PC Flow 的 isUnique/uniqueMessage 配置，复用 scalar.v1；开关与提示操作、最终条件见上表，配置无需查重服务。上述历史接入不含 relatedField；本轮按下节仅恢复已有 Input 的设置／改绑／解除，不单独开放 showLimitHint/textMaxLength、format/formatMessage。缺少本轮目录或节点授权时必须返回 unsupported，不合成授权、不输出部分成功。
 
 ai-chat 的现有“配置项／变更前／变更后”表格对 Input 与 Input.TextArea 的 readOnlyDisplay 布尔值显示“显示输入框／显示文本”，未存储仍显示“未设置”，reset 等操作沿用操作文字；执行值保持布尔，不增加编辑器或展示专用 payload。此次不扩展其他组件的宿主能力、查询卡或新增字段七槽位。Agent 的属性查询仍需额外 readable/query 授权，不能因宿主存在有效快照就推定可输出查询卡。本地集成与发布状态见[三端接入说明](../../../doc/ai-chat-property-edit-integration.md#2026-11-30-input-只读显示接入)。
 

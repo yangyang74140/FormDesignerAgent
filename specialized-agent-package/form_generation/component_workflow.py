@@ -137,6 +137,9 @@ _PLANNING_CAPABILITY_RULE = (
     "components[].create是与新增菜单同源的本轮基础创建状态；supported=true表示可沿受控新增路径继续，"
     "不能因画布没有该组件、已有属性未授权或没有原始form.add_component菜单而声称平台缺少它。"
     "supported=false时保留code/reason，能力版本或完整快照错误不能改说某个组件不存在；属性和值仍逐项校验。"
+    "已有Input的relatedField首期支持设置/改绑和解除：properties列relatedField，related_field_operation标set或clear；"
+    "设置/改绑由Python按两轮原生问题澄清选择真实来源和接口字段，confirmed不猜测来源或字段标识；"
+    "解除不提供value。不因缺少第二轮目录就判能力不支持；新增、复制、其他组件及其他接口暂缓仍不开放。"
     "动作未授权、已入库或非法绑定的转换、显式锁、引用、端/布局、接口暂缓及材料完整性仍不能放宽。"
 )
 _CONVERSION_WORK_RULE = (
@@ -172,6 +175,8 @@ _ITEM_SCHEMA = {"type": "object", "additionalProperties": False,
         "properties": {"type": "array", "maxItems": 64, "uniqueItems": True,
                        "items": {"type": "string", "minLength": 1}},
         "capability": {"type": "string", "minLength": 1},
+        "related_field_operation": {"enum": ["set", "clear"], "description":
+            "仅已有Input.relatedField：设置/改绑为set，解除关联为clear。set由Python两轮问题澄清及真实HTTP目录读取填值，不在confirmed猜字段ID。"},
         "target_component_name": {**deepcopy(_NULL_TEXT),
             "description": "仅组件转换使用；component_name仍是源节点真实类型，此处记录目标组件类型。"},
         "independent": {"type": "boolean", "description": "仅unsupported可用；能力缺失或已记录的组件规划问题与其他需求无依赖，可单独说明而不否决其余提案。"},
@@ -594,6 +599,9 @@ def _fingerprint(context, *, binding=False):
         "resolvedProperties", "nodePolicies", "fieldNameRules", "optionRules", "history", "rules", "linkages",
         "executionResult", "proposalDraft", "proposalId", "proposal_id") if key in source}
     snapshot["capabilities"] = source.get("capabilities", {})
+    config = source.get("service_config")
+    if isinstance(config, Mapping) and "base_url" in config:
+        snapshot["relatedApiBase"] = config["base_url"]
     if binding:
         snapshot.pop("requestId", None)
     return form_creation_fingerprint(snapshot)
@@ -613,7 +621,10 @@ def _validate_checkpoint(context, data):
 
 
 def _task_host(context):
-    return _TaskHost(normalize_host_context(context))
+    from .related_fields import metadata
+    host = _TaskHost(normalize_host_context(context))
+    host.related_metadata = metadata(getattr(context, "inputs", {}) or {})
+    return host
 
 
 def _checkpoint(context, *, resolve=True):
@@ -890,6 +901,10 @@ def _group_item_properties(item, *, defer_unknown=False, host=None):
                              for entry in item.get("confirmed", [])]
         node = node_index(host.get("currentSchema", {})).get(item.get("node_id")) if host else None
         rules.prepare_property_plan(item, node)
+    if "related_field_operation" in item and (
+            item["operation"] != "property_changes" or item.get("component_name") not in {None, "Input"}
+            or "relatedField" not in item["properties"]):
+        raise ValueError("关联字段操作仅可用于已有单行文本的关联属性。")
     item["properties"] = list(dict.fromkeys(_item_property(item, prop) for prop in item["properties"]))
     known = _known_values(item)
     item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
@@ -1355,7 +1370,21 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
             data["resumedFromFingerprint"] = data["hostFingerprint"]
             data["hostFingerprint"] = _fingerprint(context)
             from .completion import _digest
-            for item in data.get("items", []):
+            for item_index, item in enumerate(data.get("items", [])):
+                # Public resume data cannot authorize remote metadata acquired by an earlier Run.
+                if item.pop("relatedFieldSelection", None) is not None:
+                    item.pop("relatedFieldComplete", None)
+                    item["status"] = "pending"
+                    item["completedGroups"] = 0
+                    item["fragments"] = []
+                    pending = data.get("pending")
+                    if isinstance(pending, Mapping) and pending.get("component") == item_index:
+                        data.pop("pending", None)
+                    item["frozenOperations"] = [entry for entry in item.get("frozenOperations", []) if entry["property"] != "relatedField"]
+                    item["resolvedPlanProperties"] = [prop for prop in item.get("resolvedPlanProperties", []) if prop != "relatedField"]
+                    answers = item.get("propertyPlanAnswers", {})
+                    item["propertyPlanAnswers"] = {key: value for key, value in answers.items()
+                        if key not in {f"{item['itemId']}:related-source", f"{item['itemId']}:related-field"}}
                 if item.get("conversionDecisions"):
                     item["conversionDecisions"]["hostFingerprint"] = _digest(host)
             if data.get("batchDecisions"):
@@ -2104,6 +2133,11 @@ def _scope(item, group, host):
     component = target or item["component_name"]
     properties = [{"component_name": component, "property": prop} for prop in group]
     ids = [item["node_id"]] if item.get("node_id") else []
+    if (item.get("component_name") == "Input" and "relatedField" in group
+            and item.get("relatedFieldComplete")):
+        source_id = item.get("relatedFieldSelection", {}).get("sourceNodeId")
+        if source_id:
+            ids.append(source_id)
     for reference in item.get("references", []):
         ids.append(reference["node_id"])
         properties.append({"component_name": nodes[reference["node_id"]]["componentName"], "property": reference["property"]})
@@ -4052,9 +4086,23 @@ async def _advance_work(context, domain_rule):
                     definition = _definition(node, prop, host["capabilities"], host)
                     _policy(node, prop, definition, host)
                     rules.validate_handler(prop, definition)
+                    if item["component_name"] == "Input" and prop == "relatedField":
+                        from .properties import _version
+                        operation = item.get("related_field_operation", "set")
+                        editing = host["capabilities"].get("propertyEditing")
+                        if isinstance(editing, Mapping):
+                            if editing.get("enabled") is not True:
+                                raise CapabilityUnavailable("PROPERTY_EDITING_DISABLED", "本轮宿主未启用属性操作。")
+                            if operation not in editing.get("operations", []):
+                                raise CapabilityUnavailable("OPERATION_UNSUPPORTED", "本轮属性操作范围不包含此操作。")
+                        _operation_allowed(definition, operation)
+                        _version(host, "form.apply_property_change")
                 for operation in item.get("frozenOperations", []):
                     definition = _definition(node, operation["property"], host["capabilities"], host)
                     _operation_allowed(definition, operation["operation"])
+                from .related_fields import complete_plan
+                if await complete_plan(context, data, host, item, facade):
+                    return _completed(data, "已整理关联字段配置，尚未修改画布。")
                 if await rules.complete_property_plan(item, host, facade):
                     return _completed(data, "已明确当前字段的业务配置，等待校验。")
             except (Rejected, CapabilityUnavailable) as error:

@@ -235,6 +235,8 @@ def _host_context_source(step_context: Any) -> Any:
 
 def normalize_host_context(step_context: Any) -> dict[str, Any]:
     """Normalize the host snapshot without guessing missing canvas state."""
+    if isinstance(step_context, _TaskHost):
+        return deepcopy(step_context)
     source = _host_context_source(step_context)
     source = source if isinstance(source, Mapping) else {}
     capabilities = source.get("capabilities") if isinstance(source.get("capabilities"), (Mapping, list)) else {}
@@ -280,12 +282,13 @@ def _host_snapshot(context):
     return context if isinstance(context, _TaskHost) else normalize_host_context(context)
 
 
-class _CompilationContext(dict):
-    """Keep synchronous move validation outside the serialized host snapshot."""
+class _CompilationContext(_TaskHost):
+    """Keep trusted task evidence and move validation outside serialized host data."""
 
     def __init__(self, context: Mapping[str, Any]):
         super().__init__(context)
         self.moves = context.moves if isinstance(context, _CompilationContext) else {}
+        self.related_metadata = deepcopy(getattr(context, "related_metadata", {}))
 
 
 def _move_destination(fields: list, start: int, stop: int, target: Mapping[str, Any]) -> str:
@@ -887,6 +890,13 @@ def _reject_overlaps(actions):
             references.add(payload["sourceNodeId"])
         if action["action"] != "form.remove_component" and references.intersection(removed):
             raise CapabilityUnavailable("CHANGE_OVERLAP", "本批其他动作引用了将被删除的节点，无法安全合并。")
+        if (action["action"] == "form.apply_property_change" and payload.get("componentName") == "Input"
+                and payload.get("property") == "relatedField" and payload.get("operation") == "set"):
+            source_id = payload.get("value", {}).get("sourceNodeId")
+            if any(other is not action and other["action"] != "form.move_component"
+                   and (other["payload"].get("nodeId") or other["payload"].get("fieldId")) == source_id
+                   for other in actions):
+                raise CapabilityUnavailable("CHANGE_OVERLAP", "关联来源在同批中被修改或重建，不能沿用原字段目录。")
         if action["action"] == "form.apply_property_change" and payload.get("sourceNodeId"):
             others = [other for other in actions if other is not action and
                       (other["payload"].get("nodeId") or other["payload"].get("fieldId")) == payload["sourceNodeId"]]
@@ -1009,7 +1019,7 @@ def _action_references(value: Any) -> set[str]:
     references: set[str] = set()
     if isinstance(value, Mapping):
         for key, child in value.items():
-            if key in {"fieldId", "nodeId", "fieldRef", "clientRef", "sourceFieldId", "targetFieldId", "anchorNodeId"} and isinstance(child, str):
+            if key in {"fieldId", "nodeId", "fieldRef", "clientRef", "sourceFieldId", "targetFieldId", "anchorNodeId", "sourceNodeId"} and isinstance(child, str):
                 references.add(child)
             else:
                 references.update(_action_references(child))

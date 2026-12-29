@@ -172,7 +172,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 2026-12-17 用户确认入库证据改为唯一来源：本轮真实字段 props.sourceFieldId 有有效值即已入库，缺失或空值即未入库；不读取其他位置的 sourceFieldId，不以 saved/isSaved/persisted/disabledName/bindingState 或保存基线推断，也不要求 saved=false。非法绑定值仍拒绝相关存储操作；该规则覆盖2026-12-03的多标记判定。原始 update/options 同样禁止改写身份、绑定、类型及受保存锁保护的存储配置；纯 UI 属性继续按现有规则独立授权。组件替换的 props 是目标节点的受控语义配置，复用相同 schema、handler、条件及候选验证，不开放通用创建或本批新节点属性引用；详见[组件原子替换](./actions.md#组件原子替换与入库硬校验2026-12-03)。
 
-最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”需要远程元数据并按约定暂缓，自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
+最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”默认仍暂缓，本轮仅 PC Flow 已有 Input 的 set／改绑／clear 按用户明确要求恢复，须两轮原生澄清、真实接口目录、`related-field.v1`及宿主原子同步节点与根映射。新增关联、copy/reset/unset及其他组件不开放；详见[文本规则](./components/text.md#选择关联表单字段首期接入)。自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 
 “禁用”没有已注册语义及写入规则时，必须说明“暂时还不支持禁用”，不能猜 disabled/readOnly 或擅自映射 edit=false、access、disableManualEdit。edit、display、disableManualEdit 只用于对应已确认的权限语义，并继续要求本轮属性目录与节点授权。无法表达的用户要求不能静默省略；含不支持项的修改批次不交付任何动作。拒绝原因同时出现在 summary 与 diagnostics.message，避免摘要仍显示请求已完成。
 

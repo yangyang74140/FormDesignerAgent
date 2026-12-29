@@ -243,14 +243,15 @@ class ComponentRules:
                 schema = definition
             if not definition.get("handlerId") or not schema:
                 reject("MISSING_COMPOUND_HANDLER", f"{rule.label or '此属性'}依赖专用宿主校验与处理器。")
-            if prop == "relatedField" and not definition.get("remoteMetadataAvailable"):
+            if prop == "relatedField" and self._definition is not Input and not definition.get("remoteMetadataAvailable"):
                 reject("MISSING_REMOTE_METADATA", "缺少关联字段远程元数据。")
 
     def validate_compound(self, node: dict[str, Any], prop: str, value: Any, definition: Mapping[str, Any], original: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
         validate = getattr(self._definition, "validate_compound", None)
         if validate:
             validate(node, prop, value, original, candidate)
-        if prop == "relatedField" and value is not None and not definition.get("remoteMetadataAvailable"):
+        if (prop == "relatedField" and self._definition is not Input
+                and value is not None and not definition.get("remoteMetadataAvailable")):
             reject("MISSING_REMOTE_METADATA", "关联字段缺少远程目录。")
 
     def simulate(self, node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[str]:
@@ -299,10 +300,10 @@ class ComponentRules:
         if props.get("minEnable") and props.get("maxEnable") and (type(props.get("min")) not in (int, float) or type(props.get("max")) not in (int, float) or props["min"] > props["max"]):
             reject("INVALID_RANGE", "最小值与最大值配置矛盾。")
 
-    def simulate_transaction(self, node, prop, after, definition, original, candidate, context):
+    def simulate_transaction(self, node, prop, after, definition, original, candidate, context, candidate_schema):
         simulate = getattr(self._definition, "simulate_transaction", None)
         if simulate:
-            simulate(node, prop, after, definition, original, candidate, context)
+            simulate(node, prop, after, definition, original, candidate, context, candidate_schema)
 
     def dependencies(self, prop: str) -> tuple[str, ...]:
         dependencies = getattr(self._definition, "dependencies", None)

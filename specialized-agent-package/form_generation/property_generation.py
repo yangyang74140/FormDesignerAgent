@@ -15,7 +15,7 @@ _RULES = [
     "host_context仅是按需模型视图，独立完整快照用于编译；requirement_scope不是能力授权。每项均须满足本轮宿主操作授权、节点策略、专用处理器、值Schema、条件和最终候选校验。缺少所需规则、授权、来源或处理器时说明具体组件、配置项和原因，不猜值、不改指纹、不让用户手填内部身份或能力目录。",
     "字段保存状态只依据本轮真实currentSchema字段props.sourceFieldId：有效值表示已入库，缺失或空值表示未入库，不从saved/isSaved/persisted/disabledName/bindingState推断，也不要求补saved=false。属性视图savedLock是合并后的有效保存锁；editableAfterSave=true且savedLock=false的属性不能仅因saved、disabledName或sourceFieldId拒绝。节点显式lockedProperties/readOnlyProperties、操作授权仍有效；savedLock=true才按保存状态处理。不能要求用户先保存、更换目标或绕过节点锁。",
     "语义属性写操作仅PC Flow；只读取canvas.deviceMode和layoutMode，空值默认pc/flow，非法值或布局冲突明确unsupported，不从schema.grid猜布局。除多字段统一设置required时逐字段跳过不合规目标外，范围限制或能力缺失仍按整批拒绝处理；全局协议、动作版本、快照或目录结构错误不得按字段跳过。",
-    "使用真实valueSchema、description、options和dependencies确定值类型、范围、枚举、复合结构及依赖；默认值须满足最终约束，同批启用开关与子配置须兼容。保留已有唯一数字保存值和真实引用；非数字选项值由编译器按本轮规则确定性改码，不猜编码、默认阈值或动态来源。相关静态配置不以运行时服务接入为前提；接口依赖的关联来源、监控及公式等暂缓配置不能用ID、URL或任意对象绕过。",
+    "使用真实valueSchema、description、options和dependencies确定值类型、范围、枚举、复合结构及依赖；默认值须满足最终约束，同批启用开关与子配置须兼容。保留已有唯一数字保存值和真实引用；非数字选项值由编译器按本轮规则确定性改码，不猜编码、默认阈值或动态来源。相关静态配置不以运行时服务接入为前提；仅已有Input的relatedField set/clear已恢复，两轮原生问题和真实目录由Python固定，按confirmed/frozenOperations原样保留；其他关联来源、监控及公式等暂缓配置不能用ID、URL或任意对象绕过。",
     "字段标题更新label，已有数据库字段名称name及身份绑定禁止修改。用户要求禁用时，不能自行替换为edit=false、readOnly、禁止手工编辑或其他未授权配置；缺少真实禁用语义时明确说明暂不支持禁用。",
     "歧义只询问影响本次结果的业务信息，使用question及可选choices和clarification_kind=property/target/other；外层保持问题澄清，题目简短，不问新增字段或表单用途，不重复已知要求。面向用户的summary、question和拒绝原因使用面板标准中文名和真实选项名，不展示JSON、槽位键或要求填写代码。",
     "校验失败按具体diagnostics说明，不把INVALID_VALUE猜成宿主缺失、版本过旧或鉴权失败。完整校验后仅生成同一份待确认草稿；等待用户确认应用，暂不保存。配置成功不等于查重、公式计算、远程选择或其他运行效果已经执行。",

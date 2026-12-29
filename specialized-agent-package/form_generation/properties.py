@@ -392,7 +392,7 @@ def _references(value: Any, nodes: list[dict[str, Any]], definition: dict[str, A
     ids = {n["id"] for n in nodes}
     if isinstance(value, dict):
         for key, child in value.items():
-            if key in ("nodeId", "fieldId", "targetNodeId"):
+            if key in ("nodeId", "fieldId", "targetNodeId", "sourceNodeId"):
                 if not isinstance(child, str) or child not in ids:
                     _reject("INVALID_REFERENCE", "规则/联动引用必须指向真实节点。")
                 actual = next(n for n in nodes if n["id"] == child)
@@ -517,7 +517,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 rows.append({"nodeId": node["id"], "componentName": node["componentName"], "property": prop, **_resolved(node, prop, definition, context), "revision": revision})
             proposal.update(contractVersion="form_property_query.v1", status="ready", presentation={"kind": "component_property_query", "readOnly": True, "items": rows})
             return proposal
-        candidate = deepcopy(nodes)
+        candidate_schema = deepcopy(schema)
+        candidate = _nodes(candidate_schema)
         rows, actions, touched, conditions, validations = [], [], set(), [], []
         selected_values = {}
         bulk_required = _is_bulk_required_change(work, nodes, context)
@@ -550,6 +551,8 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 if isinstance(editing, Mapping) and op not in editing.get("operations", []):
                     _reject("OPERATION_UNSUPPORTED", "本轮属性操作范围不包含此操作。")
                 _operation_allowed(definition, op)
+                if node["componentName"] == "Input" and prop == "relatedField" and op not in {"set", "clear"}:
+                    _reject("OPERATION_UNSUPPORTED", "关联字段首期仅支持设置、改绑与解除关联。")
                 _policy(node, prop, definition, context)
                 get_component_rules(node["componentName"]).validate_handler(prop, definition)
                 _version(context, "form.apply_property_change")
@@ -580,7 +583,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                     validations.append((node["id"], prop, deepcopy(after["value"]), definition))
                 effects = get_component_rules(node["componentName"]).simulate(next_node, prop, after)
                 get_component_rules(node["componentName"]).simulate_transaction(
-                    next_node, prop, after, definition, nodes, candidate, context)
+                    next_node, prop, after, definition, nodes, candidate, context, candidate_schema)
                 if prop == "textLengthLimit":
                     after = _snapshot(next_node, prop)
                 conditions.append((node["id"], prop, definition, len(rows)))
@@ -653,7 +656,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
             if not valid:
                 _reject("SEMANTIC_CONFLICT", "权限或复合处理器的派生影响与另一项请求冲突。")
         # A missing local override differs from an explicitly stored default.
-        if candidate == nodes and all(get_component_rules(row["componentName"]).matches(
+        if candidate_schema == schema and all(get_component_rules(row["componentName"]).matches(
                 row["property"], row["before"], row["after"]) for row in rows):
             proposal["status"] = "no_change"
             _append_skipped_required(proposal, skipped_required)

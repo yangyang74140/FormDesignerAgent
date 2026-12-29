@@ -308,7 +308,7 @@ class CapabilityProfileTests(unittest.TestCase):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
         # 固定本次设计器真实导出的引用，避免随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:a1afeee4d3198e21fb5b79b6015ef0beb0309fcd1f8d29d5b7a6ce2dd9492690"
+        context["capabilities"]["profileRef"] = "sha256:398a52ccbb5b6ed98bbec4ec83cde6635aae2f58deaac5a58357624144ab1590"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}

@@ -43,6 +43,9 @@ def resolve_scope(value: Any, context: Mapping[str, Any]) -> dict[str, Any]:
             if node_id and node_id not in scope["node_ids"]:
                 scope["node_ids"].append(node_id)
             source = payload.get("sourceNodeId")
+            if payload.get("componentName") == "Input" and payload.get("property") == "relatedField":
+                value = payload.get("value")
+                source = value.get("sourceNodeId") if isinstance(value, Mapping) else source
             if source and source not in scope["node_ids"]:
                 scope["node_ids"].append(source)
             if item["capability"] == "form.property.change":
@@ -127,7 +130,7 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
         def references(value):
             if isinstance(value, dict):
                 for key, child in value.items():
-                    if key in {"nodeId", "fieldId", "containerId", "sourceFieldId", "targetFieldId", "fieldRef", "anchorNodeId", "node_id", "source_node_id"}:
+                    if key in {"nodeId", "fieldId", "containerId", "sourceFieldId", "targetFieldId", "fieldRef", "anchorNodeId", "sourceNodeId", "node_id", "source_node_id"}:
                         if isinstance(child, str):
                             require_node(child)
                     elif key in {"useSelection", "use_selection"} and child is True:
@@ -147,6 +150,10 @@ def validate_ir_scope(ir_payload: Any, scope: Mapping[str, Any], context: Mappin
                     references(child)
 
         references(slots)
+        if capability == "form.property.change" and slots.get("property") == "relatedField":
+            value = slots.get("value")
+            if isinstance(value, dict):
+                require_node(value.get("sourceNodeId"))
         if capability == "form.update_form_config":
             from .form_config import canonical_property
             changes = slots.get("payload", {}).get("changes", {})

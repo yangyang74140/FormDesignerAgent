@@ -598,6 +598,18 @@ answers 必须覆盖全部题目。推荐仍提交 kind=selected/selected_option
 - [ ] 重置卡片逐项列出恢复值、删除局部覆盖及保留内容，不使用含糊的“一键全部重置”。
 - [ ] 撤销入口绑定具体应用事务，显示可撤销状态；不按历史聊天文字构造反向补丁。
 
+## 单行文本关联字段两轮澄清接入
+
+本轮用户明确恢复的范围仅PC Flow已有Input的设置、改绑及clear解除。新增关联、其他组件、copy/reset/unset、监控和公式仍不开放；底层可复用不等于全部组件已授权。此节更新下方历史relatedField待办的首期范围，不把其余未验收项改为已完成。
+
+- **Agent**：先从本轮完整最新currentSchema收集真实来源，使用第一轮原生“问题澄清”固定sourceNodeId；再调用公开HTTP门面读取固定getType配置目录，用第二轮原生澄清选具体字段。来源为form/document/process/person/department，不按同类首个来源猜绑定，不读取业务记录。目录和冻结回答按当前Run内部检查点恢复，网络context和普通文本恢复不继承远程目录授权。
+- **地址与认证**：复用 `service_config.base_url` 和 `request_token`，不新造host-bound工具、Secret或浏览器回调。开发网关使用真实业务代理target装配平台后端可达基址，线上使用既有浏览器origin适配；业务Authorization传原令牌，禁止重定向。令牌及基址不写模型输入、检查点或最终提案；浏览器能访问代理不表示平台后端能访问浏览器localhost。
+- **ai-chat**：继续复用既有FormClarificationCard、原生中断／恢复和回答状态；第一轮回答后展示第二轮，不在resolve提交字段目录或新context。最终确认沿原“配置项／变更前／变更后”表格，以 `display.property.valueFormat.kind="related-field"` 通用投影真实来源标题和目录label；旧来源或名称不能唯一确定时如实说明，不展示内部ID或JSON。不新增组合选择器、搜索／分页，不修改唯一执行payload或Apply协议。
+- **设计器**：正式目录仅开放Input.relatedField set／clear、专用related-field.v1，入库不是配置锁，显式节点／属性锁优先。Apply异步重读真实来源目录，复验最终草稿的固定身份、before、revision和字段，在副本中原子双写节点relatedField与根relatedFields；改绑清理该目标旧映射、保留无关映射和兼容数据，旧来源歧义不猜。全部成功后一次提交、一步撤销，保存独立。
+- **交付契约**：仍为一条form.apply_property_change，set value只含来源节点、relatedType、Input、目录字段及适用外部表单ID／真实label；各身份最多200字符、目录label最多1000字符，与正式执行定义一致。clear无value并删除绑定，不写null或{}；仅根残留时仍可清理，整份候选无变化才no_change。Agent候选模拟与宿主使用相同根目标匹配，保留无关条目、拒绝重复占用和旧来源歧义；根label是目标标题，与局部目录label不同。同批删除或改写来源、目录失败／不完整、明确要求冲突、授权及候选失败均拒绝，不静默换源或返回部分绑定。
+
+验证分层：正式设计器执行定义与四模式profile已同步并通过`sync_component_contracts.py --check`；Agent定向核心190项通过，另新增／转换／既有画布39项通过，关联回归包含两轮暂停恢复、单次模型及HTTP、清空无需读取、根残留、旧来源歧义、目录与权限拒绝。ai-chat展示7项与本轮原生两轮路径3项通过，typecheck及build:form通过；完整澄清套件另2项失败已在隔离未改HEAD复现，全仓格式检查仅2份未改文档告警，未顺手修改。设计器引用／提案／定义／profile定向118项及配对Python profile 5项通过；现有`property-agent.integration.test.ts`按`真实生产profile编译关联`筛选的Python→controller联测1项通过、32项未选中跳过，覆盖set／改绑／clear、Apply独立目录读取、幂等、原子双写、一步撤销／redo及savedSchema不变。designer类型检查及构建通过；app构建仍被未改`dsh-preview-renderer.tsx:239`类型错误阻断，旧AgentChatPanel测试另有14项失败，未为本次恢复旧入口。平台真实模型、HTTP装配、生产身份／网关、真实浏览器、安装发布与部署仍须验收。不以预览或本地源码声称线上生效。值结构与限制见[文本规则](../specialized-agent-package/specs/components/text.md#选择关联表单字段首期接入)。
+
 ## 4. 表单设计器宿主待办清单
 
 ### P0：上下文和机器可读属性目录

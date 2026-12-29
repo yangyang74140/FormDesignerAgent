@@ -12,7 +12,7 @@ def _has_formula(value):
     return isinstance(value, list) and any(_has_formula(child) for child in value)
 
 
-def simulate_transaction(node, prop, after, definition, original, candidate, context):
+def simulate_transaction(node, prop, after, definition, original, candidate, context, candidate_schema):
     if prop != "options" or definition.get("handlerId") != "option-patches.v2":
         return
     from . import choice, choice_relations

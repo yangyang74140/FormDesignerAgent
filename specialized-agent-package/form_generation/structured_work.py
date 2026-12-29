@@ -14,7 +14,9 @@ def structured_entries(item, group, group_index, known):
         return [{"capability": "form.property.query", "slots": {
             "node_id": item["node_id"], "property": prop}} for prop in group]
     frozen = {entry["property"]: entry for entry in item.get("frozenOperations", [])}
-    if (item.get("configuration_complete") is not True or item.get("references")
+    ready = (item.get("configuration_complete") is True
+             or set(group) <= set(item.get("resolvedPlanProperties", [])))
+    if (not ready or item.get("references")
             or not set(group) <= known.keys() | frozen.keys()):
         return None
     if operation == "create":
