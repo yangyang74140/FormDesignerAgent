@@ -40,7 +40,7 @@ disabledDays 使用 `{enabled:boolean,days:["0"到"6"]}` 或 null；days 为允�
 | 分钟步长／秒步长 | `minuteStep/secondStep` 整数1–59，默认1，set/reset | meta NumberSetter 给出范围，真实目录明确整数；运行时对旧值取整并截断，本地不静默改写非法请求。HH:mm 保留 secondStep，隐藏秒列；步长不要求默认时间整除 |
 | hourStep（无面板标准中文名） | 本地 `hourStep` 整数1–23，默认1，set/reset 规则和说明；不发明面板中文名 | 默认模板及PC/移动Renderer实际读取；无面板setter且真实AI目录缺少此项，因此当前宿主仍拒绝配置；不合成授权 |
 | 限制可选范围：最早时间／最晚时间 | `minTimeCondition/maxTimeCondition`；来源“动态值／固定值／字段值”，时间动态仅“填写时”，分支成组替换；clear/reset 写 null | fixed 字符串按最终格式；field 从当前 Schema 枚举其他同类节点，配置不依赖远程接口，不归为关联字段暂缓。面板允许 name 缺失时回退 id，但真实AI handler仅接受唯一顶层 props.name，本地沿用该受控范围 |
-| 选择关联表单字段 | 公共 `relatedField` 条件规则及说明保持原状 | setter 调关联表单／字段接口并同步 relatedFields，按约定暂缓新增配置；既有条件入口不代表本轮已实现完整配置或统一硬封禁 |
+| 选择关联表单字段 | 显式登记共享 `relatedField` 规则 | PC Flow已有DatePicker的set／改绑／clear；两轮原生澄清，getType.type=DatePicker，真实目录与原子映射，见[公共关联规则](../properties.md#选择关联表单字段)；新增及copy/reset/unset不开放 |
 
 `timeFormat` 是PC编辑／查看与移动时间helper优先读取的历史运行时键，面板、setter及真实AI格式handler均只写 format。它不转成新的独立可写属性；非空且与最终 format 不一致时，相关格式／默认值／范围请求返回 `TIME_FORMAT_SHADOWED` 澄清，避免生成已被遮蔽的配置。无关描述修改不触发此保护；二者相同或历史键为空时走正常路径。
 
@@ -79,7 +79,7 @@ disabledDays 使用 `{enabled:boolean,days:["0"到"6"]}` 或 null；days 为允�
 | 清除按钮 | allowClear，布尔，默认 true；false 与缺失分开；clear/reset/copy/query 各自需要本轮 operations | 真实目录仅 set/reset；按钮清除运行时值为空串，不等于清空默认值 |
 | 可选星期 | disabledDays，null 停用；启用对象含唯一字符串 days，周一1至周六6、周日0，days 表示允许选择而非禁止选择；年/月不接受启用 | 真实目录仅 enabled=true 且1至7项；历史数组仅保留快照，不能作为新结构；空数组不能声称禁止所有日期 |
 | 最早时间／最晚时间（父级：限制可选范围） | 固定值、当前表单字段值、动态值成组互斥；“填写时／填写前／填写后”；当天／当周／当月／下月／当季／当年；单位天／周／月／季／年 | 当前 Schema 同类非自身唯一顶层 props.name 引用不依赖远程接口。偏移为0–10000整数；可静态证明的同单位或跨零点逆序整批拒绝，周期锚点与运行时时钟不猜测比较 |
-| 选择关联表单字段 | 复用公共已知说明，保留既有条件入口 | 配置本身需要来源表单／字段接口，按约定暂缓；不声称历史入口已被全局封禁 |
+| 选择关联表单字段 | 显式登记共享 `relatedField` 规则 | PC Flow已有TimePicker的set／改绑／clear；getType.type=TimePicker，其他流程与DatePicker共享，公式暂缓独立保留 |
 | 公共16项／身份和隐藏来源 | 复用公共名称、权限、默认、继承与依赖；name/id/identifiers/disabledName不作为普通配置；dateFormat仅为条件setter历史回退 | 自定义标题两项与只读显示有真实面板／Renderer但宿主DatePicker属性目录缺失；隐藏functionFormula无本组件setter，配置继续暂缓；monitoredFields/monitoredType仅属计算组件，不给日期新增配置 |
 
 PC Flow 由 DatePickerField 消费格式、星期、边界、清除、系统日期与公共尺寸／只读壳层；PC查看按 format 格式化，空值为“-”。PC Grid的meta支持与共享Grid控件成立，标题布局三项面板隐藏；移动 Flow为独立日期向导，经meta→projection→MobileField→公共Renderer，移动查看按格式展示，size/readOnlyDisplay隐藏或忽略；移动 Grid由独立预览入口投影并复用MobileField。旧移动映射文档仍写Grid不支持，以本次实际入口为准。

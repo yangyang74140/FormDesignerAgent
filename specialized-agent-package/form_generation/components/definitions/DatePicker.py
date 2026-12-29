@@ -15,6 +15,8 @@ DATE_FORMATS = (
     ("YYYY-MM-DD HH", "年-月-日 时"), ("YYYY-MM-DD HH:mm", "年-月-日 时:分"),
     ("YYYY-MM-DD HH:mm:ss", "年-月-日 时:分:秒"),
 )
+RELATED_FIELD_COMPONENT = "DatePicker"
+
 PROPERTIES = {
     **temporal.PROPERTIES,
     "placeholder": string(default="年-月-日", has_default=True, reset="年-月-日", has_reset=True, label="占位提示", aliases=("占位符",), description="默认年-月-日；空字符串主动清空；日期格式真正变化时按格式覆盖，包括已有自定义占位"),

@@ -13,6 +13,8 @@ from ._shared.choice import (
 )
 from ._shared.choice_value_migration import simulate_transaction
 
+RELATED_FIELD_COMPONENT = "SelectSingle"
+
 PROPERTIES = {
     **choice.PROPERTIES,
     "defaultValue": PropertyRule(

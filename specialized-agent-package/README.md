@@ -33,16 +33,19 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 ## 单行文本关联字段两轮澄清
 
-本轮仅恢复 **PC Flow 已有 `Input.relatedField` 的设置、改绑和解除关联**。底层来源收集、目录读取与绑定校验由 `form_generation/related_fields.py` 公共维护，但不自动开放其他组件；`Input.TextArea` 仍按24项面板白名单排除该属性。新增字段、复制、reset/unset、公式及监控配置不随本次开放，原始 props 不能绕行。
+本轮参照已跑通的 Input 扩展为 **22类组件的 PC Flow 已有顶层字段设置、改绑和解除关联**：Input、Input.TextArea、NumberPicker、DatePicker、TimePicker、RangePicker、SelectSingle、SelectMulti、Radio.Group、CheckboxGroup、CascaderSelect、AreaCascader、Upload、ImageUpload、Rating、Switch、CustomProgress、PersonSelect、DepartmentSelect、AssociateForm、AssociateDocument、AssociateProcess。每个同名组件文件显式登记，共享 `definitions/_shared/related_field.py` 与 `form_generation/related_fields.py`，不复制 Input 实现或自动授予所有组件。用户明确恢复多行文本此项，其他24项面板收口不变。新增字段关联、复制、reset/unset、其他组件、公式及监控配置不开放，原始 props 不能绕行。
 
-- 第一轮原生“问题澄清”列出完整最新画布中可用的关联表单、关联文档、关联流程、人员选择、部门选择；排除目标自身与子表单内来源，按真实 `sourceNodeId` 绑定，不按同类型选首个。第二轮在来源确定后读取真实 `getType` 字段目录，再用同样的原生卡片逐步选择字段，不增加组合选择器、搜索或分页预览。
-- 接口固定为 `POST /api/intellidraw/v1/form/designer/get/getType`，参数为 `type:"Input"`、真实 `relatedType`，关联表单另带已配置的 `formId`。来源表单身份按 `associateForm.formId/id`、`props.formId/id/dataFormId/bindFormId` 的首个非null值核验，不能用对象、布尔或后备ID覆盖无效高优先值。只读取配置目录，不读取业务记录或写默认值。目录按真实字段键和中文标签整理，树路径保留顺序；失败、空目录、明确不完整／分页、总数不一致、重复身份、来源变化或明确要求冲突均不生成绑定提案，不用模型猜目录。
+- 第一轮原生“问题澄清”列出完整最新画布中可用的关联表单、关联文档、关联流程、人员选择、部门选择；排除目标自身、CustomSubForm 子树及系统来源（props.isSystem=true、componentCategory=system或semanticType=system），预检整树id／name去空白后的唯一性，按真实 `sourceNodeId` 绑定，不按同类型选首个。第二轮在来源确定后读取真实 `getType` 字段目录，再用同样的原生卡片逐步选择字段，不增加组合选择器、搜索或分页预览。
+- 接口固定为 `POST /api/intellidraw/v1/form/designer/get/getType`，参数为 `type:目标原始componentName`（例如 `Input.TextArea`、`Radio.Group`，不转别名）、真实 `relatedType`，关联表单另带已配置的 `formId`。来源表单身份按 `associateForm.formId/id`、`props.formId/id/dataFormId/bindFormId` 的首个非null值核验，不能用对象、布尔或后备ID覆盖无效高优先值。只读取配置目录，不读取业务记录或写默认值。目录按真实字段键和中文标签整理，树路径保留顺序；失败、空目录、明确不完整／分页、总数不一致、重复身份、来源变化或明确要求冲突均不生成绑定提案，不用模型猜目录。
 - 复用宿主既有 `service_config.base_url` 与 `request_token`，只在实际调用公开 `context.http.post(...)` 时读取。业务请求发送原始 Authorization，禁止跟随重定向；不将认证或接口地址写入模型输入、检查点和提案。开发网关按真实业务代理目标装配基址，线上沿用浏览器 origin 适配；平台后端必须能访问该地址，浏览器可达不等于平台可达。
 - 当前Run的来源选择、真实目录和字段回答分别保存内部检查点，第二轮等待恢复不重新请求目录或重跑已完成模型。画布、revision、能力或业务基址变化即阻断。普通文本提交的 `resume_component_workflow` 不继承远程目录授权，相关项重新读取与确认；网络 context 伪造字段目录不构成编译证据。
 - 最终仍为一份 `form.apply_property_change` 提案：`property:"relatedField"`、`operation:"set"|"clear"`、专用 `related-field.v1`；set value 固定来源身份和真实字段，clear 不带 value，before 保留局部原始存在性。确认卡沿原三列差异表展示中文来源与字段名称，旧绑定无法唯一确定时如实提示，不展示内部 JSON 或 ID。
+- 私有可信目录条目可保留真实 `fieldType`、`dataFormId`，不加入动作或模型生成的值。根映射的 `componentType` 是目标真实类型；仅目标为 AssociateForm 时先合并 `{...props.associateForm,...props.associateProcess,...props}`，按 `formId ?? id ?? dataFormId ?? bindFormId` 取目标绑定ID并trim。没有有效非空目标ID，再在所选目录项 `fieldType=AssociateForm` 时使用其真实 `dataFormId` 原串；其他目标也采用同一目录回退。二者都没有就不写 `bindFormId`，不拿来源 `relatedFormId` 代替；明确非法ID拒绝，配置阶段不执行运行时值回填。
 - 设置与解除不因字段已入库而拒绝，但真实宿主授权、显式节点／属性锁、完整候选、引用及并发校验保持。Agent在完整候选副本同步节点与根 `schema.props.relatedFields`，根映射按真实来源／目标name定位并保留无关数据；没有局部绑定但有唯一根残留的clear仍生成真实清理建议，无局部及根变更才no_change。旧来源／多条目标映射歧义和循环拒绝。宿主Apply独立重新获取真实目录、复验并原子双写，一步撤销与保存独立。正式执行定义和四模式profile已由指定设计器导出并同步；源码、本地Mock及构建验证不表示平台HTTP、真实模型、生产网关、发包或部署已验收。
 
-详细值结构、来源身份与拒绝边界见[文本规则](./specs/components/text.md#选择关联表单字段首期接入)和[三端接入说明](../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入)。
+本轮验证：Agent定向203项核心及能力视图／交付23项回归全部通过；设计器8套核心302项通过（9项默认外部路径skip），实际Python→宿主22类联测全部通过（32项按筛选未运行），覆盖每类设置／改绑／clear、preview与Apply独立目录读取、原子双写、幂等、undo／redo及保存分离。Renderer既有关联测试12项、designer类型检查与构建通过；父会话独立重放正式定义／四模式profile测试7项通过、1项外部路径skip，两个同步`--check`通过。正式合同只新增其余21类relatedField，原有定义不变。以上是本地实现和测试，不表示真实模型、业务服务、浏览器或部署验收。
+
+详细值结构、来源身份与拒绝边界见[公共关联规则](./specs/properties.md#选择关联表单字段)、[文本规则](./specs/components/text.md#选择关联表单字段首期接入)和[三端接入说明](../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入)。
 
 ## 字段位置移动（本地三端接入）
 
@@ -496,7 +499,7 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 从真实设计器补充组件或属性时，先读仓库根目录的[组件与属性转换规范](../component-conversion.md)。后续会话提供目标组件／属性和设计器项目路径即可依此完成源码核验、规则复用、端与布局差异管理、实现、注册、测试及文档；该规范不自动开放宿主或 Agent 尚未实现的能力。
 
-2026-11-30 按指定设计器全量复核多行文本 `Input.TextArea`、数字 `NumberPicker`、时间 `TimePicker`：补齐真实中文名、选项、默认、知识说明、类型和最终候选校验，复用公共与族规则。来源逐项对账见[属性核验清单](../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)，专有语义见[文本](./specs/components/text.md)、[数字](./specs/components/number.md)、[日期时间](./specs/components/temporal.md)。接口依赖配置按约定暂缓；新增七槽位、PC Flow 属性门禁和真实目录授权仍分别生效。2026-12-01 用户明确多行文本仅保留24项面板配置，数据库字段名称限新增命名，其余对应23条已有节点语义；移除独立计数器叶子和关联字段入口，计数器只走复合 textLengthLimit，内部样式不开放。完整清单及条件见[多行文本范围](./specs/components/text.md#多行文本字段配置)。2026-12-01 指定本地宿主已为 Input.TextArea 补入自定义标题、文字及只读显示，复用 Input 的标量定义；完整14项请求经真实 context、Python 编译和宿主控制器验证为19条动作，预览不改画布、原子应用后可一步撤销且不保存。NumberPicker、TimePicker 等组件的同名本地规则仍不代表真实宿主目录已接入，具体缺口维护在[属性待办](../component-property-backlog.md)，本次接入见[多行文本公共属性](../doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)。本次只交付 Agent 源码，不代表真实模型、外部应用或部署验收。
+2026-11-30 按指定设计器全量复核多行文本 `Input.TextArea`、数字 `NumberPicker`、时间 `TimePicker`：补齐真实中文名、选项、默认、知识说明、类型和最终候选校验，复用公共与族规则。来源逐项对账见[属性核验清单](../doc/component-property-inventory.md#2026-11-30-三组件全量转换复核)，专有语义见[文本](./specs/components/text.md)、[数字](./specs/components/number.md)、[日期时间](./specs/components/temporal.md)。接口依赖配置按约定暂缓；新增七槽位、PC Flow 属性门禁和真实目录授权仍分别生效。2026-12-01 用户明确多行文本仅保留24项面板配置，数据库字段名称限新增命名，其余对应23条已有节点语义；当时移除独立计数器叶子和关联字段入口；本轮关联字段已按上方明确授权恢复，独立叶子仍不开放，计数器只走复合 textLengthLimit，内部样式不开放。完整清单及条件见[多行文本范围](./specs/components/text.md#多行文本字段配置)。2026-12-01 指定本地宿主已为 Input.TextArea 补入自定义标题、文字及只读显示，复用 Input 的标量定义；完整14项请求经真实 context、Python 编译和宿主控制器验证为19条动作，预览不改画布、原子应用后可一步撤销且不保存。NumberPicker、TimePicker 等组件的同名本地规则仍不代表真实宿主目录已接入，具体缺口维护在[属性待办](../component-property-backlog.md)，本次接入见[多行文本公共属性](../doc/ai-chat-property-edit-integration.md#2026-12-01-inputtextarea-公共属性宿主接入)。本次只交付 Agent 源码，不代表真实模型、外部应用或部署验收。
 
 2026-12-01 数字 `NumberPicker` 按用户25项面板清单及其子配置固定公共组合，保留32条本地语义，身份保护、接口暂缓、保存锁与宿主缺口不变。原始新增／修改仅限既有基础字段键，其他配置走语义处理器，宿主扩权不能开放任意样式或运行时键。ai-chat 补齐八项数字属性中文名、类型／金额大写选项及默认／范围摘要，需更新消费构建。完整范围见[数字规范](./specs/components/number.md#当前面板范围2026-12-01)。
 

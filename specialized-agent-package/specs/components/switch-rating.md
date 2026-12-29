@@ -26,7 +26,7 @@
 | 默认开启 `defaultValue` | 直接布尔，默认false | set/copy只接受boolean，clear/reset为false；不使用mode/value、不修改当前值。unset拒绝。 |
 | 开启代称 `checkedChildren` | 空串 | PC按钮内、移动编辑旁文案；PC复选框忽略。主表查看为空回退“是”，保留空配置。 |
 | 关闭代称 `unCheckedChildren` | 空串 | 大小写精确；查看为空回退“否”。clear/reset空串；不把查看回退写回。 |
-| 选择关联表单字段 `relatedField` | 专用映射 | 配置依赖远程表单字段资料，暂缓；set/copy/clear/reset/unset均明确拒绝。 |
+| 选择关联表单字段 `relatedField` | 专用映射 | PC Flow已有Switch的set／改绑／clear已恢复；getType.type=Switch，复用[两轮真实目录与原子映射](../properties.md#选择关联表单字段)。新增及copy/reset/unset不开放。 |
 
 保留真实公共标题、自定义标题、描述、显示／编辑／禁止手工编辑、隐藏标题、只读显示、标题布局和组件尺寸。面板不提供必填及必填提示，本地不因宿主误授予而开放。权限 `display` 等仍按 `access` helper；关闭编辑不能被解释为新的禁用属性。PC按钮size仅small变小，其余使用默认控件尺寸；移动不消费size，面板隐藏该项。
 
@@ -41,7 +41,7 @@ PC和移动运行时会兼容字符串／数字布尔值，这是历史业务值
 | 默认分数 `defaultValue` | 有限数0–10，新建模板0；历史缺失需宿主有效来源 | 面板未声明precision，允许小数；set/copy保留原数，clear/reset为0。unset拒绝，禁止公式对象。 |
 | 最大分数 `count` | 有限数1–10，默认5 | 面板未声明precision，允许小数；运行时向下取整，夹紧1–10。识别“评分量表、星数、星级数、星级数量、最大星级、星级上限、maxStars、starCount”等说法；不是`max`，不重写默认或当前值。 |
 | 图标大小 `size` | `medium` | 小small／中medium／大large，PC16/20/24；覆盖公共尺寸中文名与选项。移动保留但不消费size。 |
-| 选择关联表单字段 `relatedField` | 专用映射 | 依赖接口，暂缓并明确拒绝配置。 |
+| 选择关联表单字段 `relatedField` | 专用映射 | PC Flow已有Rating的set／改绑／clear已恢复，getType.type=Rating；与Switch同源链路，不在配置阶段回填评分。新增及copy/reset/unset不开放。 |
 
 默认分数大于count可以存储：运行时先夹紧、再按allowHalf取整；不凭经验加“默认分数不能超过count”的新规则，也不自动生成迁移动作。三项都是独立保存值，选择子集不依赖另外两项修改。评分0和字符串0在真实共享必填校验中视为未打分；这不改变其他数字字段的0语义。PC查看空值输出`-`，非空禁用Rate；移动编辑／只读仍显示Rate，查看空值`-`。
 

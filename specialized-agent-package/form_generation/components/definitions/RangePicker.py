@@ -17,6 +17,8 @@ DATE_FORMATS = (
 _TEMPORAL_PROPERTIES = frozenset({"dateFormat", "defaultValue", "disabledDays", "minTimeCondition", "maxTimeCondition"})
 
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "RangePicker"
+
 PROPERTIES = {
     "dateFormat": enum([value for value, _ in DATE_FORMATS], default="YYYY-MM-DD", has_default=True,
         reset="YYYY-MM-DD", has_reset=True, saved_lock=True, handler_required=True,
@@ -73,19 +75,12 @@ def snapshot(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
 
 
 def clear(node: Mapping[str, Any], prop: str) -> dict[str, Any] | None:
-    _deferred(prop)
     if prop == "disabledDays":
         return {"exists": True, "value": None}
     return temporal.clear(node, prop)
 
 
-def _deferred(prop: str) -> None:
-    if prop == "relatedField":
-        reject("DEFERRED_REMOTE_PROPERTY", "选择关联表单字段依赖接口，当前暂不支持通过 Agent 配置。")
-
-
 def validate_handler(prop: str, definition: Mapping[str, Any]) -> None:
-    _deferred(prop)
     handler = definition.get("handlerId")
     if prop in _TEMPORAL_PROPERTIES and handler in {
         "scalar.v1", "modeled-default.v1", "temporal-format.v1", "temporal-bound.v1",
@@ -107,7 +102,6 @@ def _default_structure(value: Any) -> None:
 
 
 def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
-    _deferred(prop)
     if prop != "defaultValue":
         return False
     _default_structure(value)
@@ -121,7 +115,6 @@ def validate(node: Mapping[str, Any], prop: str, value: Any) -> bool:
 
 
 def simulate(node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[str] | None:
-    _deferred(prop)
     if prop == "defaultValue":
         value = after.get("value")
         _default_structure(value)

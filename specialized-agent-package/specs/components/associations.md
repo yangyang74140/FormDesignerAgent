@@ -87,11 +87,13 @@
 
 ## 接口暂缓、内部键与通用扩展
 
+本轮用户明确恢复 AssociateForm／AssociateDocument／AssociateProcess 已有顶层字段的relatedField set／改绑／clear，getType.type分别使用各自原始组件名；共享两轮原生澄清、真实目录与原子映射见[公共关联规则](../properties.md#选择关联表单字段)。AssociateForm目标绑定ID优先于所选AssociateForm目录项回退；缺失时不造ID，不把来源relatedFormId当目标bindFormId。此项不在配置阶段回填引用值，也不开放新增关联或copy/reset/unset。下表其余来源、默认对象和公式继续暂缓。
+
 | 组件 | 按当前约定暂缓的真实配置 |
 | --- | --- |
-| 关联流程 | associateProcess 关联流程来源、relatedField 选择关联表单字段、非空默认实例；过滤中的远程人员／部门／自定义参数资料 |
-| 关联表单 | associateForm 关联表单来源、titleBar 标题栏、displayColumnConfig 显示列设置、sortConfig 排序设置、dataFilterConfig 数据过滤、relatedField 关联字段、非空默认记录 |
-| 关联文档 | relatedField 关联字段、defaultFolderWhenAdd 新增时默认文件夹（getMoveTreeList目录）、非空默认文档选择 |
+| 关联流程 | associateProcess 关联流程来源、非空默认实例；过滤中的远程人员／部门／自定义参数资料 |
+| 关联表单 | associateForm 关联表单来源、titleBar 标题栏、displayColumnConfig 显示列设置、sortConfig 排序设置、dataFilterConfig 数据过滤、非空默认记录 |
+| 关联文档 | defaultFolderWhenAdd 新增时默认文件夹（getMoveTreeList目录）、非空默认文档选择 |
 | 关联数据 | dataType 数据类型、optionType 类型、非空默认数据选择；远程 appId 与候选缓存为派生状态 |
 | 项目ID | 无来源选择配置面板；只允许静态 isAuditGroup，实际上下文ID值不开放写入 |
 
@@ -99,7 +101,7 @@
 
 `defaultValueRows`、`defaultValueConfig`、bindFormId/dataFormId/流程定义兼容别名、designerFilter、hasOptionTypes/optionTypeOptions、appId、运行时 value、__designMode/__runtimeContext 等仅按真实消费者解释，不作为独立可写属性。项目ID已有 name/id/identifiers 永远保留。共享 functionFormula 的历史扫描不等于面板入口，按当前公式暂缓处理；monitoredFields/monitoredType 只由 Calculate/CustomCalculate 执行，不给本组添加监控属性。
 
-当前通用公式／联动预留动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知动作明确未支持。接口暂缓公式、系统上下文ID和关联来源仍由各属性自身规则拒绝，不能借其他入口绕过；本组尚无可替代的受控原子远程绑定协议。已有本地静态属性仍用语义处理器，不改动作名或确认卡。
+当前通用公式／联动预留动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知动作明确未支持。接口暂缓公式、系统上下文ID和关联来源仍由各属性自身规则拒绝，不能借其他入口绕过；relatedField仅走上方专用受控原子路径，其他关联来源不借此开放。已有本地静态属性仍用语义处理器，不改动作名或确认卡。
 
 ## 四种模式与外部差异
 

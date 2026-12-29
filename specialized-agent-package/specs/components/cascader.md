@@ -4,7 +4,7 @@
 
 2026-11-30 按指定设计器 `/Users/mac1/company/project/drive-flow-openspec-coding/frontend/ts-ui-ai-form-frontend` 当前磁盘源码核验，HEAD 为 `feca92c1eab81ab3c7e159a52e49b3d4a68b5e49`，仅 `packages/form-designer/package.json` 有原有未提交改动。外部项目保持只读。真实身份是 `CascaderSelect`，不是 `AreaCascader` 或远程树组件 `CustomDatasourceCascader`。
 
-规则在 [CascaderSelect.py](../../form_generation/components/definitions/CascaderSelect.py)，独立来源回归在 [test_cascader_conversion.py](../../tests/test_cascader_conversion.py)。本次登记属性和知识说明，保持已有 `FLOW_COMPONENTS` 与七槽位字段 IR；没有新增字段生成或平面选项注册。
+规则在 [CascaderSelect.py](../../form_generation/components/definitions/CascaderSelect.py)；历史独立来源回归已收敛至根目录核心测试，当前真实profile与关联回归见 [test_capability_profile.py](../../../tests/test_capability_profile.py) 和 [test_property_integration.py](../../../tests/test_property_integration.py)。本次登记属性和知识说明，保持已有 `FLOW_COMPONENTS` 与七槽位字段 IR；没有新增字段生成或平面选项注册。
 
 ## 来源与范围
 
@@ -23,7 +23,7 @@
 
 ## 公共和专有规则
 
-PC Flow 全部公共规则都有实际来源，不排除 `size/readOnlyDisplay/relatedField`；移动端面板隐藏某项不代表 PC 不适用。公共规则、名称及权限联动见 [公共属性规范](../properties.md)。本组件覆盖 relatedField 的说明和拒绝 hook；其配置依赖接口，当前明确暂缓。
+PC Flow 全部公共规则都有实际来源，不排除 `size/readOnlyDisplay/relatedField`；移动端面板隐藏某项不代表 PC 不适用。公共规则、名称及权限联动见 [公共属性规范](../properties.md)。本组件显式登记共享relatedField规则，本轮恢复PC Flow已有字段set／改绑／clear，见[公共关联规则](../properties.md#选择关联表单字段)，其他接口项仍暂缓。
 
 | 语义键 | 面板标准名与存储 | 值与边界 |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ PC Flow 全部公共规则都有实际来源，不排除 `size/readOnlyDisplay/r
 | multiple | 开启单选 | BoolSetter 使用 `inverseValue=true`：**false=开启单选，true=关闭单选（多选）**；不新增 singleSelect 键。模板默认 true，历史缺键 Renderer 按单选；因此缺键当前值不猜成模板默认，需宿主 resolvedProperties 才能回答有效模式。reset 明确恢复模板 true |
 | options | 数据源 | 静态嵌套树对象，需要专用树 handler 和有界 schema，不能使用平面 option-patches.v1 |
 | defaultValue | 默认值 | 单选完整叶子路径，多选唯一叶子路径数组；保留字符串／有限数字的真实 value 类型，不接受叶值、标签或下标替代；clear=null，reset=[] |
-| relatedField | 选择关联表单字段 | 接口暂缓，知识可说明；配置 set/clear/reset/copy 均拒绝，不让手填 ID／JSON 绕过 |
+| relatedField | 选择关联表单字段 | PC Flow已有字段set／改绑／clear，两轮原生澄清使用getType.type=CascaderSelect及真实目录，节点／根映射原子同步；新增及copy/reset/unset不开放 |
 | changeOnSelect | 允许选择中间节点（隐藏配置的宿主语义目录中文名） | 隐藏布尔，模板默认 false；确认卡使用中文名，不宣称新增面板项；PC／移动 Renderer 消费，中间节点选择仅属运行时交互，不放宽默认值 setter 的叶子限制 |
 | multipleContentDisplay | 无本组件面板标准名，保留真实键 | 移动端隐藏展示键，space 为常规可展开展示，wrap 逐项换行；PC CascaderSelect 不消费，当前 PC Flow 配置明确拒绝；登记说明不授予移动属性操作 |
 | functionFormula | 无本组件面板标准名，保留真实键 | 共享运行时隐藏公式项，配置资料依赖接口，当前暂缓；不把它当本组件静态默认值 |
@@ -60,7 +60,7 @@ PC Flow 全部公共规则都有实际来源，不排除 `size/readOnlyDisplay/r
 | 撤销 | 沿现有真实事务／revision 检查，不新增组件专用事务协议 | 无本次宿主应用事务证据 |
 | 应用与保存 | 本地模拟只验证副本，不应用真实画布 | 当前外部未接入，本次未部署；应用和保存分别处理 |
 
-“数据源”是本组件本地静态树，不属于依赖接口暂缓。远程级联来源属于另一个组件 `CustomDatasourceCascader`，不能为它创建假规则；用户明确指定后另行转换。选择关联表单字段依赖 `getRelatedFieldTypeList` 来源字段资料并同步表单 relatedFields，公式依赖函数资料；两项保留说明并确定性拒绝配置。监控相关 `monitoredFields/monitoredType` 在共享运行时仅对 Calculate／CustomCalculate 收集，本组件不套用。
+“数据源”是本组件本地静态树，不属于依赖接口暂缓。远程级联来源属于另一个组件 `CustomDatasourceCascader`，不能为它创建假规则；用户明确指定后另行转换。选择关联表单字段本轮已恢复受控已有字段配置，仍须 `getRelatedFieldTypeList` 真实目录与原子relatedFields同步；公式依赖函数资料并继续明确拒绝。上方历史审计中的3项暂缓现仅此关联项按用户要求恢复，不开放公式模式。监控相关 `monitoredFields/monitoredType` 在共享运行时仅对 Calculate／CustomCalculate 收集，本组件不套用。
 
 ## 四种模式
 

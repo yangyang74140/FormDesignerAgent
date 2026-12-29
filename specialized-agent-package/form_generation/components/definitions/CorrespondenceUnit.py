@@ -15,7 +15,7 @@ TREE_SCHEMA = {"type": "object", "properties": {
     "mode": {"type": "string", "enum": ["system", "custom"]},
     "level": {"type": "integer", "minimum": 0}}, "required": ["mode"], "additionalProperties": False}
 PROPERTIES = {
-    **{key: rule for key, rule in organization.PROPERTIES.items() if key not in {"allowClear", "relatedField"}},
+    **{key: rule for key, rule in organization.PROPERTIES.items() if key != "allowClear"},
     "placeholder": string(default="请输入", has_default=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),
     "enableAdd": boolean(default=True, has_default=True, aliases=('允许新增',), label="开启新增",
         description="默认true；静态开关仅控制前台添加单位入口，clear为false、reset为true。运行时实际新增单位需要服务及权限，不由Agent执行；关闭不删除已存单位或当前业务值。移动端只在外部单位tab显示新增，群组新增仍未开放"),

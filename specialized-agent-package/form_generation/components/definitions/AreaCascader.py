@@ -28,6 +28,8 @@ DEFAULT_SCHEMA = {"anyOf": [
     {"type": "null"},
 ]}
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "AreaCascader"
+
 PROPERTIES = {
     "placeholder": string(default="请选择地区", has_default=True, label="placeholder", aliases=("占位提示", "占位符"), description="无本组件直接面板项；PC和移动Renderer消费的隐藏文字配置，空串运行时回退请选择地区；clear写空串，reset写请选择地区"),
     "allowClear": boolean(default=True, has_default=True, label="清除按钮", aliases=("允许清除",), description="默认true；清除运行时值发出null，不清理静态默认值；历史hasClear覆盖时需宿主先处理兼容键"),
@@ -36,14 +38,13 @@ PROPERTIES = {
     "showCountry": boolean(default=False, has_default=True, label="是否显示国家", aliases=("显示国家",), description="默认false；显示中国根，仅改变展示；提交默认值仍去掉国家根，默认值标签快照需要先清空后切换此项"),
     "areaLevel": enum([value for value, _ in LEVEL_OPTIONS], default="province_city_district_street", has_default=True, label="类型选择", aliases=("地区层级",), options=LEVEL_OPTIONS, description="本地省、市、区、街道完整行政区目录；默认街道级。仅允许最终层级的真实叶级ID，不接受路径数组、国家根、猜测ID或任意树对象"),
     "defaultValue": PropertyRule(DEFAULT_SCHEMA, default=None, has_default=True, handler_required=True, label="默认值", aliases=("默认地区",), description="本地静态行政区选择；单选为末级字符串ID，多选为唯一末级ID列表且一项归一为标量，空为null；不是级联路径数组。专用处理器原子更新defaultValue及defaultValueLabelSnapshot（value/label/path），快照before同时保留两键存在性；clear/reset写null和[]，unset不支持。依赖最终单多选、国家显示、层级；不修改运行时value或关联。省市区及street.json均是本地数据，无配置接口前提"),
-    "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段", description="配置需要接口提供真实来源表单和字段，当前暂缓；set/clear/unset/reset/copy全部拒绝，不接受手填ID或任意对象"),
     "functionFormula": PropertyRule(handler_required=True, label="functionFormula", description="无本组件直接面板项；共享运行时隐藏公式来源，接口资料配置按约定暂缓；监控配置仅计算组件适用，不给国家地区新增监控属性"),
     "multipleContentDisplay": enum(["space", "wrap"], label="multipleContentDisplay", description="移动查看路径消费的隐藏展示配置；本组件PC Flow未消费，当前不开放写入"),
 }
 
 
 def _deferred(prop: str) -> None:
-    if prop in {"relatedField", "functionFormula"}:
+    if prop == "functionFormula":
         reject("AREA_CONFIGURATION_DEFERRED", "该属性配置依赖接口，当前暂不支持通过Agent配置；不能手填字段ID、公式或任意对象绕过。")
     if prop == "multipleContentDisplay":
         reject("PROPERTY_MODE_UNSUPPORTED", "multipleContentDisplay仅移动查看消费，当前PC Flow不开放配置。")

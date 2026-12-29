@@ -8,9 +8,10 @@ from ._shared.association import (
 )
 
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "AssociateDocument"
+
 PROPERTIES = {
     **association.properties(add_property="enableAdd", single_property="single", saved_lock=False),
     "enableDataHyperlink": replace(association.properties()["enableDataHyperlink"], description="默认true；真实面板配置存在，但当前PC编辑/查看及移动关联文档控件未消费该键。仅保留静态配置，不承诺产生链接、跳转或权限变化；外部消费者缺口见组件规范。"),
-    "relatedField": association.deferred_property("relatedField"),
     "defaultFolderWhenAdd": association.deferred_property("defaultFolderWhenAdd", "真实CustomAddDefaultFolderSetter读取知识库目录树；只保存文件夹身份，不能手填ID。"),
 }

@@ -10,7 +10,7 @@
 
 独立来源清单以 meta 的 `composeFieldProperties` 为起点，展开 `sharedProperties.ts` 的公共字段、校验条件、默认模板和布局筛选；同时核验默认值／星期／时间条件 setter、PC 编辑／查看、移动 meta／注册／投影／分发／Flow 与 Grid 公共入口、共享 runtime 与真实 AI 目录／handler。
 
-- 公共面板有 16 个键：label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage。name 属于受保护身份，其余 15 项复用 common；公共 `relatedField` 在本组件专有面板出现，保留说明并明确拒绝新配置。无需排除公共定义。
+- 公共面板有 16 个键：label、enableCustomTitle、customTitle、name、extra、extraType、edit、display、disableManualEdit、hideTitle、readOnlyDisplay、textAlign、labelPosition、size、required、requiredMessage。name 属于受保护身份，其余 15 项复用 common；`relatedField` 在本组件专有面板出现，当前通过显式登记共享关联规则，PC Flow已有字段set／改绑／clear已恢复，见[公共关联规则](../properties.md#选择关联表单字段)。无需排除公共定义。
 - 组件面板有 9 条 setter 行、8 个唯一键：dateFormat、allowClear、defaultValueConfig、defaultValue（custom／formula 条件重复行）、disabledDays、minTimeCondition、maxTimeCondition、relatedField。因此面板共 25 条 setter 行／24 个唯一键；“限制可选范围”是分组，不另算可写属性。
 - Agent 共 22 条语义：16 条公共语义（含 relatedField、不含身份 name）与 6 条本组件语义。defaultValueConfig/defaultValue 组成一个默认值语义；名称与底层键不能按数量硬配对。共 60 条来源记录（25 条面板行、10 条 setter 子项、25 条跨层配置或排除项）均有处置，未处理 0；每项来源、模式、处置与验证记录保存在本次会话 `files/date-range-conversion-audit.json`。
 
@@ -58,7 +58,7 @@ PC Renderer 会对年／月／日粒度取开始或结束边界；因此带时�
 
 ## 暂缓、排除与外部接入
 
-选择关联表单字段 relatedField、公式编辑器默认值按当前接口约定暂缓：前者需关联表单／字段资料并同步表单 relatedFields；后者调用公共公式接口并保存公式元数据。本组件通过 simulate/validate 明确拒绝 relatedField 写入和 formula 默认值，不将任意 JSON、猜测ID或公式字符串透传。含暂缓请求的批次不交付部分执行动作；规则说明和读取当前值仍按各自授权处理。
+选择关联表单字段 relatedField 本轮已按用户要求恢复PC Flow已有字段set／改绑／clear，两轮原生澄清用getType.type=RangePicker读取真实目录并原子同步节点／根relatedFields；日期区间的值数组不在配置时回填。新增及copy/reset/unset不开放。公式编辑器默认值仍依赖公共公式资料并明确暂缓，不将任意JSON、猜测ID或公式字符串透传。含暂缓请求的批次不交付部分执行动作；规则说明和读取当前值仍按各自授权处理。
 
 name/id/identifiers、disabledName／保存状态、运行时 value/onChange/disabled/readOnly/readonly、Grid派生 style/className/align、打印内部标记和全局字号有意排除普通属性。placeholder/options/hourStep/minuteStep/secondStep 不属于本组件已核验配置；format 是 DatePicker 键，不能借中文别名写入。通用文本 validation 点路径不因共享消费者存在就开放。
 

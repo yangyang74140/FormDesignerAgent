@@ -10,7 +10,7 @@
 
 附件实际组合字段标题、自定义标题、自定义标题文字、数据库字段名称、描述信息／描述显示方式、必填／提示内容、编辑／显示／禁止手工编辑、隐藏标题、只读显示、文字对齐方式、字段标题位置、组件尺寸。复用[公共规则](../properties.md)，不复制权限、身份和依赖处理。`requiredMessage` 原面板名“提示内容”，按父级展示为“提示内容（必填）”。`name` 不能修改；无 `placeholder`、文本长度、唯一性或选项规则。
 
-PC `FormRenderer` 公共壳层消费 `readOnlyDisplay`，`fieldDescription` 消费尺寸／标题样式；`UploadField` 自身没有输入框尺寸控制。因此尺寸仅公共壳层生效，不保证附件按钮按尺寸改变。移动端面板全局隐藏尺寸和只读显示，移动上传控件不消费这两项。关联字段有真实面板来源，但配置依赖来源接口，本次明确暂缓。
+PC `FormRenderer` 公共壳层消费 `readOnlyDisplay`，`fieldDescription` 消费尺寸／标题样式；`UploadField` 自身没有输入框尺寸控制。因此尺寸仅公共壳层生效，不保证附件按钮按尺寸改变。移动端面板全局隐藏尺寸和只读显示，移动上传控件不消费这两项。关联字段本轮已按用户要求恢复PC Flow已有Upload的set／改绑／clear，getType.type=Upload；两轮原生澄清与真实目录、原子双写见[公共关联规则](../properties.md#选择关联表单字段)。配置阶段不回填附件值，新增及copy/reset/unset仍拒绝。
 
 ## 专有属性与有界语义
 

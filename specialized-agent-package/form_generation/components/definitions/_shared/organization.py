@@ -15,7 +15,7 @@ COMMON_PROPERTY_NAMES = (
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required", "placeholder")
 CONTENT_OPTIONS = (("wrap", "换行显示"), ("space", "空格分隔显示"))
 DEFERRED = frozenset({"defaultValue", "defaultValueSetting", "enableDefaultValue", "personScope",
-                      "departmentSelectRange", "relatedField", "functionFormula"})
+                      "departmentSelectRange", "functionFormula"})
 PROPERTIES = {
     "multiple": boolean(default=True, has_default=True, saved_lock=True, aliases=('单选模式', '多选模式'), label="开启单选",
         options=((False, "开启单选"), (True, "关闭单选（多选）")),
@@ -25,8 +25,6 @@ PROPERTIES = {
         description="换行显示=wrap、空格分隔显示=space；仅最终多选模式配置。PC编辑/只读/查看及移动独立标签展示消费；不改变ID数组或实际对象名称。模板默认space，reset恢复space，clear不支持；人员历史缺键PC编辑回退wrap，与新模板默认分开"),
     "allowClear": boolean(default=False, has_default=True, label="清除按钮", aliases=("允许清除",),
         description="默认false；控制PC人员/部门编辑选择框的清除入口，clear/reset关闭；不清空默认对象或当前业务值。移动选择页仍有自身清理交互，不消费PC入口开关"),
-    "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段",
-        description="配置需要真实来源表单/字段接口与绑定同步，当前按约定暂缓；set/clear/unset/reset/copy全部拒绝，不能手填ID或JSON绕过；当前值查询另需真实读取授权"),
     "functionFormula": PropertyRule(handler_required=True, label="functionFormula",
         description="无本组件直接面板项；共享runtime扫描functionFormula和formula默认模式。函数资料与配置依赖接口，当前暂缓所有写入；monitoredFields/monitoredType仅计算组件消费，对本组不适用"),
 }

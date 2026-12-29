@@ -75,7 +75,6 @@ COMMON_PROPERTIES = {
     "titleAlign": enum(["left", "right"], aliases=('标题对齐方式',), label="文字对齐方式", options=(("left", "左对齐"), ("right", "右对齐")), description="控制字段标题；未设置时继承表单，unset/reset 恢复继承，最终回退 left"),
     "titlePosition": enum(["top", "left"], aliases=('标题摆放位置',), label="字段标题位置", options=(("top", "上下"), ("left", "左右")), description="未设置时继承表单，unset/reset 恢复继承，最终回退 left"),
     "size": enum(["small", "medium", "large"], default="medium", has_default=True, aliases=('控件尺寸',), description='小、默认（中）、大分别使用 small、medium、large。', label="组件尺寸", options=(("medium", "默认"), ("large", "大"), ("small", "小"))),
-    "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段", description="配置需要接口提供来源表单和字段资料，当前按约定暂缓 Agent 配置；已有条件处理仍需专用宿主处理器、远程元数据及绑定同步，不表示接口已接入"),
 }
 
 

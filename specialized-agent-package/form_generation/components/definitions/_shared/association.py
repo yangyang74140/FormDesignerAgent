@@ -16,7 +16,7 @@ CONTENT_OPTIONS = (("wrap", "换行显示"), ("space", "空格分隔显示"))
 DEFERRED_LABELS = {
     "associateProcess": "关联流程", "associateForm": "关联表单", "titleBar": "标题栏",
     "displayColumnConfig": "显示列设置", "sortConfig": "排序设置", "dataFilterConfig": "数据过滤",
-    "relatedField": "选择关联表单字段", "defaultFolderWhenAdd": "新增时默认文件夹",
+    "defaultFolderWhenAdd": "新增时默认文件夹",
     "dataType": "数据类型", "optionType": "类型",
 }
 DATA_MODAL_DEFAULT = {"title": "", "width": 1000, "widthUnit": "px", "height": 560}

@@ -68,9 +68,9 @@ PC `field-runtime-default.ts` 对两组空 defaultValue 回退启用的 activeKe
 
 ## 暂缓、保护与隐藏来源
 
-- `relatedField`／选择关联表单字段：setter 经 `getRelatedFieldTypeList` 获取来源字段资料，并同步表单 relatedFields；按约定暂缓。分组本地设置明确返回 `RELATED_FIELD_DEFERRED`，不通过 fixture 的远程标记开放，也不猜 ID。
+- `relatedField`／选择关联表单字段：本轮用户恢复PC Flow已有字段set／改绑／clear，getType.type分别为原始 `Radio.Group`／`CheckboxGroup`，不转别名。共享两轮原生澄清、可信目录与节点／根relatedFields原子同步，见[公共关联规则](../properties.md#选择关联表单字段)。新增、copy/reset/unset仍拒绝；fixture远程标记不构成真实目录证据。
 - `options[].associateDirectory`：单选 setter 可关联知识库目录，配置经 `DesignerFileAPI.getMoveTreeList`；复选 setter 不提供该入口。按接口依赖约定暂缓新增配置，既有值保持不变。
-- `relatedParentField`／关联父字段：本地通过共享 choice 规则独立实现，存储在 `options.relatedParentField`。setter 从当前 schema 收集四种选项组件，排除自身，配置不依赖远程接口；普通 `relatedField` 的接口暂缓拒绝只匹配该精确键，不阻止关联父字段。本地复验真实父节点、唯一字段身份、父子 option value、循环引用、默认项与最终候选；`clear` 删除局部关系，`reset` 的 null 和显式 set null 也归一为删除，保留 before 的真实存在性。仍需宿主为两个分组分别开放专用有界 schema/handler 与操作；2026-12-02指定本地宿主已为两组分别接入并验证 set/clear/reset，未因此新增 query/copy 授权。既有关系在其他选项补丁中原样保留，不通过完整 options 对象夹带修改。
+- `relatedParentField`／关联父字段：本地通过共享 choice 规则独立实现，存储在 `options.relatedParentField`。setter 从当前 schema 收集四种选项组件，排除自身，配置不依赖远程接口；普通 `relatedField` 的远程来源选择与本表 `relatedParentField` 是独立语义，前者本轮恢复不改变后者权限或处理器。本地复验真实父节点、唯一字段身份、父子 option value、循环引用、默认项与最终候选；`clear` 删除局部关系，`reset` 的 null 和显式 set null 也归一为删除，保留 before 的真实存在性。仍需宿主为两个分组分别开放专用有界 schema/handler 与操作；2026-12-02指定本地宿主已为两组分别接入并验证 set/clear/reset，未因此新增 query/copy 授权。既有关系在其他选项补丁中原样保留，不通过完整 options 对象夹带修改。
 - `defaultValueConfig=formula`、`functionFormula`：两个组件没有独立公式面板行；共享 runtime 可扫描公式配置。公式对象不是单选 value 或多选数组，按用户决定暂缓配置，不新增任意 JSON／脚本入口。移动旧映射文档的“没有公式执行链”不代表当前公共 runtime 完全没有公式 executor。
 - `monitoredFields/monitoredType`：共享 runtime 的 readMonitoredFormulaContent 仅 Calculate/CustomCalculate 使用；两组无对应面板 setter，是不适用来源，不把“监控字段”猜成分组可写属性。
 - `primaryKey/value/name/id/identifiers` 为身份，`nextValueSeed` 为宿主分配内部状态，`linkageDisabled` 是运行时联动标记；CSS/class/style、Grid 注入键、当前 value/disabled/readOnly/onChange 等运行时参数有意排除。标准 `direction`、选项颜色、默认项仍有本地规则，不因外部缺目录而跳过。

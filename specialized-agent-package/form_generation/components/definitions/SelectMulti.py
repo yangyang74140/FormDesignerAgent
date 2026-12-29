@@ -10,6 +10,8 @@ from ..validation import reject, validate_schema
 from ._shared.choice import matches, prepare_set, read_options, validate_compound
 from ._shared.choice_value_migration import simulate_transaction
 
+RELATED_FIELD_COMPONENT = "SelectMulti"
+
 PROPERTIES = {
     **choice.PROPERTIES,
     "defaultValue": PropertyRule(

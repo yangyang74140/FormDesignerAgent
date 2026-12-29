@@ -1,5 +1,11 @@
 # 组件属性数据与 Agent 接入边界
 
+## 本轮关联字段扩展核验
+
+参照Input已跑通的选择关联表单字段，用户明确恢复其余真实有该属性的21类组件，包括Input.TextArea，当前共22类。名单、真实meta／setter来源、目标原始componentName、私有目录fieldType/dataFormId及AssociateForm根映射优先级见[公共关联规则](../specialized-agent-package/specs/properties.md#选择关联表单字段)。仅PC Flow已有顶层字段set／改绑／clear，其他原有收口保持；下方历次“关联字段暂缓／尚缺处理器／多行文本排除”保留为历史，不再作为此范围的当前结论。
+
+正式设计器定义及四模式profile已同步，只新增21条relatedField，既有定义不变。真实Python→宿主22类联测均通过独立目录读取、设置／改绑／clear、原子双写、幂等、undo／redo和保存分离，详见[本轮接入](./ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入)。新增关联、copy/reset/unset、公式／监控、无真实面板属性的组件和其他端／布局仍不开放；本地核验不表示真实平台模型、业务接口或部署已验收。
+
 ## 2026-12-02 批量双授权核验
 
 本轮用户明确授权33类组件同时扩展创建与已有属性配置；不再沿用十种基础字段／七槽位作为永久创建范围。33类现有本地语义共673条，包含公共复用、专有复合规则和暂缓知识，不等于673项均可写。运行时能力必须分别取本地创建规则与真实 `create`、本地属性规则与真实 `properties`／handler／节点策略的交集。逐类现状见[组件目录](../specialized-agent-package/specs/components/README.md)，共同验收见[接入说明](./ai-chat-property-edit-integration.md#2026-12-02-批量组件双授权接入)。

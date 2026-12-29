@@ -1,6 +1,6 @@
 # 尚不能通过 Agent 配置的组件属性
 
-更新时间：2026-12-04。
+更新时间：本轮跨组件关联字段接入（历史盘点日期保留在各条目）。
 
 2026-12-02 用户已授权批量打通33类组件的创建及已有属性配置；此前“十种基础字段／七槽位／仅属性登记”的条目是历史缺口，最新创建范围以[动作规范](./specialized-agent-package/specs/actions.md)与[组件目录](./specialized-agent-package/specs/components/README.md)为准。各项“宿主未接入”只在取得对应目录、处理器与真实联调证据后关闭，不能因批量授权自动改为全部完成。接口来源、远程资料、公式及监控等暂缓条目不随本轮解除；辅助类别、身份保护、保存锁及端／布局限制仍独立生效。
 
@@ -16,7 +16,7 @@
 - 2026-12-02 按新增审批人请求扩展为36类基础创建（静态级联树暂不新增），仍使用七槽位；每组件显式基础键与本轮 create 取交集，不扩大原始更新／转换、复杂语义处理或暂缓配置。人员选择创建不需要先配人员目录、默认对象或范围。以下“未接入”历史记录不自动覆盖最新基础创建／语义目录，具体剩余项见对应条目。
 - 2026-12-03 字段定义及澄清增加受控 properties，按本地组件规则与独立 create.properties 交集支持新增语义配置；历史“七槽位不能表达”不再是全部配置的固定上限。仍需新建1.1／追加v2协商、真实schema／handler／目录版本及整批最终候选验证，不能借已有修改授权、raw白名单或默认模板扩权；接口暂缓不解除。
 - 已有属性修改、字段新增、知识说明、当前值查询、复制／撤销分别记录。某属性在新增时不能表达，不代表已有节点一定不能修改；反过来也一样。
-- 既定暂缓：选择关联表单字段、监控字段、函数公式等**配置本身需要接口资料或远程校验的属性，默认不实现 Agent 配置**。本轮用户明确恢复 `related-input` 的已有 Input set／改绑／clear，其余组件、创建关联、copy/reset/unset及公式／监控仍暂缓。各项仍需盘点、解释已知限制并保留待办；一般全量转换不会自动解除暂缓。
+- 既定暂缓：选择关联表单字段、监控字段、函数公式等**配置本身需要接口资料或远程校验的属性，默认不实现 Agent 配置**。本轮用户明确要求参照Input继续接入其他真实有此属性的组件，已恢复下方22类已有顶层字段set／改绑／clear，并单独批准多行文本此项；创建关联、copy/reset/unset、清单外组件及公式／监控仍暂缓。各项仍需盘点、解释已知限制并保留待办；一般全量转换不会自动解除暂缓。
 - 本文中的“监控字段”“函数公式”为用户原称呼；未在当前资料中唯一核验的面板标准名、组件、键名和接口明确保留待核验，不伪造别名或协议。
 
 后续可直接按条目 ID 提出任务，例如：“按 `related-input` 接入单行文本的选择关联表单字段，设计器路径为……”。一条实现任务仍需遵守目标项目规范和当前能力契约；没有外部项目修改授权时，先交付 Agent 已完成层和外部缺口。
@@ -46,29 +46,39 @@
 
 ### 3.1 选择关联表单字段
 
-已知面板名为“选择关联表单字段”，存储语义为 `relatedField`，还涉及表单 `relatedFields` 同步。历史九类本地属性规则组合该说明；新组件按实际面板分别组合或排除，详见各组件规范；新增单／复选框路径明确拒绝关联配置，其余历史组件仍保留既有条件入口，不表示完整配置已接入；2026-12-01 多行文本按用户24项清单移除关联配置入口。每个组件分别记账，公共依赖可复用，不复制实现。
+已知面板名为“选择关联表单字段”，存储语义为 `relatedField`，还涉及表单 `relatedFields` 同步。历史九类只有条件入口，单／复选框曾明确拒绝，2026-12-01多行文本也曾按24项清单排除。本轮用户要求参照Input接入其他真实具有此属性的组件，并明确批准恢复多行文本此项及同步指定设计器。以下22类现已接入 **PC Flow已有顶层字段set／改绑／clear**，保留上述历史来源但不再将其作为当前拒绝依据。
+
+共享两轮原生澄清、可信目录、节点／根映射、AssociateForm目标ID优先与目录回退、认证及拒绝边界见[公共关联规则](./specialized-agent-package/specs/properties.md#选择关联表单字段)。正式宿主执行定义和四模式profile已同步；22类真实Python→宿主联测均通过set／改绑／clear、独立目录读取、原子应用、幂等、undo／redo及保存分离。配置阶段不回填业务值，不扩新增、copy/reset/unset、端／布局、公式或监控；平台真实模型、业务服务和部署仍未验收。
 
 | ID | 组件 | 属性／存储键 | 当前状态与缺口 | 后续补齐目标 |
 | --- | --- | --- | --- | --- |
-| related-input | 单行文本 `Input` | 选择关联表单字段／`relatedField` | 本地首期已接入：PC Flow 已有字段 set／改绑／clear，两轮原生澄清、公共目录读取、正式宿主定义与四模式profile已同步；历史暂缓不再覆盖此范围。新增、copy/reset/unset及其他组件不开放 | 本地回归覆盖真实来源、目录、候选根映射及Apply复读／撤销；平台HTTP、模型、真实浏览器与网关部署仍分别验收，见[文本规则](./specialized-agent-package/specs/components/text.md#选择关联表单字段首期接入) |
-| related-textarea | 多行文本 `Input.TextArea` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 核验真实面板和接口资料依赖；2026-12-01 用户24项清单排除此项，已从多行文本内置语义移除，宿主额外声明亦拒绝，不影响已存储绑定 | 用户明确恢复后独立核验多行文本的来源字段约束、处理器和关联同步 |
-| related-number | 数字 `NumberPicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 复核真实面板，配置需来源表单／字段接口，保留现有条件规则与说明；真实目录未开放 | 同上，独立验证数值类型及绑定语义 |
-| related-range | 日期区间 `RangePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；真实 setter 需来源表单／字段接口与 relatedFields 同步；新本地属性路径明确拒绝写入，整个真实属性目录未接入 | 用户明确恢复后核验日期区间类型、起止映射、来源身份与原子绑定处理 |
-| related-cascader | 级联选择 `CascaderSelect` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识与写入拒绝已登记；不能用手填ID／树对象绕过，真实组件属性目录未接入 | 核验远程来源字段及树路径类型、关联同步与处理器 |
-| related-switch | 开关 `Switch` | 选择关联表单字段／`relatedField` | 按约定暂缓；已核验Placeholder关联来源与远程字段setter，本地明确拒绝全部写操作 | 用户恢复后核验布尔来源类型、关联绑定与最终应用 |
-| related-rating | 评分 `Rating` | 选择关联表单字段／`relatedField` | 按约定暂缓；不因评分可作公式输入而开放远程来源或表达式 | 用户恢复后核验数值来源、分数配置与真实映射 |
-| related-upload | 附件 `Upload` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识与明确拒绝，需真实来源接口及附件值映射 | 用户明确恢复后核验文件身份、权限、关联绑定和错误语义 |
-| related-date | 日期 `DatePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 重新核验真实面板／setter及接口用途，保留历史本地条件规则与说明；真实目录未开放 | 同上，独立验证日期格式与类型约束 |
-| related-time | 时间 `TimePicker` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 复核真实面板，配置需来源表单／字段接口；真实目录未开放；不混同本地时间边界的字段引用 | 同上，独立验证时间格式与类型约束 |
-| related-single | 下拉单选 `SelectSingle` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量复核面板与接口用途，真实属性目录未开放 | 同上，保留真实选项身份及关联引用 |
-| related-multi | 下拉复选 `SelectMulti` | 选择关联表单字段／`relatedField` | 按约定暂缓；2026-11-30 全量复核真实面板，真实属性目录未开放 | 同上，独立验证多值类型及关联引用 |
-| related-radio | 单选框 `Radio.Group` | 选择关联表单字段／`relatedField` | 按约定暂缓；本地知识已登记，新属性路径不接受伪造来源对象；2026-12-02 宿主其他20条属性已本地接入，本项仍未授权 | 用户明确恢复后接入来源资料、节点绑定及表单关联同步 |
-| related-checkbox | 复选框 `CheckboxGroup` | 选择关联表单字段／`relatedField` | 同上；多值字段类型兼容另核验 | 同上 |
+| related-input | 单行文本 `Input` | 选择关联表单字段／`relatedField` | 已完成首期并保留既有流程；getType.type=Input | 平台网络、真实模型及部署分别验收 |
+| related-textarea | 多行文本 `Input.TextArea` | 同上 | 已完成；用户明确恢复原24项清单曾排除此项，getType.type=Input.TextArea；独立计数器叶子／样式不开放 | 同上，保留多行文本其他收口 |
+| related-number | 数字 `NumberPicker` | 同上 | 已完成；getType.type=NumberPicker，不在配置阶段取首值回填 | 同上，公式仍暂缓 |
+| related-range | 日期区间 `RangePicker` | 同上 | 已完成；getType.type=RangePicker，不改运行时区间数组 | 同上，公式默认值仍暂缓 |
+| related-cascader | 级联选择 `CascaderSelect` | 同上 | 已完成；getType.type=CascaderSelect，不伪造树或路径 | 同上，远程数据级联不借此开放 |
+| related-switch | 开关 `Switch` | 同上 | 已完成；getType.type=Switch，不转换运行时布尔值 | 同上 |
+| related-rating | 评分 `Rating` | 同上 | 已完成；getType.type=Rating，不执行数值回填 | 同上 |
+| related-upload | 附件 `Upload` | 同上 | 已完成；getType.type=Upload，配置不上传或回填文件 | 同上，上传目录和新默认附件仍暂缓 |
+| related-date | 日期 `DatePicker` | 同上 | 已完成；getType.type=DatePicker，日期格式规则独立保留 | 同上 |
+| related-time | 时间 `TimePicker` | 同上 | 已完成；getType.type=TimePicker，不混同本地时间边界引用 | 同上 |
+| related-single | 下拉单选 `SelectSingle` | 同上 | 已完成；getType.type=SelectSingle，单选运行时取值不在配置阶段执行 | 同上，知识库目录仍暂缓 |
+| related-multi | 下拉复选 `SelectMulti` | 同上 | 已完成；getType.type=SelectMulti，保留既有选项及多值语义 | 同上 |
+| related-radio | 单选框 `Radio.Group` | 同上 | 已完成；getType.type=Radio.Group，不转别名或串用下拉目录 | 同上 |
+| related-checkbox | 复选框 `CheckboxGroup` | 同上 | 已完成；getType.type=CheckboxGroup，不改运行时多值 | 同上 |
+| related-image-upload | 图片上传 `ImageUpload` | 同上 | 已完成；getType.type=ImageUpload，不上传或回填图片 | 同上，上传目录与新默认图仍暂缓 |
+| related-area | 国家地区 `AreaCascader` | 同上 | 已完成；getType.type=AreaCascader，不改变本地行政区默认值处理 | 同上，公式仍暂缓 |
+| related-progress | 进度条 `CustomProgress` | 同上 | 已完成；getType.type=CustomProgress，不执行数值回填 | 同上，公式仍暂缓 |
+| related-person | 人员 `PersonSelect` | 同上 | 已完成；getType.type=PersonSelect，single／multiple运行时适配不在配置时执行 | 同上，默认成员与人员范围仍暂缓 |
+| related-department | 部门 `DepartmentSelect` | 同上 | 已完成；getType.type=DepartmentSelect，不伪造部门对象 | 同上，默认部门与范围仍暂缓 |
+| related-form | 关联表单 `AssociateForm` | 同上 | 已完成；getType.type=AssociateForm；根bindFormId以真实目标配置优先、所选AssociateForm目录项回退 | 同上，不扩associateForm来源配置 |
+| related-document | 关联文档 `AssociateDocument` | 同上 | 已完成；getType.type=AssociateDocument，可用真实AssociateForm目录项回退bindFormId | 同上，文件夹及默认文档仍暂缓 |
+| related-process | 关联流程 `AssociateProcess` | 同上 | 已完成；getType.type=AssociateProcess，目标ID不借用来源relatedFormId | 同上，关联流程来源与默认实例仍暂缓 |
 | option-association | 单选框／下拉单选 | 选项内关联知识库目录／`associateDirectory` | 按约定暂缓；配置需目录接口，普通选项文字／颜色补丁保留既有目录，不允许手填 ID 或改写关联配置 | 核验目录接口、权限、身份与处理器；本表单静态关联父字段另见 choice-parent-relation，不能混同 |
 
-这些条目的共同恢复条件：用户明确要求接入；从真实源码核验所需接口及鉴权／权限、来源表单和字段身份、目录刷新与版本；约定有界配置结构；通过专用处理器原子更新节点绑定和表单关联表，清空也同步处理；复验编辑后的草稿、类型兼容、悬空引用、revision 与并发冲突。Agent 不自行猜字段 ID 或把关联对象当普通 props 合并。
+以上已恢复范围的共同门禁与其他暂缓项未来恢复条件：用户明确要求接入；从真实源码核验所需接口及鉴权／权限、来源表单和字段身份、目录刷新与版本；约定有界配置结构；通过专用处理器原子更新节点绑定和表单关联表，清空也同步处理；复验编辑后的草稿、类型兼容、悬空引用、revision 与并发冲突。Agent 不自行猜字段 ID 或把关联对象当普通 props 合并。
 
-证据入口：[既有属性清单](./doc/component-property-inventory.md#73-关联表单字段)、[公共规则](./specialized-agent-package/form_generation/components/common.py)、[注册处理](./specialized-agent-package/form_generation/components/registry.py)、[文本规则](./specialized-agent-package/specs/components/text.md)。历史设计器 setter 路径为 `packages/form-designer/src/configs/setters/custom-related-fields-setter.tsx`，后续须在实际项目复核。
+证据入口：[既有属性清单](./doc/component-property-inventory.md#73-关联表单字段)、[共享关联规则](./specialized-agent-package/form_generation/components/definitions/_shared/related_field.py)、[注册处理](./specialized-agent-package/form_generation/components/registry.py)、[文本规则](./specialized-agent-package/specs/components/text.md)。历史设计器 setter 路径为 `packages/form-designer/src/configs/setters/custom-related-fields-setter.tsx`，后续须在实际项目复核。
 
 ### 3.2 函数公式／公式默认值
 
@@ -103,7 +113,7 @@
 | upload-default-files | 附件 `Upload` | 默认附件列表中的非空文件配置／`defaultValue` | 按约定暂缓；本地仅清空列表或启停已有配置，非空附件对象／URL／ID／复制不开放；不能把文件服务凭据当props | 核验真实文件选择／上传接口、文件身份／权限与列表规范、并发及清空语义 |
 | image-upload-directory | 图片上传 `ImageUpload` | 上传目录／uploadDirectory | 按约定暂缓；配置需getMoveTreeList目录资料与真实ID，不影响静态类型／数量配置和清理既有默认图片 | 用户恢复后接有权目录元数据、失效／权限和应用校验 |
 | image-upload-default-source | 图片上传 `ImageUpload` | 默认图片中的新增文件来源／defaultValue | 按约定暂缓；真实setter经uploadFileToDirectory新增，未有静态链接输入；本地可保留／删除真实uid列表和清空，不删除远程文件，不伪造URL／文件对象 | 恢复后核验真实上传／选择、文件权限及uid与元数据规范 |
-| related-image-upload | 图片上传 `ImageUpload` | 选择关联表单字段／relatedField | 按约定暂缓；本地知识与全部写入拒绝，图片值映射需真实来源字段 | 用户明确恢复后接来源资料、类型／文件身份和原子绑定 |
+| related-image-upload | 图片上传 `ImageUpload` | 选择关联表单字段／relatedField | 已按本轮明确要求恢复，当前范围见§3.1同ID记录；历史接口暂缓不再覆盖已有字段set／改绑／clear | 真实平台网络、模型与部署仍待验收，上传目录和默认新文件不开放 |
 | slider-image-source | 轮播图 `CustomSlider` | 图片添加中的新增图片来源／images | 按约定暂缓；本地仅按当前图集真实URL保留、删除、排序及改名；最多20张，元数据保留，不凭空新增URL或跨节点复制 | 接真实选择／上传元数据、重复来源／权限和失效处理；静态速度及效果不受上传服务前提限制 |
 | button-event-remote-source | 按钮 `CustomButton` | 按钮事件内表单／页面／流程／系统菜单及打印等来源选择 | 按约定暂缓；配置需真实远程资料、ID与权限；本地知识和分原因拒绝，不能手填ID或脚本绕过 | 用户恢复具体事件后核验接口、目标身份、有界schema、参数映射、权限及专用应用处理 |
 | monitor-fields | 待核验，不推广到所有组件 | 用户原称呼“监控字段”；面板标准名与通用归属待核验 | 待核验（配置暂缓）；2026-11-30 数字全量核验发现共享隐藏 `monitoredFields/monitoredType`，NumberPicker 无对应面板 setter；不能把它认定为所有“监控字段”请求的标准名或全部协议 | 以 `number-hidden-formula-monitor` 为已核验隐藏来源，其他组件仍需真实面板、来源接口、目标身份与触发／清空语义核验 |
@@ -117,16 +127,16 @@
 
 | ID | 组件／属性 | 已核验的接口依赖与当前处置 | 恢复条件与证据 |
 | --- | --- | --- | --- |
-| association-process-source | AssociateProcess：关联流程／associateProcess、选择关联表单字段／relatedField、隐藏公式来源 | 真实流程／表单字段身份需要接口，全部写操作拒绝；固定12业务列的显示列／排序及常量数据过滤可独立本地配置，不误列接口项 | 恢复后核验来源身份、权限和切换清理；见[关联与项目](./specialized-agent-package/specs/components/associations.md) |
-| association-form-source | AssociateForm：关联表单／associateForm、标题栏／titleBar、显示列设置／displayColumnConfig、排序设置／sortConfig、数据过滤／dataFilterConfig、relatedField | 表单与字段元数据接口决定配置内容，全部写操作拒绝；不允许手填字段列或ID | 核验表单目录、字段版本／类型、引用与专用处理器；固定流程列规则不能移用于远程表单列 |
-| association-document-folder | AssociateDocument：新增时默认文件夹／defaultFolderWhenAdd、relatedField | 文件夹及来源字段依赖真实目录接口；全部写操作拒绝，静态预览／显示等独立实施 | 恢复后核验文件夹权限、身份及来源映射，不把显示配置当文件访问授权 |
+| association-process-source | AssociateProcess：关联流程／associateProcess、选择关联表单字段／relatedField、隐藏公式来源 | relatedField已按§3.1恢复已有字段set／改绑／clear；其余流程来源／默认实例仍需接口且全部写操作拒绝；固定12业务列的显示列／排序及常量数据过滤可独立本地配置，不误列接口项 | 恢复后核验来源身份、权限和切换清理；见[关联与项目](./specialized-agent-package/specs/components/associations.md) |
+| association-form-source | AssociateForm：关联表单／associateForm、标题栏／titleBar、显示列设置／displayColumnConfig、排序设置／sortConfig、数据过滤／dataFilterConfig、relatedField | relatedField已按§3.1恢复；其余关联表单来源、远程列和过滤配置仍暂缓，全部写操作拒绝；不允许手填字段列或ID | 核验表单目录、字段版本／类型、引用与专用处理器；固定流程列规则不能移用于远程表单列 |
+| association-document-folder | AssociateDocument：新增时默认文件夹／defaultFolderWhenAdd、relatedField | relatedField已按§3.1恢复；文件夹仍依赖真实目录接口且全部写操作拒绝，静态预览／显示等独立实施 | 恢复后核验文件夹权限、身份及来源映射，不把显示配置当文件访问授权 |
 | association-data-types | AssociateData：数据类型／dataType、类型／optionType | 选项由数据类型／来源资料接口提供，不能臆造枚举或手填对象 | 恢复后核验实际类型目录与消费者、有界结构及失效语义 |
 | association-hidden-formula | AssociateProcess／AssociateForm／AssociateDocument／AssociateData／ProjectId：隐藏functionFormula、defaultValueConfig | 共享公式资料依赖接口，无本组件独立可写默认来源模式；不新增公式或直接修改来源键，通用公式／关联扩展按局部声明拒绝 | 恢复具体组件入口后核验公式／来源，静态属性不以执行服务为前提 |
 | rich-serial-calculate-formula | RichText／SerialNo／Calculate：functionFormula；Calculate监控类型／monitoredType、监控字段／monitoredFields；隐藏defaultValueConfig | 公式／监控配置依赖字段与函数资料接口，全部写操作拒绝；RichText／SerialNo无直接公式面板，不给它们添加计算监控配置 | 恢复后核验公式结果、引用和监控协议；编号静态规则与真实编号分配服务、富文本静态内容与文件上传分别处理；见[富文本／编号／运算](./specialized-agent-package/specs/components/rich-number-calculation.md) |
-| organization-person-source | PersonSelect：默认值／defaultValue、人员指定范围／personScope、选择关联表单字段／relatedField、隐藏functionFormula | 人员／组织、角色岗位、来源表单字段及公式资料须真实接口；全部写操作拒绝，不手填成员ID；静态multiple、显示方式等可独立配置 | 明确恢复具体项后核验身份、权限与范围结构；见[组织选择](./specialized-agent-package/specs/components/organization.md) |
-| organization-department-source | DepartmentSelect：默认值／defaultValue（存储defaultValueSetting＋defaultValue）、部门选择范围／departmentSelectRange、relatedField及隐藏functionFormula | 部门目录、范围及来源字段需真实资料；全部写操作拒绝，默认开关／模式不得拆开绕行 | 同上，独立核验部门值类型、范围和原子默认处理 |
+| organization-person-source | PersonSelect：默认值／defaultValue、人员指定范围／personScope、选择关联表单字段／relatedField、隐藏functionFormula | relatedField已按§3.1恢复；人员／组织默认对象、角色岗位、范围及公式资料仍须真实接口且全部写操作拒绝，不手填成员ID；静态multiple、显示方式等可独立配置 | 明确恢复具体项后核验身份、权限与范围结构；见[组织选择](./specialized-agent-package/specs/components/organization.md) |
+| organization-department-source | DepartmentSelect：默认值／defaultValue（存储defaultValueSetting＋defaultValue）、部门选择范围／departmentSelectRange、relatedField及隐藏functionFormula | relatedField已按§3.1恢复；部门默认对象及范围仍暂缓，全部写操作拒绝，默认开关／模式不得拆开绕行 | 同上，独立核验部门值类型、范围和原子默认处理 |
 | organization-unit-source | CorrespondenceUnit：默认值开关／enableDefaultValue、默认单位／defaultValue、隐藏functionFormula | 单位选择依赖单位树资料，关闭开关清空对象也整体暂缓；不新增默认来源对象或URL；静态数据超链接规则可配置但Renderer未消费 | 明确恢复后核验单位树、对象身份、权限及开关联动；见组织选择规范 |
-| region-progress-source | AreaCascader／CustomProgress：选择关联表单字段／relatedField、functionFormula | 关联及公式资料依赖接口；写操作和对应通用扩展拒绝。地区本地静态目录的普通默认值、进度条静态默认进度不因此暂停 | 按具体关联／公式项恢复，不能把移动地区运行时接口当PC静态配置前提；见[地区／进度](./specialized-agent-package/specs/components/region-progress-presentation.md) |
+| region-progress-source | AreaCascader／CustomProgress：选择关联表单字段／relatedField、functionFormula | relatedField已按§3.1恢复；公式仍暂缓，写操作和对应通用扩展拒绝。地区本地静态目录的普通默认值、进度条静态默认进度不因此暂停 | 按具体关联／公式项恢复，不能把移动地区运行时接口当PC静态配置前提；见[地区／进度](./specialized-agent-package/specs/components/region-progress-presentation.md) |
 | powerpoint-new-images | PowerPoint：图片添加／images中的新本地图及系统图，隐藏functionFormula | 新上传／系统素材选择依赖接口，拒绝猜URL／ID／文件对象；已有本节点本地图允许排序、改名、删除，系统图仅删除；不支持跨节点复制 | 接真实上传／素材权限与身份，保留来源切换及图集原子处理；见幻灯片规范 |
 | datasource-cascader-source | CustomDatasourceCascader：关联表单／associateForm、父级ID／parentId、数据标题（label）／selectLabel、数据内容（value）／selectValue、自定义标识／isCustom、条件配置／condition | queryFormTree/getAssociateFormList提供真实应用表单，getUserBackendFormColList提供字段；切表应原子清空五项映射，所有写操作拒绝；customOption为本地JSON，不依赖接口 | 恢复具体来源后核验映射对象、版本与原子清理；见[数据级联](./specialized-agent-package/specs/components/cascade-cycle-reminder.md) |
 | cascade-cycle-reminder-formula | CustomDatasourceCascader／RepeatCycle／MessageRemind：隐藏functionFormula、defaultValueConfig来源模式 | 公式资料按约定暂缓，不新增defaultValueConfig独立写语义，保护已有formula；三类通用set_formula拒绝，数据级联另拒绝远程linkage | 明确恢复具体入口；周期整体静态对象与提醒roles本地枚举不以排程／消息服务为配置前提 |
@@ -214,6 +224,7 @@
 
 | 日期 | 变化 | 证据与未完成范围 |
 | --- | --- | --- |
+| 本轮关联字段扩展 | 参照Input恢复其余21类真实relatedField，明确包括Input.TextArea；同名组件登记共享处理，指定设计器目录及原子Apply同步 | Agent203项核心、设计器302项核心、实际Python→宿主22类、Renderer12项通过，designer类型检查及构建通过；正式合同仅新增21条关联属性，四模式profile同步及--check通过。仅PC Flow已有顶层字段set／改绑／clear，未打包／提交／部署，平台模型及真实业务服务未验收 |
 | 2026-12-01 | 转换关联流程、人员、部门、关联表单／文档／数据、富文本、编号、运算、国家地区、进度条、幻灯片、数据级联、项目ID、收发文单位、重复周期、消息提醒；共37类属性登记、仍10种基础字段 | 934条来源均处理，374条本地语义含暂缓知识；静态配置与接口配置、真实宿主目录及运行时分别记录，外部只读；未打包、安装或部署 |
 | 2026-12-01 | 数字按用户25项面板清单及其子配置固定公共组合；原始动作限制为既有基础字段键；ai-chat 数字确认补齐八项中文名及复合值摘要 | 保留32条本地语义，数据库字段名称既有禁改，关联字段／公式暂缓，三项公共宿主缺口及PC Flow门禁不变；数值范围仍用复合入口，不宣称已部署 |
 | 2026-12-01 | 按用户明确24项面板清单收口多行文本；related-textarea 从内置语义移除，计数器只保留复合入口，内部样式与原始props绕行拒绝 | 数据库字段名称仍仅新增命名；Agent513项、宿主160项、确认投影22项通过，中文确认已本地构建，未打包／安装／部署；完整清单见文本规范 |

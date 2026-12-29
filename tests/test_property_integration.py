@@ -84,13 +84,13 @@ class RelatedFieldIntegrationTests(IsolatedAsyncioTestCase):
         cls.profile = load_compiler_module("components.definitions._shared.capability_profiles")
         cls.Rejected = load_compiler_module("components.validation").Rejected
 
-    def host(self):
+    def host(self, component="Input"):
         return {
             "requestId": "related-round", "snapshotScope": "full",
             "target": {"schemaId": "related-form", "revision": "r1"},
             "canvas": {"deviceMode": "pc", "layoutMode": "flow"},
             "currentSchema": {"fields": [
-                {"id": "note", "componentName": "Input", "props": {
+                {"id": "note", "componentName": component, "props": {
                     "label": "申请人姓名", "name": "note", "sourceFieldId": "stored-note",
                 }},
                 {"id": "applicant", "componentName": "PersonSelect", "props": {"label": "申请人", "name": "applicant"}},
@@ -130,11 +130,11 @@ class RelatedFieldIntegrationTests(IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "completed", result)
         return json.loads("".join(result["output"]["proposalChunks"]))
 
-    def compile_binding(self, host, operation, value=None):
+    def compile_binding(self, host, operation, value=None, fields=None):
         trusted = self.proposal._TaskHost(self.proposal.normalize_host_context(host))
         trusted.related_metadata = {"note": {key: deepcopy(value[key]) for key in (
             "sourceNodeId", "relatedType", "componentName", "relatedFormId") if key in value} | {
-                "fields": [{"id": value["relatedFieldId"], "label": value.get("label", "姓名")}]}} if value else {}
+                "fields": fields if fields is not None else [{"id": value["relatedFieldId"], "label": value.get("label", "姓名")}]}} if value else {}
         slots = {"node_id": "note", "property": "relatedField", "operation": operation}
         if value is not None:
             slots["value"] = value
@@ -142,6 +142,93 @@ class RelatedFieldIntegrationTests(IsolatedAsyncioTestCase):
             {"capability": "proposal.begin", "slots": {"result_kind": "property_changes", "summary": "调整关联"}},
             {"capability": "form.property.change", "slots": slots},
         ]}, trusted)["output"]["form_proposal"]
+
+    async def test_all_registered_related_targets_use_their_own_directory_and_contract(self):
+        expected = {"Input", "Input.TextArea", "NumberPicker", "DatePicker", "TimePicker", "RangePicker",
+            "SelectSingle", "SelectMulti", "Radio.Group", "CheckboxGroup", "CascaderSelect", "AreaCascader",
+            "Upload", "ImageUpload", "Rating", "Switch", "CustomProgress", "PersonSelect", "DepartmentSelect",
+            "AssociateForm", "AssociateDocument", "AssociateProcess"}
+        components = load_compiler_module("components")
+        self.assertEqual({name for name in components.PROPERTY_COMPONENTS if self.related.supports_component(name)}, expected)
+        for component in sorted(expected):
+            with self.subTest(component=component):
+                step, model_calls = await self.planned(host=self.host(component))
+                answers = []
+
+                async def question(**kwargs):
+                    answers.append(kwargs["key"])
+                    return {"kind": "selected", "selected_option_id": kwargs["options"][0]["id"]}
+
+                post = AsyncMock(return_value=SimpleNamespace(status_code=200,
+                    json=lambda: {"data": [{"fieldKey": "source_value", "label": "来源字段"}]}))
+                step.http, step.clarification = SimpleNamespace(post=post), SimpleNamespace(request=question)
+                for _ in range(12):
+                    result = await self.workflow._advance_work(step, "表单业务域")
+                    self.assertEqual(result["status"], "completed", result)
+                    step.inputs = result["output"]
+                    if all(item["status"] == "complete" for item in step.inputs["items"]):
+                        break
+                proposal = await self.assemble(step)
+                self.assertEqual(proposal["status"], "ready", proposal)
+                self.assertEqual(len(proposal["actions"]), 1)
+                payload = proposal["actions"][0]["payload"]
+                self.assertEqual(payload["componentName"], component)
+                self.assertEqual(payload["value"]["componentName"], component)
+                self.assertEqual(len(answers), 2)
+                self.assertEqual(len(model_calls), 1)
+                self.assertEqual(post.await_args.kwargs["json"], {"type": component, "relatedType": "person"})
+                self.assertEqual(post.await_count, 1)
+                bound = deepcopy(step.context)
+                bound["currentSchema"]["fields"][0]["props"]["relatedField"] = payload["value"]
+                self.assertEqual(self.compile_binding(bound, "clear")["status"], "ready")
+                rebound = {**payload["value"], "sourceNodeId": "approver"}
+                changed = self.compile_binding(bound, "set", rebound)
+                self.assertEqual(changed["status"], "ready", changed)
+                self.assertEqual(changed["actions"][0]["preconditions"]["before"], {
+                    "exists": True, "value": payload["value"]})
+                wrong = {**payload["value"], "componentName": "Input" if component != "Input" else "NumberPicker"}
+                self.assertEqual(self.compile_binding(bound, "set", wrong)["status"], "unsupported")
+                bound["nodePolicies"]["note"]["lockedProperties"] = ["relatedField"]
+                self.assertEqual(self.compile_binding(bound, "clear")["status"], "unsupported")
+
+    def test_binding_mapping_uses_target_type_and_trusted_associated_form_identity(self):
+        host = self.host("AssociateForm")
+        host["currentSchema"]["fields"][0]["props"]["associateForm"] = {"formId": " target-form "}
+        value = {"sourceNodeId": "applicant", "relatedType": "person", "componentName": "AssociateForm",
+                 "relatedFieldId": "source_value", "label": "来源字段"}
+        fields = self.related.normalize_fields({"data": [{"fieldKey": "source_value", "label": "来源字段",
+            "fieldType": "AssociateForm", "dataFormId": " fallback-form "}]})
+        trusted = self.proposal._TaskHost(self.proposal.normalize_host_context(host))
+        trusted.related_metadata = {"note": {**self.related._source_identity(value), "fields": fields}}
+        for target_id, expected in ((" target-form ", "target-form"), ("", " fallback-form "), (0, "0")):
+            trusted["currentSchema"]["fields"][0]["props"]["associateForm"]["formId"] = target_id
+            candidate = deepcopy(trusted["currentSchema"])
+            node = candidate["fields"][0]
+            node["props"]["relatedField"] = value
+            self.related.simulate_binding(node, {"exists": True, "value": value}, trusted, candidate)
+            entry = candidate["props"]["relatedFields"]["applicant"][0]
+            self.assertEqual(entry["componentType"], "AssociateForm")
+            self.assertEqual(entry["bindFormId"], expected)
+        self.assertEqual(self.compile_binding(host, "set", value, fields)["status"], "ready")
+        node = host["currentSchema"]["fields"][0]
+        node["props"].update(associateForm={"formId": "nested-form", "id": "nested-id"},
+                             associateProcess={"formId": "process-form"}, formId="root-form")
+        self.assertEqual(self.related._bind_form_id(node, fields[0]), "root-form")
+        del node["props"]["formId"]
+        self.assertEqual(self.related._bind_form_id(node, fields[0]), "process-form")
+        node["props"]["associateProcess"] = {"formId": ""}
+        self.assertEqual(self.related._bind_form_id(node, fields[0]), " fallback-form ")
+        for invalid in (False, {}, [], 1.5, 9007199254740992, float("inf")):
+            with self.subTest(invalid=invalid):
+                node["props"]["formId"] = invalid
+                self.assertEqual(self.compile_binding(host, "set", value, fields)["status"], "unsupported")
+        for component in ("Input", "NumberPicker", "AssociateProcess", "AssociateDocument"):
+            node["componentName"] = component
+            self.assertEqual(self.related._bind_form_id(node, fields[0]), " fallback-form ")
+            self.assertIsNone(self.related._bind_form_id(node, {"id": "x", "label": "无目标表单"}))
+        for component in ("RichText", "Calculate", "CorrespondenceUnit", "CustomDatasourceCascader"):
+            self.assertFalse(self.related.supports_component(component))
+            self.assertEqual(self.compile_binding(self.host(component), "clear")["status"], "unsupported")
 
     async def test_two_native_choices_resume_without_repeating_model_or_catalog_read(self):
         class Waiting(Exception):
@@ -333,10 +420,23 @@ class RelatedFieldIntegrationTests(IsolatedAsyncioTestCase):
                 self.assertNotIn("source-form", [source["sourceNodeId"] for source in self.related.sources(schema, "note")])
         schema["fields"][-1]["props"]["associateForm"]["formId"] = 0
         self.assertEqual(self.related.sources(schema, "note")[-1]["relatedFormId"], "0")
+        for system in ({"props": {"isSystem": True}}, {"componentCategory": "system"}, {"semanticType": "system"}):
+            schema["fields"].append({"id": "system", "componentName": "PersonSelect",
+                "props": {"name": "system_person", **system.get("props", {})},
+                **{key: value for key, value in system.items() if key != "props"}})
+            self.assertNotIn("system", [source["sourceNodeId"] for source in self.related.sources(schema, "note")])
+            schema["fields"].pop()
         schema["fields"].append({"id": "sub", "componentName": "CustomSubForm", "props": {}, "children": [
             {"id": "inside", "componentName": "PersonSelect", "props": {"name": "inside", "label": "子表单人员"}},
         ]})
         self.assertNotIn("inside", [source["sourceNodeId"] for source in self.related.sources(schema, "note")])
+        for duplicate in ({"id": " note ", "props": {"name": "other"}},
+                          {"id": "other", "props": {"name": " note "}}):
+            with self.subTest(duplicate=duplicate):
+                invalid = deepcopy(schema)
+                invalid["fields"][-1]["children"].append({"componentName": "Input", **duplicate})
+                with self.assertRaises(self.Rejected):
+                    self.related.sources(invalid, "note")
         self.assertEqual(self.related.normalize_fields({"data": [{"title": "基本信息", "children": [
             {"fieldKey": "01", "id": "row-id", "label": {"zh_CN": "姓名"}, "title": "不优先", "disabled": True},
             {"fieldKey": 0, "title": "工号", "selectable": False},
@@ -388,6 +488,18 @@ class RelatedFieldIntegrationTests(IsolatedAsyncioTestCase):
         ):
             with self.subTest(payload=payload), self.assertRaises(self.Rejected):
                 self.related.normalize_fields(payload)
+        for value in ("", " ", False, {}, [], 1.5, 9007199254740992, float("inf"), "x" * 201):
+            with self.subTest(dataFormId=value), self.assertRaises(self.Rejected):
+                self.related.normalize_fields({"data": [{"fieldKey": "x", "dataFormId": value}]})
+        for field_type in (False, True, {}, [], "", None):
+            field = self.related.normalize_fields({"data": [{"fieldKey": "x", "fieldType": field_type,
+                "type": "AssociateForm", "dataFormId": None}]})[0]
+            self.assertEqual(field, {"id": "x", "label": "x", **({"fieldType": "AssociateForm"}
+                if field_type is None else {})})
+        self.assertEqual(self.related.normalize_fields({"data": [{"fieldKey": "x", "type": "AssociateForm",
+            "dataFormId": " 001 "}, {"fieldKey": "n", "fieldType": 3, "dataFormId": 0}]}), [
+                {"id": "x", "label": "x", "fieldType": "AssociateForm", "dataFormId": " 001 "},
+                {"id": "n", "label": "n", "fieldType": "3", "dataFormId": "0"}])
         expected = [{"id": "1", "label": "真实字段"}, {"id": "02", "label": "另一个字段"}]
         fields = [{"id": 1.0, "label": "真实字段"}, {"id": "02", "label": "另一个字段"}]
         for payload in (fields, {"data": fields, "list": []}, {"data": None, "list": fields},

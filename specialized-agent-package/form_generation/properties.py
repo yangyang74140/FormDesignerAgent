@@ -551,7 +551,7 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                 if isinstance(editing, Mapping) and op not in editing.get("operations", []):
                     _reject("OPERATION_UNSUPPORTED", "本轮属性操作范围不包含此操作。")
                 _operation_allowed(definition, op)
-                if node["componentName"] == "Input" and prop == "relatedField" and op not in {"set", "clear"}:
+                if prop == "relatedField" and op not in {"set", "clear"}:
                     _reject("OPERATION_UNSUPPORTED", "关联字段首期仅支持设置、改绑与解除关联。")
                 _policy(node, prop, definition, context)
                 get_component_rules(node["componentName"]).validate_handler(prop, definition)

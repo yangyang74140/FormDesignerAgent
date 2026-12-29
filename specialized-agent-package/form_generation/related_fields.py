@@ -17,11 +17,22 @@ VALUE_SCHEMA = {"type": "object", "additionalProperties": False,
     "required": ["sourceNodeId", "relatedType", "componentName", "relatedFieldId"],
     "properties": {
         "sourceNodeId": {"type": "string", "minLength": 1, "maxLength": 200},
-        "relatedType": {"enum": list(SOURCE_LABELS)}, "componentName": {"const": "Input"},
+        "relatedType": {"enum": list(SOURCE_LABELS)},
         "relatedFieldId": {"type": "string", "minLength": 1, "maxLength": 200},
         "relatedFormId": {"type": "string", "minLength": 1, "maxLength": 200},
         "label": {"type": "string", "minLength": 1, "maxLength": 1000},
     }}
+
+
+def value_schema(component):
+    schema = deepcopy(VALUE_SCHEMA)
+    schema["properties"]["componentName"] = {"const": component}
+    return schema
+
+
+def supports_component(component):
+    from .components import PROPERTY_COMPONENTS, get_component_rules
+    return component in PROPERTY_COMPONENTS and get_component_rules(component).related_field_enabled
 
 
 def _identifier(value):
@@ -35,16 +46,21 @@ def _identifier(value):
 
 
 def _nodes(schema):
-    result, ids = [], set()
+    result, ids, names = [], set(), set()
 
     def walk(fields, excluded=False):
         if not isinstance(fields, list):
             reject("INVALID_SNAPSHOT", "关联来源画布节点列表无效。")
         for node in fields:
             if (not isinstance(node, Mapping) or not isinstance(node.get("props", {}), Mapping)
-                    or not isinstance(node.get("id"), str) or not node["id"].strip() or node["id"] in ids):
+                    or not isinstance(node.get("id"), str) or not node["id"].strip() or node["id"].strip() in ids):
                 reject("INVALID_SNAPSHOT", "关联来源画布节点无效或身份重复。")
-            ids.add(node["id"])
+            ids.add(node["id"].strip())
+            name = node.get("props", {}).get("name")
+            if isinstance(name, str) and name.strip():
+                if name.strip() in names:
+                    reject("RELATED_SOURCE_AMBIGUOUS", "画布数据库字段名称重复，不能猜测关联身份。")
+                names.add(name.strip())
             skip = excluded or node.get("componentName") == "CustomSubForm"
             if not skip:
                 result.append(node)
@@ -66,17 +82,24 @@ def _form_id(props):
 def _node_name(node, nodes):
     name = node.get("props", {}).get("name")
     if (not isinstance(name, str) or not name.strip()
-            or sum(other.get("props", {}).get("name") == name for other in nodes) != 1):
+            or sum(isinstance(other.get("props", {}).get("name"), str)
+                   and other["props"]["name"].strip() == name.strip() for other in nodes) != 1):
         reject("RELATED_SOURCE_AMBIGUOUS", "关联节点或目标的数据库字段名称缺失或不唯一，不能猜测绑定。")
-    return name
+    return name.strip()
 
 
 def sources(schema, target_id):
     result, nodes = [], _nodes(schema)
+    target = next((node for node in nodes if node["id"] == target_id), None)
+    if target is None:
+        reject("RELATED_TARGET_UNSUPPORTED", "关联目标不在本轮真实画布中。")
+    component = target.get("componentName")
     for node in nodes:
         if node.get("componentName") not in SOURCE_TYPES or node["id"] == target_id:
             continue
         props, kind = node.get("props", {}), SOURCE_TYPES[node["componentName"]]
+        if props.get("isSystem") is True or node.get("componentCategory") == "system" or node.get("semanticType") == "system":
+            continue
         name = _node_name(node, nodes)
         if len(node["id"]) > 200:
             reject("RELATED_SOURCE_AMBIGUOUS", "关联来源身份超出已登记范围。")
@@ -87,7 +110,7 @@ def sources(schema, target_id):
                  and isinstance(props.get("customTitle"), str) and props["customTitle"].strip()
                  else props.get("label"))
         result.append({"sourceNodeId": node["id"], "sourceName": name, "relatedType": kind,
-            "componentName": "Input", "label": title if isinstance(title, str) and title.strip() else SOURCE_LABELS[kind],
+            "componentName": component, "label": title if isinstance(title, str) and title.strip() else SOURCE_LABELS[kind],
             **({"relatedFormId": form_id} if form_id else {})})
     return result
 
@@ -98,9 +121,10 @@ def _source_identity(source):
 
 
 def validate_binding(node, value, schema, metadata=None):
-    validate_schema(value, VALUE_SCHEMA)
-    if node.get("componentName") != "Input":
-        reject("UNSUPPORTED_PROPERTY", "本轮仅开放已有单行文本的关联字段配置。")
+    component = node.get("componentName")
+    if not supports_component(component):
+        reject("UNSUPPORTED_PROPERTY", "当前组件未开放关联字段配置。")
+    validate_schema(value, value_schema(component))
     source = next((item for item in sources(schema, node["id"])
                    if item["sourceNodeId"] == value["sourceNodeId"]), None)
     if source is None or _source_identity(source) != _source_identity(value):
@@ -110,7 +134,11 @@ def validate_binding(node, value, schema, metadata=None):
         reject("MISSING_REMOTE_METADATA", "缺少本轮所选来源的真实字段目录。")
     fields = evidence.get("fields")
     if (not isinstance(fields, list) or not fields or any(not isinstance(field, Mapping)
-            or set(field) != {"id", "label"} or not isinstance(field["id"], str)
+            or not {"id", "label"} <= set(field) or set(field) - {"id", "label", "fieldType", "dataFormId"}
+            or "fieldType" in field and not isinstance(field["fieldType"], str)
+            or "dataFormId" in field and (not isinstance(field["dataFormId"], str)
+                or not field["dataFormId"].strip() or len(field["dataFormId"]) > 200)
+            or not isinstance(field["id"], str)
             or not field["id"].strip() or len(field["id"]) > 200
             or not isinstance(field["label"], str) or not field["label"].strip()
             or len(field["label"]) > 1000 for field in fields)
@@ -191,18 +219,37 @@ def _resolve_source(node, value, schema):
 def validate_previous(node, schema):
     nodes = _nodes(schema)
     if not any(item.get("id") == node["id"] for item in schema.get("fields", [])):
-        reject("RELATED_TARGET_UNSUPPORTED", "关联字段首期仅支持顶层单行文本。")
+        reject("RELATED_TARGET_UNSUPPORTED", "关联字段配置仅支持真实顶层字段。")
     _target_entries(_root_mapping(schema), _node_name(node, nodes))
     previous = node.get("props", {}).get("relatedField")
     if isinstance(previous, Mapping):
         _resolve_source(node, previous, schema)
 
 
+def _bind_form_id(node, field):
+    if node.get("componentName") == "AssociateForm":
+        props = node.get("props", {})
+        config = {**(props.get("associateForm") if isinstance(props.get("associateForm"), Mapping) else {}),
+                  **(props.get("associateProcess") if isinstance(props.get("associateProcess"), Mapping) else {}),
+                  **props}
+        raw = next((config[key] for key in ("formId", "id", "dataFormId", "bindFormId")
+                    if config.get(key) is not None), None)
+        if raw is not None:
+            identifier = _identifier(raw)
+            if not identifier and not isinstance(raw, str):
+                reject("RELATED_MAPPING_INVALID", "目标关联表单的绑定身份无效，不能猜测或字符串化对象。")
+            if identifier.strip():
+                return identifier.strip()
+    if field.get("fieldType") == "AssociateForm" and field.get("dataFormId"):
+        return field["dataFormId"]
+    return None
+
+
 def simulate_binding(node, after, context, candidate_schema):
     original_schema = context["currentSchema"]
     previous = next((item for item in _nodes(original_schema) if item["id"] == node["id"]), None)
     if previous is None:
-        reject("RELATED_TARGET_UNSUPPORTED", "关联字段首期仅支持顶层单行文本。")
+        reject("RELATED_TARGET_UNSUPPORTED", "关联字段配置仅支持真实顶层字段。")
     validate_previous(previous, original_schema)
     name = _node_name(previous, _nodes(original_schema))
     root = _root_mapping(candidate_schema)
@@ -223,12 +270,17 @@ def simulate_binding(node, after, context, candidate_schema):
         source_name = source["sourceName"]
         title = next((value for value in (node.get("props", {}).get("label"), node.get("title"), name)
                       if value is not None), name)
-        entry = {"relatedComponentName": name, "componentType": "Input", "label": str(title),
+        entry = {"relatedComponentName": name, "componentType": node["componentName"], "label": str(title),
                  "relatedType": value["relatedType"], "relatedFieldId": value["relatedFieldId"]}
         target = context.get("target", {})
         form_id = target.get("formId") if target.get("formId") is not None else target.get("schemaId")
         if form_id:
             entry["formId"] = form_id
+        evidence = getattr(context, "related_metadata", {}).get(node["id"], {})
+        field = next((field for field in evidence.get("fields", []) if field.get("id") == value["relatedFieldId"]), {})
+        bind_form_id = _bind_form_id(node, field)
+        if bind_form_id is not None:
+            entry["bindFormId"] = bind_form_id
         raw = updated.get(source_name, [])
         if (not isinstance(raw, (list, Mapping))
                 or isinstance(raw, list) and any(not isinstance(item, Mapping) for item in raw)):
@@ -314,7 +366,22 @@ def normalize_fields(payload):
                 if key in seen or len(key) > 200 or not label.strip() or len(label) > 1000:
                     reject("RELATED_FIELD_AMBIGUOUS", "关联字段标识重复或超出已登记范围，不能截断或猜测。")
                 seen.add(key)
-                result.append({"id": key, "label": label})
+                field = {"id": key, "label": label}
+                field_type = item.get("fieldType")
+                field_type = item.get("type") if field_type is None else field_type
+                if isinstance(field_type, str):
+                    if field_type:
+                        field["fieldType"] = field_type
+                elif type(field_type) in (int, float):
+                    from math import isfinite
+                    if isfinite(field_type):
+                        field["fieldType"] = str(int(field_type)) if int(field_type) == field_type else str(field_type)
+                if item.get("dataFormId") is not None:
+                    data_form_id = _identifier(item["dataFormId"])
+                    if not data_form_id or len(data_form_id) > 200:
+                        reject("INVALID_REMOTE_METADATA", "关联字段目录的绑定表单身份无效。")
+                    field["dataFormId"] = data_form_id
+                result.append(field)
             if children:
                 visit(children, (*path, title) if title else path)
             elif not key:
@@ -350,7 +417,9 @@ async def read_fields(context, source):
     post = getattr(getattr(context, "http", None), "post", None)
     if not callable(post):
         reject("RELATED_API_UNAVAILABLE", "当前平台未装配公开 HTTP 读取能力，未编造字段候选。")
-    params = {"type": "Input", "relatedType": source["relatedType"]}
+    if not supports_component(source.get("componentName")):
+        reject("RELATED_TARGET_UNSUPPORTED", "当前组件未开放关联字段目录读取。")
+    params = {"type": source["componentName"], "relatedType": source["relatedType"]}
     if "relatedFormId" in source:
         params["formId"] = source["relatedFormId"]
     try:
@@ -365,7 +434,7 @@ async def read_fields(context, source):
             raise
         reject("RELATED_METADATA_UNAVAILABLE", "关联字段读取失败；未生成候选或变更，请检查业务服务与登录状态。")
     if not fields:
-        reject("RELATED_FIELDS_EMPTY", "所选来源没有可关联到单行文本的字段，未生成绑定建议。")
+        reject("RELATED_FIELDS_EMPTY", "所选来源没有可关联到当前组件的字段，未生成绑定建议。")
     return {**_source_identity(source), "fields": fields}
 
 
@@ -374,7 +443,7 @@ def _option_id(prefix, value):
 
 
 async def complete_plan(context, data, host, item, questions):
-    if (item["operation"] != "property_changes" or item["component_name"] != "Input"
+    if (item["operation"] != "property_changes" or not supports_component(item["component_name"])
             or "relatedField" not in item["properties"] or item.get("relatedFieldComplete")):
         return False
     from .host import node_index
@@ -392,7 +461,7 @@ async def complete_plan(context, data, host, item, questions):
     explicit = next((entry["value"] for entry in item.get("confirmed", [])
                      if entry["property"] == "relatedField"), None)
     if explicit is not None:
-        validate_schema(explicit, VALUE_SCHEMA)
+        validate_schema(explicit, value_schema(node["componentName"]))
     available = sources(host["currentSchema"], node["id"])
     if not available:
         reject("RELATED_SOURCES_EMPTY", "当前画布没有可用的关联表单、文档、流程、人员或部门来源。")

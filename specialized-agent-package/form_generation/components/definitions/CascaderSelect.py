@@ -14,8 +14,9 @@ from ._shared.display_formats import tree_default, tree_options
 SEGMENT_SCHEMA = {"type": ["string", "number"]}
 PATH_SCHEMA = {"type": "array", "maxItems": 16, "items": SEGMENT_SCHEMA}
 DEFAULT_SCHEMA = {"anyOf": [PATH_SCHEMA, {"type": "array", "maxItems": 1000, "items": PATH_SCHEMA}, {"type": "null"}]}
+RELATED_FIELD_COMPONENT = "CascaderSelect"
+
 PROPERTIES = {
-    "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段", reset=None, has_reset=True, description="配置需要接口提供来源表单和字段资料，按当前约定暂缓 Agent 配置；当前值读取另受 query 授权；不接受手填 ID 或 JSON。set/clear/reset/copy 均在本组件 hook 明确拒绝，不同步表单 relatedFields"),
     "placeholder": string(default="请选择", has_default=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),
     "showSearch": boolean(default=False, has_default=True, label="显示搜索", aliases=("搜索",), description="PC 下拉是否显示搜索，默认 false；移动端抽屉始终提供搜索，不消费该开关；当前属性操作仅 PC Flow"),
     "allowClear": boolean(default=True, has_default=True, label="清除按钮", aliases=("允许清除",), description="默认 true，PC 运行时清除发出 undefined，不改变默认值配置；reset 恢复 true。当前移动端组件未读取该键，不声称移动清除按钮已接入"),
@@ -31,7 +32,7 @@ PROPERTIES = {
 def _deferred(prop: str) -> None:
     if prop == "multipleContentDisplay":
         reject("PROPERTY_MODE_UNSUPPORTED", "multipleContentDisplay 仅移动端消费，当前 PC Flow 属性路径不支持配置。")
-    if prop in {"relatedField", "functionFormula"}:
+    if prop == "functionFormula":
         reject("INTERFACE_CONFIGURATION_DEFERRED", "该属性依赖接口，当前暂不支持通过 Agent 配置；不能手填字段 ID、公式或 JSON 绕过。")
 
 

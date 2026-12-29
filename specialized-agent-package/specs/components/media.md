@@ -27,7 +27,7 @@ PC 编辑与查看消费组件尺寸、卡片／列表、图片标题；公共�
 | `uploadDirectory`／上传目录 | 知识与拒绝，配置暂缓 | getMoveTreeList 提供真实目录ID；缺目录阻止上传，但不阻止静态配置与已有默认图删除 |
 | `enableDefaultValue`／默认图片 | 布尔，默认 false；专用 handler 的 set/clear/reset/copy | 关闭原子写 false 与 defaultValue=[]；开启保留既有列表，不选择或上传图片 |
 | `defaultValue`／默认图片列表（默认图片） | 默认[]；set 已有 uid 的保留列表、clear/reset；专用 handler | 原面板 label 同为默认图片、title 为空。set `[{uid}]` 仅删除未保留项，必须保持原顺序及真实唯一 uid；保留 URL 和所有元数据。该 setter 没有改名或重排入口。不能提交新文件对象／URL／猜测ID；不支持跨节点复制 |
-| `relatedField`／选择关联表单字段 | 知识与明确拒绝，配置暂缓 | 需要真实来源表单／字段接口与图片值映射，不能手填对象绕过 |
+| `relatedField`／选择关联表单字段 | 本轮恢复PC Flow已有ImageUpload的set／改绑／clear | getType.type=ImageUpload，两轮原生澄清与真实目录、原子双写见[公共关联规则](../properties.md#选择关联表单字段)；配置时不回填图片值，新增及copy/reset/unset不开放 |
 
 默认图片列表是本地配置图集，不是运行时上传值。`CustomDefaultImageSetter` 通过 `DesignerFileAPI.uploadFileToDirectory({file,kbId})` 添加图片，当前无静态链接输入；新增选择／上传按接口约定暂缓。删除既有默认配置不删除远程文件、不请求上传服务，目录尚未配置也可执行。缺 uid／重复 uid／历史字符串列表仅允许整体清空，不生成下标身份或伪造 uid。
 

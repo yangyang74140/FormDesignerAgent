@@ -890,7 +890,7 @@ def _reject_overlaps(actions):
             references.add(payload["sourceNodeId"])
         if action["action"] != "form.remove_component" and references.intersection(removed):
             raise CapabilityUnavailable("CHANGE_OVERLAP", "本批其他动作引用了将被删除的节点，无法安全合并。")
-        if (action["action"] == "form.apply_property_change" and payload.get("componentName") == "Input"
+        if (action["action"] == "form.apply_property_change"
                 and payload.get("property") == "relatedField" and payload.get("operation") == "set"):
             source_id = payload.get("value", {}).get("sourceNodeId")
             if any(other is not action and other["action"] != "form.move_component"

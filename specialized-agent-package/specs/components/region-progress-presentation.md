@@ -27,11 +27,11 @@
 - 专用 `area-cascader-default.v1` 原子维护 `defaultValue` 和 `defaultValueLabelSnapshot`。set/copy 载荷仍仅为新 ID 值；`before.value` 是仅含实际存在的这两个存储键的对象，保留每键存在性与旧标签。派生标签为 `{value,label,path}`，path 不含国家根，showCountry 时 label 带“中国 / ”。clear/reset 写 null 与 []；unset 拒绝。宿主需使用相同语义快照及有界 DEFAULT_SCHEMA，不可复用 CascaderSelect 路径、平面选项或标量处理器。
 - 默认值依赖本批 multiple/showCountry/areaLevel，顺序不影响最终校验。已有非空默认值时，改模式、国家显示或层级前先单独清空，避免任一确认勾选子集留下不兼容 ID 或旧标签。静态默认模式被历史公式／禁用默认设置覆盖时明确拒绝。
 - 复制读取真实来源及权限，将 ID 按目标最终模式／层级复验并重建目标标签，不复制任意来源快照；查询分离 stored 对象与 resolvedValue ID。缺失默认配置返回 stored.exists=false、默认有效值 null。
-- 选择关联表单字段及共享隐藏 functionFormula 均依赖接口资料，全部写操作（包括 clear/unset/reset/copy）暂缓。defaultValueLabelSnapshot、singleSelect、hasClear、dataSource、options/customOption/dataOrigin、readOnly/readonly、value、Grid注入键及 style 不能独立写入。
+- 选择关联表单字段本轮恢复PC Flow已有AreaCascader的set／改绑／clear，getType.type=AreaCascader，见[公共关联规则](../properties.md#选择关联表单字段)；新增及copy/reset/unset仍拒绝。共享隐藏functionFormula继续暂缓。defaultValueLabelSnapshot、singleSelect、hasClear、dataSource、options/customOption/dataOrigin、readOnly/readonly、value、Grid注入键及 style 不能独立写入。
 
 ## 进度条 CustomProgress
 
-真实面板专有项只有函数公式、选择关联表单字段；两者配置依赖函数／字段接口，全部写操作暂缓并拒绝手填 ID、公式或 JSON。公共标题、描述、必填／提示、权限和布局沿用已核验规则。
+真实面板专有项只有函数公式、选择关联表单字段；后者本轮恢复PC Flow已有CustomProgress的set／改绑／clear，getType.type=CustomProgress，使用公共两轮真实目录及原子映射，不在配置阶段取首值回填。新增及copy/reset/unset不开放；函数公式仍暂缓，拒绝手填ID、公式或JSON绕过。公共标题、描述、必填／提示、权限和布局沿用已核验规则。
 
 隐藏模板 `defaultValue=0` 及共享 runtime 收集可作为静态有限数字配置，知识以原键说明“无独立面板setter”。clear/reset 恢复0，unset不支持；不构造模式对象、不改业务运行时值。真实 Renderer 使用 `Number(value)||0` 后夹紧0–100，移动拖动提交整数；存储配置仍保留有限数值（含小数和超出显示范围值），Agent 不擅自改写为夹紧数。0视为已填；历史缺失defaultValue不据模板或显示0推断当前默认来源，查询／复制需宿主resolvedProperties。没有可配 min/max；历史 min/max 不消费，不能开放为范围配置。
 

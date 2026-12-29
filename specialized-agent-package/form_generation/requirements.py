@@ -43,7 +43,7 @@ def resolve_scope(value: Any, context: Mapping[str, Any]) -> dict[str, Any]:
             if node_id and node_id not in scope["node_ids"]:
                 scope["node_ids"].append(node_id)
             source = payload.get("sourceNodeId")
-            if payload.get("componentName") == "Input" and payload.get("property") == "relatedField":
+            if payload.get("property") == "relatedField":
                 value = payload.get("value")
                 source = value.get("sourceNodeId") if isinstance(value, Mapping) else source
             if source and source not in scope["node_ids"]:

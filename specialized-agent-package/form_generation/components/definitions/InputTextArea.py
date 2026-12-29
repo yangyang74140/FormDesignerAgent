@@ -14,6 +14,8 @@ COMMON_PROPERTY_NAMES = (
     "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
 
+RELATED_FIELD_COMPONENT = "Input.TextArea"
+
 PROPERTIES = {
     **{name: text.PROPERTIES[name] for name in (
         "placeholder", "defaultValue", "textLengthLimit", "enableQuickCopy", "enableLinkParser",

@@ -13,15 +13,16 @@ COMMON_PROPERTY_NAMES = (
     "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "CustomProgress"
+
 PROPERTIES = {
     "defaultValue": number(default=0, has_default=True, label="defaultValue", aliases=("默认值", "默认进度"), description="无独立面板setter；模板静态默认0，runtime收集显式有限数字；存储值不被偷偷夹紧，PC/移动显示时夹紧0–100，移动拖动提交整数。0为已填；clear/reset写0，不创建mode/value、不改运行时value。隐藏公式/默认模式需宿主先处理"),
     "functionFormula": PropertyRule(handler_required=True, label="函数公式", description="真实CustomFormulaSetter内联编辑公式，函数/字段资料需要接口；当前按约定暂缓，set/clear/unset/reset/copy全部拒绝。当前共享runtime可在注入formulaExecutor时执行，不能把旧移动文档无公式执行链当作当前源码事实"),
-    "relatedField": PropertyRule(handler_required=True, label="选择关联表单字段", description="配置需要接口提供来源表单和字段资料，当前暂缓；数值回填时数组取首个数值不代表已授权配置。全部写操作拒绝，不接受手填ID/任意JSON；监控字段仅计算组件适用，不给进度条新增监控配置"),
 }
 
 
 def _deferred(prop: str) -> None:
-    if prop in {"functionFormula", "relatedField"}:
+    if prop == "functionFormula":
         reject("PROGRESS_CONFIGURATION_DEFERRED", f"{PROPERTIES[prop].label}配置依赖接口，当前暂不支持通过Agent配置。")
 
 

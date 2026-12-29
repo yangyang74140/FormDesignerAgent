@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import replace
 import math
 from typing import Any, Mapping
 
-from ..common import COMMON_PROPERTIES, PropertyRule, boolean, enum, number
+from ..common import PropertyRule, boolean, enum, number
 from ..validation import reject, validate_schema
 
 DEFAULT_SELECTION_SCHEMA = {
@@ -15,8 +14,9 @@ DEFAULT_SELECTION_SCHEMA = {
               "required": ["uid"], "additionalProperties": False},
 }
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "ImageUpload"
+
 PROPERTIES = {
-    "relatedField": replace(COMMON_PROPERTIES["relatedField"], description="选择关联表单字段需要接口提供真实来源及图片值映射，当前按约定暂缓，图片模块明确拒绝配置；不影响普通静态属性"),
     "uploadType": enum(["click", "card", "drag"], default="click", has_default=True, aliases=('图片上传方式',), label="上传类型", options=(("click", "点击"), ("card", "卡片"), ("drag", "拖拽")), description="默认点击；PC三种上传入口，查看保留卡片或列表；移动均适配为图片网格及拍照/相册菜单，历史button/dragger只作渲染兼容，不作为新配置枚举"),
     "singleImageUpload": boolean(default=False, has_default=True, label="单图片上传", aliases=("单图上传",), description="默认false；true隐藏数量限制、上传最大1张，后续值为单个对象，清空null；false提交数组。切换只改变配置，保留数量与既有默认/运行时图片，不迁移文件，无源码保存锁"),
     "uploadQuantityLimit": number(minimum=1, default=5, has_default=True, label="上传数量限制", aliases=("图片数量限制",), description="默认5，面板min=1且未声明整数精度或最大值；有限数值>=1，运行时slice截断，单图片时隐藏并忽略但保留；不能把0当作不限，不删除既有图片"),
@@ -32,7 +32,7 @@ def canonical_property(prop: str) -> str | None:
 
 
 def _deferred(prop: str) -> None:
-    if prop in {"relatedField", "uploadDirectory"}:
+    if prop == "uploadDirectory":
         reject("IMAGE_CONFIGURATION_DEFERRED", f"{PROPERTIES[prop].label}配置依赖接口，当前暂不支持通过 Agent 配置。")
 
 

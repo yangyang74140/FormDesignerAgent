@@ -26,7 +26,7 @@
 
 ## 接口配置暂缓
 
-以下均登记真实知识，并在组件 hooks 对 set/clear/unset/reset/copy 全部拒绝；宿主即使额外授权或提供 remoteMetadataAvailable 也不能恢复配置，不允许手填 ID、动态标记、对象或 JSON 绕过。当前通用公式／联动动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知请求明确未支持。人员、部门的关联字段及范围仍不能借其他动作写入；单位没有关联字段面板，也不因此新增该语义或开放真实默认单位目录配置。
+下表除单独注明已恢复的relatedField外，均登记真实知识，并在组件hooks对set/clear/unset/reset/copy全部拒绝；宿主即使额外授权或提供 remoteMetadataAvailable 也不能恢复配置，不允许手填 ID、动态标记、对象或 JSON 绕过。当前通用公式／联动动作未获真实宿主授权，已整体撤下注册及组件专属扩展声明；未知请求明确未支持。人员、部门的关联字段本轮明确恢复PC Flow已有字段set／改绑／clear，getType.type分别为PersonSelect／DepartmentSelect，见[公共关联规则](../properties.md#选择关联表单字段)，不借其他动作写入；范围及默认对象仍暂缓。单位没有关联字段面板，也不因此新增该语义或开放真实默认单位目录配置。
 
 | 组件 | 来源与面板标准名 | 事实与限制 |
 | --- | --- | --- |
@@ -34,7 +34,7 @@
 | 人员 | personScope／人员指定范围 | specified 指定真实人员/部门对象或 departmentField 根据当前部门字段联动；后者当前也随整个范围暂缓，不手填字段身份绕过 |
 | 部门 | defaultValueSetting + defaultValue／默认值 | 自定义部门或当前操作者本部门=2、上级部门=3，MY_DEPT/SUPERIOR_DEPARTMENT 运行时解析；自定义选择需部门树；成对同步不可通用合并 |
 | 部门 | departmentSelectRange／部门选择范围 | scope=2 真实部门，可带 includeChildren；组织 branch 不可选，不保存展开后的全部子部门 ID |
-| 人员、部门 | relatedField／选择关联表单字段 | 需远程表单/字段资料与绑定同步；单位无此面板项，不赋予公共关联能力 |
+| 人员、部门 | relatedField／选择关联表单字段 | 此项已恢复已有字段两轮选择／改绑／解除；真实目录、节点／根映射及引用复验仍需，新增及copy/reset/unset不开放。单位无此面板项，不赋予公共关联能力 |
 | 单位 | enableDefaultValue／默认值、defaultValue／空白标签子项 | 子项知识消歧“默认单位（默认值）”；真实单位 ID 选择及 batch-detail/history 姓名反显需接口。关闭父开关会清空对象，故父开关亦全部暂缓，不用 reset/clear 清理真实默认配置 |
 | 三类 | 隐藏 functionFormula、defaultValueConfig=formula | 共享 runtime 扫描；无直接组件面板，函数资料配置暂缓，不新增公式执行入口；monitoredFields/monitoredType 仅计算组件消费，对本组有意排除 |
 

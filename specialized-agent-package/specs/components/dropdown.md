@@ -30,7 +30,7 @@
 | 两者 | `defaultValue` | “自定义选项”内“设为默认”；目录名称“默认值” | 单选字符串／复选唯一字符串数组，使用业务 value；不能以 label 或序号替代。设置默认自动启用所选项并同步 activeKey；仅同步已存在的 defaultValueConfig |
 | 两者 | `enableColor` | 自定义选项／颜色 | 原子同步 `options.isColor` 与顶层 `enableColor`；关闭逐项 color=null；开启须已有明确色值或同批明确补丁，不由 Agent 生成随机色；指定本地宿主已接入专用 handler |
 | 两者 | `relatedParentField` | 自定义选项／关联父字段 | 本表既有四类顶层选项字段的静态关系；专用处理器绑定真实父节点 ID/name 与父子业务 value，clear/reset/null 删除关系，未知选项配置保持；指定本地宿主已接入专用 handler |
-| 两者 | `relatedField` | 选择关联表单字段 | 配置本身需要接口提供来源表单／字段；按当前约定暂缓，现有条件规则不代表已接入 |
+| 两者 | `relatedField` | 选择关联表单字段 | 本轮恢复PC Flow已有字段set／改绑／clear，getType.type分别为SelectSingle／SelectMulti；复用[两轮真实目录与原子关联](../properties.md#选择关联表单字段)，不在配置阶段执行单选／多选值回填，新增及copy/reset/unset不开放 |
 
 `options` 的“选项名称／状态／颜色”通过同一个 patch 语义修改，`activeKey` 通过默认值语义修改；不开放任意数组路径。真实 semantic 目录每项 patch 仅允许 `primaryKey` 与至少一个 `label/disabled/color`，最多 1000 项；label 非空且不全为空白，最长 200；color 字符串最长 50。新增、删除、改业务 value、重建 primaryKey、迁移关联关系均不由此入口授权。当前写入只接受真实有界补丁数组，旧完整 dataSource 对象修改分支已移除；实际 Schema 对象存储仍读取并保留，不能据此覆盖真实补丁目录。
 
@@ -94,4 +94,4 @@ PC 单选编辑过滤 disabled，移动单选显示禁用行；PC/移动复选�
 
 真实 create 在 `designer-capabilities.ts` 对两下拉开放面板交集 label/name/required/placeholder/options；当前字段IR支持基础槽位及组件显式有界props，仍不能通过高级已有属性授权扩大新增键、模式、输出协议或动作名。当前值查询与复制按真实 operations，本轮未新增 query／copy授权；真实context→Python→预览／应用／幂等／撤销／Store及逐操作证据见批量接入记录，不把本地 fixture 或源码接入当作真实模型或部署证明。应用、撤销、保存遵循既有单一 actions 契约。
 
-`tests/test_dropdown_conversion.py` 以手写源面板清单验证公共／专有映射、准确名称、公开编译、model_context、reference、补丁身份保留、单选空串与复选空数组、缺失/null/false、默认自动启用、保存后属性修改与其余节点／能力锁、数量最终依赖和四模式拒绝。`tests/test_choice_relation_conversion.py` 另外从真实 interface 手写字段全集，验证四组件的关联父字段名称、知识、公开编译、原子副作用、clear/reset/unset/copy/query、缺 handler／保存锁、父子身份、循环、嵌套与缺选依赖。两下拉本地语义数分别为 24／29，包含暂缓的 relatedField 和仅 fixture 授权项，不能解释为真实目录全部已部署；面板来源数仍为 22／26。测试授权与真实目录差异显式区分。
+`tests/test_dropdown_conversion.py` 以手写源面板清单验证公共／专有映射、准确名称、公开编译、model_context、reference、补丁身份保留、单选空串与复选空数组、缺失/null/false、默认自动启用、保存后属性修改与其余节点／能力锁、数量最终依赖和四模式拒绝。`tests/test_choice_relation_conversion.py` 另外从真实 interface 手写字段全集，验证四组件的关联父字段名称、知识、公开编译、原子副作用、clear/reset/unset/copy/query、缺 handler／保存锁、父子身份、循环、嵌套与缺选依赖。两下拉本地语义数分别为 24／29，包含此前暂缓、本轮明确恢复的 relatedField 和仅 fixture 授权项，不能解释为真实目录全部已部署；面板来源数仍为 22／26。测试授权与真实目录差异显式区分。

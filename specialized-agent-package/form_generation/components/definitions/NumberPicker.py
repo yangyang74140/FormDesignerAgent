@@ -14,8 +14,10 @@ RAW_CREATE_PROPERTY_NAMES = (*RAW_PROPERTY_NAMES, "name")
 COMMON_PROPERTY_NAMES = (
     "label", "enableCustomTitle", "customTitle", "description", "descriptionDisplay",
     "required", "requiredMessage", "edit", "display", "disableManualEdit", "titleHidden",
-    "readOnlyDisplay", "titleAlign", "titlePosition", "size", "relatedField",
+    "readOnlyDisplay", "titleAlign", "titlePosition", "size",
 )
+
+RELATED_FIELD_COMPONENT = "NumberPicker"
 
 PROPERTIES = {
     "placeholder": string(reset="请输入数字", has_reset=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符", "提示文字")),

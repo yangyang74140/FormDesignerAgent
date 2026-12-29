@@ -15,7 +15,7 @@
 | 哪些组件支持生成或属性修改 | [组件目录](./components/README.md) | `form_generation/components/` |
 | 如何从真实设计器转换组件或属性到 Agent | [组件与属性转换规范](../../component-conversion.md) | `components/`、`host.py`、`modes.py` 与对应编译入口；按用户指定路径核验宿主 |
 | 文本、数字、日期时间、选项的特殊规则 | 组件目录中的各族规范 | `components/definitions/<组件名>.py`；复用处理在 `_shared/` |
-| 已有单行文本关联字段、两轮来源／字段选择与真实目录 | [文本关联规则](./components/text.md#选择关联表单字段首期接入)、[三端接入](../../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入) | `related_fields.py`、`Input.py`、`component_workflow.py`及宿主专用处理器 |
+| 22类已有组件关联字段、两轮来源／字段选择与真实目录 | [公共关联规则](./properties.md#选择关联表单字段)、[三端接入](../../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入) | `related_fields.py`、`definitions/_shared/related_field.py`、同名组件显式登记、`component_workflow.py`及宿主专用处理器 |
 | 显示计数器执行规划、默认200／自定义问答及一次普通漏项修复 | [计数器流程](../README.md#显示计数器的规划补值与片段修复)、[文本规则](./components/text.md#默认值长度与复合格式) | 文本共享规则、`components/registry.py`、`component_workflow.py` |
 | form_context.v2、本地静态能力profile、完整最新画布与按需规则 | [属性输入合同](./properties.md#静态能力profile合同2026-12-04)、[Agent README](../README.md) | `capability_profile.py`、`context_contract.py`、`requirements.py`、`model_context.py`、根目录`sync_component_contracts.py` |
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |

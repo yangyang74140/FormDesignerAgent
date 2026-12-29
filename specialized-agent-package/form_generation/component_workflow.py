@@ -137,9 +137,9 @@ _PLANNING_CAPABILITY_RULE = (
     "components[].create是与新增菜单同源的本轮基础创建状态；supported=true表示可沿受控新增路径继续，"
     "不能因画布没有该组件、已有属性未授权或没有原始form.add_component菜单而声称平台缺少它。"
     "supported=false时保留code/reason，能力版本或完整快照错误不能改说某个组件不存在；属性和值仍逐项校验。"
-    "已有Input的relatedField首期支持设置/改绑和解除：properties列relatedField，related_field_operation标set或clear；"
+    "已登记组件的relatedField支持设置/改绑和解除：properties列relatedField，related_field_operation标set或clear；"
     "设置/改绑由Python按两轮原生问题澄清选择真实来源和接口字段，confirmed不猜测来源或字段标识；"
-    "解除不提供value。不因缺少第二轮目录就判能力不支持；新增、复制、其他组件及其他接口暂缓仍不开放。"
+    "解除不提供value。不因缺少第二轮目录就判能力不支持；目标类型取真实组件，各组件目录不可串用；新增、复制及其他接口暂缓仍不开放。"
     "动作未授权、已入库或非法绑定的转换、显式锁、引用、端/布局、接口暂缓及材料完整性仍不能放宽。"
 )
 _CONVERSION_WORK_RULE = (
@@ -176,7 +176,7 @@ _ITEM_SCHEMA = {"type": "object", "additionalProperties": False,
                        "items": {"type": "string", "minLength": 1}},
         "capability": {"type": "string", "minLength": 1},
         "related_field_operation": {"enum": ["set", "clear"], "description":
-            "仅已有Input.relatedField：设置/改绑为set，解除关联为clear。set由Python两轮问题澄清及真实HTTP目录读取填值，不在confirmed猜字段ID。"},
+            "仅已登记组件已有字段的relatedField：设置/改绑为set，解除关联为clear。set由Python两轮问题澄清及真实HTTP目录读取填值，不在confirmed猜字段ID。"},
         "target_component_name": {**deepcopy(_NULL_TEXT),
             "description": "仅组件转换使用；component_name仍是源节点真实类型，此处记录目标组件类型。"},
         "independent": {"type": "boolean", "description": "仅unsupported可用；能力缺失或已记录的组件规划问题与其他需求无依赖，可单独说明而不否决其余提案。"},
@@ -901,10 +901,11 @@ def _group_item_properties(item, *, defer_unknown=False, host=None):
                              for entry in item.get("confirmed", [])]
         node = node_index(host.get("currentSchema", {})).get(item.get("node_id")) if host else None
         rules.prepare_property_plan(item, node)
-    if "related_field_operation" in item and (
-            item["operation"] != "property_changes" or item.get("component_name") not in {None, "Input"}
-            or "relatedField" not in item["properties"]):
-        raise ValueError("关联字段操作仅可用于已有单行文本的关联属性。")
+    if "related_field_operation" in item:
+        from .related_fields import supports_component
+        if (item["operation"] != "property_changes" or "relatedField" not in item["properties"]
+                or item.get("component_name") is not None and not supports_component(item["component_name"])):
+            raise ValueError("关联字段操作仅可用于已登记组件已有字段的关联属性。")
     item["properties"] = list(dict.fromkeys(_item_property(item, prop) for prop in item["properties"]))
     known = _known_values(item)
     item["confirmed"] = [{"property": prop, "value": value} for prop, value in known.items()]
@@ -2133,8 +2134,7 @@ def _scope(item, group, host):
     component = target or item["component_name"]
     properties = [{"component_name": component, "property": prop} for prop in group]
     ids = [item["node_id"]] if item.get("node_id") else []
-    if (item.get("component_name") == "Input" and "relatedField" in group
-            and item.get("relatedFieldComplete")):
+    if "relatedField" in group and item.get("relatedFieldComplete"):
         source_id = item.get("relatedFieldSelection", {}).get("sourceNodeId")
         if source_id:
             ids.append(source_id)
@@ -4086,7 +4086,7 @@ async def _advance_work(context, domain_rule):
                     definition = _definition(node, prop, host["capabilities"], host)
                     _policy(node, prop, definition, host)
                     rules.validate_handler(prop, definition)
-                    if item["component_name"] == "Input" and prop == "relatedField":
+                    if rules.related_field_enabled and prop == "relatedField":
                         from .properties import _version
                         operation = item.get("related_field_operation", "set")
                         editing = host["capabilities"].get("propertyEditing")

@@ -7,10 +7,12 @@ from ._shared.association import (
 )
 
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "AssociateForm"
+
 PROPERTIES = {
     **association.properties(),
     **{key: association.deferred_property(key, "标题栏、显示列、排序和过滤需要真实来源字段目录；更换来源会重置标题、列、过滤、排序及默认值。") for key in (
-        "associateForm", "titleBar", "displayColumnConfig", "sortConfig", "dataFilterConfig", "relatedField",
+        "associateForm", "titleBar", "displayColumnConfig", "sortConfig", "dataFilterConfig",
     )},
     "modalProps": PropertyRule(association.FORM_MODAL_SCHEMA, handler_required=True, prerequisite="enableCreate",
         label="新建弹框显示设置", aliases=("新建弹窗显示设置",),

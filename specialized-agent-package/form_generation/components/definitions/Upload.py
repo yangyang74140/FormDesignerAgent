@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import replace
 import math
 import re
 from typing import Any, Mapping
 
-from ..common import COMMON_PROPERTIES, PropertyRule, boolean, enum, number, string
+from ..common import PropertyRule, boolean, enum, number, string
 from ..validation import reject, validate_schema
 
 UPLOAD_FORMATS = (
@@ -52,8 +51,9 @@ DISPLAY_SCHEMA = {
 }
 
 RAW_CREATE_PROPERTY_NAMES = ("label", "name", "required")
+RELATED_FIELD_COMPONENT = "Upload"
+
 PROPERTIES = {
-    "relatedField": replace(COMMON_PROPERTIES["relatedField"], description="选择关联表单字段配置需要接口提供来源表单和字段资料并同步关联，当前按约定暂缓，附件模块明确拒绝配置；知识说明不授予读取或写入权限"),
     "uploadType": enum(["click", "drag"], default="click", has_default=True, label="上传类型", options=(("click", "点击"), ("drag", "拖拽")), aliases=("上传方式", "附件上传方式"), description="默认点击；PC 中「点击上传／用按钮上传」设为 click，「拖拽上传／拖放上传」设为 drag；移动端两种配置均适配为点击来源菜单，不提供拖拽上传"),
     "buttonText": string(default="上传附件", has_default=True, label="按钮内容", aliases=("上传按钮文字", "按钮文案", "上传按钮文案"), description="默认上传附件；修改按钮文案时将用户指定的新文字原样作为字符串；空字符串或仅空白在 Renderer 回退上传附件；仅点击入口消费，拖拽入口文案固定"),
     "uploadDirectory": PropertyRule(handler_required=True, label="上传目录", description="固定目录由目录树接口 getMoveTreeList 选择，Schema 存目录 ID；配置本身依赖接口，当前暂不支持通过 Agent 配置。未配置目录会阻止真实上传，但不阻止格式、大小、数量等普通配置；不能手填猜测 ID 或传目录树对象"),
@@ -69,7 +69,7 @@ PROPERTIES = {
     "defaultValue": PropertyRule({"type": "array", "items": {"type": "string"}, "maxItems": 0}, default=[], has_default=True, handler_required=True, label="默认附件列表（默认附件）", aliases=("默认值", "默认附件列表", "清空默认附件列表"), description="面板原标签为空白（空格），父级默认附件；默认[]。只允许清空/reset或set空数组，保留开关；已有真实附件列表可按独立授权查询。新附件选择依赖目录与 uploadFileToDirectory 接口，当前暂不支持通过 Agent 配置非空列表或复制附件；不接受文件对象、URL、文档ID、凭据、公式或任意props"),
 }
 
-_DEFERRED = {"relatedField": "选择关联表单字段", "uploadDirectory": "上传目录"}
+_DEFERRED = {"uploadDirectory": "上传目录"}
 
 
 def _deferred(prop: str) -> None:

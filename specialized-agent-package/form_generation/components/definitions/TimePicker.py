@@ -10,6 +10,8 @@ from ._shared import temporal
 from ._shared.display_formats import modeled_default, temporal_bound
 from ._shared.temporal import clear, dependencies, effects, simulate, snapshot, validate_compound
 
+RELATED_FIELD_COMPONENT = "TimePicker"
+
 PROPERTIES = {
     **temporal.PROPERTIES,
     "minTimeCondition": replace(temporal.PROPERTIES["minTimeCondition"], value_format=temporal_bound("time")),

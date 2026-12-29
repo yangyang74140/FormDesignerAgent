@@ -11,6 +11,8 @@ from ._shared.choice import dependencies, matches, prepare_set, snapshot, valida
 from ._shared.choice_groups import normalize_set, simulate, validate, validate_candidate
 from ._shared.choice_value_migration import simulate_transaction
 
+RELATED_FIELD_COMPONENT = "Radio.Group"
+
 PROPERTIES = {
     "defaultValue": replace(choice.PROPERTIES["defaultValue"], unvalidated_operations=("clear", "reset"), value_format=choice_default(multiple=False), description="自定义选项中的单个真实业务 value；空串表示无默认项，设置时同步 activeKey 并启用该项，clear/reset 删除局部默认值并清空激活项；公式配置按约定暂缓"),
     "options": replace(choice.PROPERTIES["options"], label="自定义选项", aliases=("选项", "选项文字", "选项启用状态")),

@@ -318,7 +318,7 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 ### 已有单行文本关联字段
 
-本轮仅PC Flow已有Input的 `form.apply_property_change`，property为`relatedField`，operation为set或clear，handler为`related-field.v1`。set／改绑值如下；没有新动作、第二套目录载荷或整包props旁路：
+本节保留首期标题与链接；当前已扩展到[关联字段组件清单](./properties.md#选择关联表单字段)中22类真实有该面板项的组件。仅PC Flow已有顶层字段使用 `form.apply_property_change`，property为`relatedField`，operation为set或clear，handler为`related-field.v1`。动作及value中的componentName必须同时为目标真实类型，每个正式执行定义仅允许自身类型，getType.type也使用此原名。以下以Input为例；没有新动作、第二套目录载荷或整包props旁路：
 
 ```json
 {
@@ -338,7 +338,7 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 relatedType仅form/document/process/person/department；form来源另携真实`relatedFormId`，其他类型不得夹带。sourceNodeId／relatedFormId／relatedFieldId最多200字符，label最多1000字符，均非空字符串，与正式宿主定义一致；value拒绝额外键。身份不由模型生成，label仅来自真实目录。clear不带value，删除局部绑定和该目标根级relatedFields映射，不写null／空对象；before仍仅在`preconditions.before`保留真实局部存在性和值。
 
-设置先经两轮原生“问题澄清”，分别固定当前画布来源和接口目录字段；普通网络context伪造目录不授予编译权限。来源身份、关联表单、目录、明确要求、节点显式锁、端／布局、动作及操作授权均独立校验。同批删除或改写／重建来源不能沿用旧目录，不按类型重新绑定；纯移动保留来源身份。新增关联、copy/reset/unset和其他组件仍不开放。
+设置先经两轮原生“问题澄清”，分别固定当前画布来源和接口目录字段；普通网络context伪造目录不授予编译权限。来源身份、关联表单、目录、明确要求、节点显式锁、端／布局、动作及操作授权均独立校验。同批删除或改写／重建来源不能沿用旧目录，不按类型重新绑定；纯移动保留来源身份。新增关联、copy/reset/unset和清单外组件仍不开放。私有目录可保留fieldType/dataFormId供原子根映射使用，不能额外放入value；根componentType为目标真实类型，bindFormId按目标AssociateForm配置优先、真实AssociateForm目录项回退，均缺失则不写，不能用来源relatedFormId代替。
 
 宿主Apply须重新读取真实目录、复验before和revision，在候选副本中原子更新局部绑定与根级`schema.props.relatedFields`，改绑清除旧目标映射并保留其他目标，旧来源歧义拒绝。点击确认、一步撤销和保存分离不变。候选失效、目录不可用或不完整、明确冲突返回无动作诊断，不静默交付部分绑定。详见[文本规则](./components/text.md#选择关联表单字段首期接入)及[三端接入](../../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入)。
 

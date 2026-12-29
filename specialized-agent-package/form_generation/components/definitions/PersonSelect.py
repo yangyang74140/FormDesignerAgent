@@ -9,6 +9,8 @@ from ._shared.organization import (
 )
 
 
+RELATED_FIELD_COMPONENT = "PersonSelect"
+
 PROPERTIES = {
     **organization.PROPERTIES,
     "placeholder": string(default="请选择人员", has_default=True, description='保存用户指定的未填写时提示文字。它不会成为字段的默认值。', label="占位提示", aliases=("占位符",)),

@@ -17,6 +17,7 @@ from .definitions import (
     TimePicker, Upload,
 )
 from .validation import Rejected, reject, validate_schema
+from .definitions._shared import related_field
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,10 @@ class ComponentRules:
     @property
     def properties(self) -> dict[str, PropertyRule]:
         return deepcopy(dict(self._properties))
+
+    @property
+    def related_field_enabled(self) -> bool:
+        return bool(getattr(self._definition, "RELATED_FIELD_COMPONENT", None))
 
     def raw_property_names(self, *, creation: bool = False) -> frozenset[str] | None:
         names = getattr(self._definition, "RAW_CREATE_PROPERTY_NAMES" if creation else "RAW_PROPERTY_NAMES", None)
@@ -59,17 +64,24 @@ class ComponentRules:
         canonical = self.canonical_property(prop)
         return getattr(self._definition, "EXECUTION_PROPERTIES", {}).get(canonical, canonical)
 
+    def _behavior(self, prop: str) -> ModuleType:
+        if prop == "relatedField" and self.related_field_enabled:
+            return related_field
+        return self._definition
+
     def prepare_property_plan(self, item: dict[str, Any], node: Mapping[str, Any] | None) -> None:
         prepare = getattr(self._definition, "prepare_property_plan", None)
         if prepare:
             prepare(item, node)
+        if self.related_field_enabled:
+            related_field.prepare_property_plan(item)
 
     async def complete_property_plan(self, item, host, questions) -> bool:
         complete = getattr(self._definition, "complete_property_plan", None)
         return await complete(item, host, questions) if complete else False
 
     def uses_canvas_references(self, prop: str) -> bool:
-        return prop not in getattr(self._definition, "LOCAL_REFERENCE_PROPERTIES", ())
+        return self._behavior(prop) is not related_field and prop not in getattr(self._definition, "LOCAL_REFERENCE_PROPERTIES", ())
 
     def property_name_index(self, *, executable: bool = False) -> dict[str, list[str]]:
         """Return panel labels and aliases; storage knowledge is not an execution target."""
@@ -160,10 +172,10 @@ class ComponentRules:
             if "value" not in slots:
                 reject("VALUE_REQUIRED", "set 必须有 value。", True)
             value = deepcopy(slots["value"])
-            prepare = getattr(self._definition, "prepare_set", None)
+            prepare = getattr(self._behavior(prop), "prepare_set", None)
             if prepare:
                 value = prepare(node, prop, value, definition)
-            normalize = getattr(self._definition, "normalize_set", None)
+            normalize = getattr(self._behavior(prop), "normalize_set", None)
             return {"exists": True, "value": normalize(node, prop, value) if normalize else value}
         if "value" in slots:
             reject("UNEXPECTED_VALUE", "clear/unset/reset 不携带 value。")
@@ -195,7 +207,7 @@ class ComponentRules:
         if op == "clear":
             if prop == "label":
                 reject("TITLE_REQUIRED", "标题不能清空。")
-            clear = self._definition.clear
+            clear = self._behavior(prop).clear
             if prop in ("defaultValue", "textLengthLimit", "formatValidation"):
                 specialized = clear(node, prop)
                 if specialized is not None:
@@ -222,7 +234,7 @@ class ComponentRules:
             validate_schema(value, schema)
         if prop == "label" and isinstance(value, str) and not value.strip():
             reject("INVALID_VALUE", "字段标题不能仅含空白。")
-        specialized = self._definition.validate(node, prop, value)
+        specialized = self._behavior(prop).validate(node, prop, value)
         if not specialized:
             if intrinsic:
                 validate_schema(value, intrinsic)
@@ -233,7 +245,7 @@ class ComponentRules:
         self.validate_handler(prop, definition)
 
     def validate_handler(self, prop: str, definition: Mapping[str, Any]) -> None:
-        validate = getattr(self._definition, "validate_handler", None)
+        validate = getattr(self._behavior(prop), "validate_handler", None)
         if validate:
             validate(prop, definition)
         rule = self._properties.get(prop)
@@ -243,21 +255,16 @@ class ComponentRules:
                 schema = definition
             if not definition.get("handlerId") or not schema:
                 reject("MISSING_COMPOUND_HANDLER", f"{rule.label or '此属性'}依赖专用宿主校验与处理器。")
-            if prop == "relatedField" and self._definition is not Input and not definition.get("remoteMetadataAvailable"):
-                reject("MISSING_REMOTE_METADATA", "缺少关联字段远程元数据。")
 
     def validate_compound(self, node: dict[str, Any], prop: str, value: Any, definition: Mapping[str, Any], original: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
-        validate = getattr(self._definition, "validate_compound", None)
+        validate = getattr(self._behavior(prop), "validate_compound", None)
         if validate:
             validate(node, prop, value, original, candidate)
-        if (prop == "relatedField" and self._definition is not Input
-                and value is not None and not definition.get("remoteMetadataAvailable")):
-            reject("MISSING_REMOTE_METADATA", "关联字段缺少远程目录。")
 
     def simulate(self, node: dict[str, Any], prop: str, after: Mapping[str, Any]) -> list[str]:
         props = node.setdefault("props", {})
         value = after.get("value")
-        specialized = self._definition.simulate(node, prop, after)
+        specialized = self._behavior(prop).simulate(node, prop, after)
         if specialized is not None:
             return specialized
         if prop in ACCESS:
@@ -288,12 +295,10 @@ class ComponentRules:
             return specialized
         if prop in ("titleAlign", "titlePosition") and not after["exists"]:
             return ["删除局部覆盖，有效值由表单布局继承决定"]
-        if prop == "relatedField":
-            return ["请求宿主专用处理器同步节点绑定及表单 relatedFields，并复核远程字段元数据"]
         return []
 
     def validate_candidate(self, node: Mapping[str, Any], prop: str) -> None:
-        validate = getattr(self._definition, "validate_candidate", None)
+        validate = getattr(self._behavior(prop), "validate_candidate", None)
         if validate:
             validate(node, prop)
         props = node.get("props", {})
@@ -301,7 +306,7 @@ class ComponentRules:
             reject("INVALID_RANGE", "最小值与最大值配置矛盾。")
 
     def simulate_transaction(self, node, prop, after, definition, original, candidate, context, candidate_schema):
-        simulate = getattr(self._definition, "simulate_transaction", None)
+        simulate = getattr(self._behavior(prop), "simulate_transaction", None)
         if simulate:
             simulate(node, prop, after, definition, original, candidate, context, candidate_schema)
 
@@ -310,7 +315,7 @@ class ComponentRules:
         return dependencies(prop) if dependencies else ()
 
     def normalize_copy(self, prop: str, value: Any) -> Any:
-        normalize = getattr(self._definition, "normalize_copy", None)
+        normalize = getattr(self._behavior(prop), "normalize_copy", None)
         return normalize(prop, value) if normalize else value
 
     def matches(self, prop: str, actual: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
@@ -321,7 +326,11 @@ class ComponentRules:
 def _compose(definition: ModuleType) -> ComponentRules:
     names = getattr(definition, "COMMON_PROPERTY_NAMES", COMMON_PROPERTIES)
     common = {name: COMMON_PROPERTIES[name] for name in names}
-    return ComponentRules(deepcopy({**common, **definition.PROPERTIES}), definition)
+    properties = {**common, **definition.PROPERTIES}
+    component = getattr(definition, "RELATED_FIELD_COMPONENT", None)
+    if component:
+        properties["relatedField"] = related_field.property_rule(component)
+    return ComponentRules(deepcopy(properties), definition)
 
 
 _RULES = {

@@ -8,8 +8,6 @@ from . import choice
 
 
 def normalize_set(node: Mapping[str, Any], prop: str, value: Any) -> Any:
-    if prop == "relatedField":
-        reject("RELATED_FIELD_DEFERRED", "选择关联表单字段依赖接口，当前暂不支持通过 Agent 配置。")
     return value
 
 

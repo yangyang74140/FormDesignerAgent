@@ -1,12 +1,25 @@
 # 属性规则与宿主授权
 
-本规范维护三十七类已登记组件的属性语义，完整范围见[组件目录](./components/README.md)，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 kind/title；局部操作使用 `shared.form-change-confirm`，整表推荐处理同名后即使只剩属性修改也使用 `shared.form-create-confirm`；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 和 relatedField 从该组件规则移除，宿主额外授权不重新开放。详见[多行文本清单](./components/text.md#多行文本字段配置)。
+本规范维护三十七类已登记组件的属性语义，完整范围见[组件目录](./components/README.md)，并统一使用顶层 actions 草稿。修改确认的 presentation 仅含 kind/title；局部操作使用 `shared.form-change-confirm`，整表推荐处理同名后即使只剩属性修改也使用 `shared.form-create-confirm`；没有属性 items、after 或第二份目标新值。2026-11-23 用户指定的本地设计器已接入 PC Flow 既有处理器的最终草稿复验与执行，未实现能力仍不得开放；这不表示已部署。 本地组件定义只代表 Agent 理解和校验范围，宿主每轮声明才决定实际能力；未核验的组件或属性不自行补充。2026-12-01 多行文本按用户24项面板清单收口，数据库字段名称保留新增命名、已有身份禁改，其余23条语义；计数器仅复合 textLengthLimit，独立 showLimitHint/textMaxLength 不开放。relatedField 曾按该清单排除，本轮用户明确单独恢复，见下节，其他收口不变；宿主额外授权不自动扩大本地范围。详见[多行文本清单](./components/text.md#多行文本字段配置)。
+
+## 选择关联表单字段
+
+参照 Input 已跑通的两轮原生“问题澄清”，用户明确恢复真实 meta 含 `relatedField` 的22类：**Input、Input.TextArea、NumberPicker、DatePicker、TimePicker、RangePicker、SelectSingle、SelectMulti、Radio.Group、CheckboxGroup、CascaderSelect、AreaCascader、Upload、ImageUpload、Rating、Switch、CustomProgress、PersonSelect、DepartmentSelect、AssociateForm、AssociateDocument、AssociateProcess**。本次多行文本恢复仅此一项，不扩大独立计数器叶子、样式或公式。
+
+- 同名组件文件通过 `RELATED_FIELD_COMPONENT` 显式选择共享规则，`_shared/related_field.py` 负责同一语义处理，不在编排器堆各组件分支。**仅 PC Flow 已有顶层字段 set／改绑、clear**；不开放新增关联、copy/reset/unset。无真实面板项的 RichText、Calculate、SerialNo、CustomDatasourceCascader、CorrespondenceUnit 等不开放。
+- 第一轮按完整最新画布选择五类真实来源，排除自身、CustomSubForm 子树与系统来源；整树 id 和非空 name 去空白后须唯一。第二轮读取固定 getType 接口并选择真实字段。`type` 与动作内两处 `componentName` 都是目标的原始 Schema 名，例如 `Radio.Group`，不得转别名或串用 Input 目录。完整值结构见[动作契约](./actions.md#已有单行文本关联字段)。
+- 私有可信目录仅含 `{id,label,fieldType?,dataFormId?}`。`fieldType=raw.fieldType ?? raw.type`，仅非空字符串或有限数字字符串化；布尔、对象、数组省略，非法非nullish不回退type。`dataFormId` 缺失/null省略，非空字符串保留原串（trim只验非空）且最多200字符，或安全整数转字符串；其他值整份目录拒绝。这些字段不扩展最终动作value。
+- 根映射 `componentType=目标原始类型`。AssociateForm **目标**合并 `{...props.associateForm,...props.associateProcess,...props}` 后，按 `formId ?? id ?? dataFormId ?? bindFormId` 选择目标ID，合法值字符串化并trim；明确非字符串／非安全整数拒绝。没有有效非空目标ID时，各目标均可在所选目录项 `fieldType=AssociateForm` 时回退其真实 `dataFormId` 原串。两者都没有就不写 `bindFormId`，来源 `relatedFormId` 不代替目标绑定ID。
+- 入库状态本身不锁此配置，但真实属性及操作授权、显式节点／属性锁、before、revision、引用、旧绑定歧义与循环、完整候选均继续校验。Agent 只建议配置，不在配置阶段回填字段值；文本拼接、数值／单选取首项、多选／上传／区间保留数组、引用类按single/multiple适配仍归运行时处理。
+- 最终一条原属性动作，宿主 Apply 独立重读目录、复验并原子双写节点与根 `relatedFields`，改绑／解除只清理当前目标，保留无关及兼容数据。用户确认、一步撤销和独立保存不变；ai-chat 沿既有通用差异投影，无需每组件复制。认证不进入模型、检查点或提案，本地代码与回归不代表平台网络、真实模型或部署验收。
+
+来源为指定设计器 `configs/component-metas/basic/*.meta.ts`、`advanced/*.meta.ts`（Rating／Switch／AssociateProcess经共享属性组合）、`custom-related-fields-setter.tsx` 的 `getRelatedFieldTypeList(type:targetInfo.componentName)`／`buildRelatedInfo`，及共享 related-field handler；正式执行定义和四模式profile须从实际设计器导出再同步，不手写能力或指纹。
 
 ## 批量接入的双授权边界（2026-12-02）
 
 用户明确选择批量打通33类组件的创建及已有属性配置。已有属性继续使用本文件的语义规则与 `properties`、operations、handler、节点策略授权；创建独立读取 `create.writableProps`，不得由属性规则或测试fixture补成宿主能力。新增静态配置与已有节点属性配置不是同一个值通道：创建必须通过本地有界创建规则，已有节点仍用 `form.property.change`；禁止后补修改本批clientRef绕过创建限制。
 
-33类已有本地语义共673条，包含公共复用、复合语义及暂缓知识，不等于673项均可写。接口依赖来源／字段／函数、远程人员部门目录、文件选择与监控配置继续按约定暂缓；静态开关、文字、数值及本表引用不得仅因运行时依赖接口被误拒。原 Input、Input.TextArea、NumberPicker 收口不变，Grid／mobile属性操作、系统节点只读、保存锁、revision、before、依赖和整批候选校验不因本轮批量接入放宽。逐类创建与宿主验证现状见[组件目录](./components/README.md)，历史“未接入”记录须按其核验日期理解，不用旧计数推断当前可写目录。
+33类已有本地语义共673条，包含公共复用、复合语义及暂缓知识，不等于673项均可写。除上节用户明确恢复的已有字段 relatedField 外，其他接口依赖来源／函数、远程人员部门目录、文件选择与监控配置继续按约定暂缓；静态开关、文字、数值及本表引用不得仅因运行时依赖接口被误拒。原 Input、Input.TextArea、NumberPicker 收口不变，Grid／mobile属性操作、系统节点只读、保存锁、revision、before、依赖和整批候选校验不因本轮批量接入放宽。逐类创建与宿主验证现状见[组件目录](./components/README.md)，历史“未接入”记录须按其核验日期理解，不用旧计数推断当前可写目录。
 
 2026-12-17 补充：多个已有字段统一设置“必填”时，Agent 对每个目标独立检查本地组件规则、宿主操作授权及节点策略。缺少必填支持、被锁定或未获本轮授权的目标跳过，并在最终摘要和诊断中说明；其他符合条件的字段继续生成同一 actions 草稿。此规则不改变宿主权限，也不适用于其他属性、单字段修改或全局合同错误；最终草稿仍须由宿主逐项复验。
 
@@ -172,7 +185,7 @@ ai-chat 依据唯一动作当前值即时投影，编辑 payload 后不能沿用
 
 2026-12-17 用户确认入库证据改为唯一来源：本轮真实字段 props.sourceFieldId 有有效值即已入库，缺失或空值即未入库；不读取其他位置的 sourceFieldId，不以 saved/isSaved/persisted/disabledName/bindingState 或保存基线推断，也不要求 saved=false。非法绑定值仍拒绝相关存储操作；该规则覆盖2026-12-03的多标记判定。原始 update/options 同样禁止改写身份、绑定、类型及受保存锁保护的存储配置；纯 UI 属性继续按现有规则独立授权。组件替换的 props 是目标节点的受控语义配置，复用相同 schema、handler、条件及候选验证，不开放通用创建或本批新节点属性引用；详见[组件原子替换](./actions.md#组件原子替换与入库硬校验2026-12-03)。
 
-最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”默认仍暂缓，本轮仅 PC Flow 已有 Input 的 set／改绑／clear 按用户明确要求恢复，须两轮原生澄清、真实接口目录、`related-field.v1`及宿主原子同步节点与根映射。新增关联、copy/reset/unset及其他组件不开放；详见[文本规则](./components/text.md#选择关联表单字段首期接入)。自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
+最终支持范围是本地已实现规则、宿主目录、节点授权、布局设备、保存状态及处理器可用性的共同约束。组件级和属性级 supported=false 均拒绝。缺失声明不能自动从本地默认值补成可执行能力。复合属性必须有有界结构定义和真实处理器；“选择关联表单字段”仅在[本轮明确恢复的22类](#选择关联表单字段)开放PC Flow已有顶层字段set／改绑／clear，须两轮原生澄清、目标类型真实接口目录、`related-field.v1`及宿主原子同步节点与根映射。新增关联、copy/reset/unset及清单外组件不开放。自定义选项内“关联父字段”仅引用当前 Schema，不以远程服务为前提，需专用本地引用／循环校验处理器。Input 的 isUnique/uniqueMessage 只配置字段属性，不要求 serviceAvailable 或查重服务；重复判定和提示展示由表单设计器项目负责，不能宣称配置应用等于已执行查重或后端校验生效。
 
 “禁用”没有已注册语义及写入规则时，必须说明“暂时还不支持禁用”，不能猜 disabled/readOnly 或擅自映射 edit=false、access、disableManualEdit。edit、display、disableManualEdit 只用于对应已确认的权限语义，并继续要求本轮属性目录与节点授权。无法表达的用户要求不能静默省略；含不支持项的修改批次不交付任何动作。拒绝原因同时出现在 summary 与 diagnostics.message，避免摘要仍显示请求已完成。
 

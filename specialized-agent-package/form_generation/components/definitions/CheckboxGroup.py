@@ -11,6 +11,8 @@ from ._shared.choice import dependencies, matches, prepare_set, snapshot, valida
 from ._shared.choice_groups import normalize_set, simulate, validate, validate_candidate
 from ._shared.choice_value_migration import simulate_transaction
 
+RELATED_FIELD_COMPONENT = "CheckboxGroup"
+
 PROPERTIES = {
     "defaultValue": replace(choice.PROPERTIES["defaultValue"], unvalidated_operations=("clear", "reset"), value_format=choice_default(multiple=True), description="自定义选项中的唯一字符串 value 数组；设置时同步 activeKey 并启用所选项，clear/reset 写空数组并清空激活项；PC 空默认值可回退 activeKey，移动端明确空数组不回退；公式配置按约定暂缓"),
     "options": replace(choice.PROPERTIES["options"], label="自定义选项", aliases=("选项", "选项文字", "选项启用状态")),
