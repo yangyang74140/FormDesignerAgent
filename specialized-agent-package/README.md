@@ -107,6 +107,16 @@ purpose: 基于宿主真实能力生成 form-agent.v1 表单设计提案
 
 开启前仍检查本轮语义授权、节点策略、处理器和PC Flow范围；默认文本超长等最终候选错误仍整批拒绝，不缩短用户内容。原生等待沿用现有检查点和回答重放，取消／暂停不交付动作。最终唯一actions、待确认、宿主复验、Apply、撤销和保存分离不变。本地注册链Mock与真实编译器回归不表示旧ZIP、历史Run、线上模型或部署已更新。
 
+### 单选框选项配色（2026-12-30）
+
+已有 `Radio.Group` 的颜色配置不再要求业务用户先填写十六进制颜色：
+
+- “开启选项颜色”：保留已有合法颜色；缺色项按常见业务状态配色（成功／通过／完成为绿，失败／拒绝／异常为红，待处理／处理中为橙），其他按原选项顺序循环固定调色板，不随机配色。
+- “通过用绿色，拒绝用红色”：规划按最新真实选项身份表达补丁；中文基础颜色经同名组件规则确定性转换，例如红色 `#FF0000`、蓝色 `#0000FF`、浅蓝色 `#ADD8E6`。用户明确配色优先于自动建议；只有要求重新配色时才覆盖未明确指定的已有颜色。
+- 配色仍是原有的 `options` 语义补丁与 `enableColor` 开关，同组先补色再开启，唯一 actions 保留前置快照与勾选依赖；模型漏掉Python已确定的颜色补丁时可补回，不覆盖冲突值。关闭仍使用原 set false／clear／reset，并由宿主处理器清空颜色。
+
+编译器不暗中替宿主生成颜色，不修改真实执行合同或能力指纹。缺色自动补齐只是当前已有单选框的规划／生成行为；原始仅提交开关但未带必要补丁的调用仍安全澄清。`options` 与 `enableColor` 的本轮独立授权、节点显式锁、真实身份、数字保存值迁移门禁及最终用户确认保持；历史数组迁移、新增字段颜色、其他组件和动态条件着色不随本次开放。详细调色板、中文映射和错误边界见[单／复选框规范](./specs/components/choice-groups.md#单选框配色生成与中文颜色2026-12-30)。本地Mock回归不代表实际模型、设计器Apply或部署已验收。
+
 ### 本地效率对照与复现
 
 #### 任务级复用增量
@@ -218,7 +228,11 @@ Python校验真实序号、非空原因、独立性与新增范围，将问题�
 
 容易在规划阶段误挡的已实现路径包括：未入库字段的同类组件转换、转换同时设置目标配置、新增或转换到画布中尚不存在的组件、面板中文属性名与复合语义识别、已有组件规则说明与当前值查询的区分，以及未应用提案续改。独立可完成需求继续按既有拆分规则处理；创建必要约束、复合配置和依赖不能拆开省略。
 
-转换骨架使用 `form_actions`／`form.convert_component`，`component_name` 保留真实源类型，可选 `target_component_name` 表达目标，配置按目标规则归一。显式转换误把目标放入 `component_name` 时，Python依据固定源节点归位，不改变源身份；普通属性修改的类型不一致仍拒绝。转换片段遗漏节点身份时，仅在冻结工作项有明确目标的情况下补入该真实 `node_id`；片段若把与真实源类型完全相同的值回填到目标槽位，则归一到冻结目标；模型返回已登记中文组件名时按本地 `COMPONENT_ALIASES` 归一为 Schema `componentName`，未知或其他冲突目标仍拒绝。处理阶段仅加载本次目标属性及依赖，并给出目标属性名称索引，不把全部目标属性变成写入要求。明确目标值缺失时从本轮 `confirmed` 补回，未知的必要配置不能静默遗漏。
+转换骨架使用 `form_actions`／`form.convert_component`，`component_name` 保留真实源类型，`target_component_name` 表达目标，配置按目标规则归一。计划阶段误把目标放入 `component_name` 时，Python仍可依据固定源节点归位；这不适用于执行动作的目标槽位。生成和回答解释共用 `conversion.normalize_conversion_fragment`：模型主要返回 `slots.payload.props`，Python从已确认工作项补入缺失的 `nodeId/componentName`，显式错误节点／目标不得纠正执行。正式 `componentName/targetComponentName` 都表示目标；`node_id→nodeId`、`target_component_name→componentName`、`properties→props` 仅在此边界归一，同值可合并、冲突拒绝。计划式 `component_name` 只有同时提供明确目标且与真实源类型一致时才作为源类型断言接受，不当目标别名；单独出现视为歧义。已登记中文组件名可同源归一，组件配置内部键不递归改名。
+
+当前组模型菜单按目标基础创建规则和真实语义 `valueSchema` 投影，Python复用同一声明校验；仅加载当前配置及依赖，不扩权。转换错误保留具体 `$.plan_items[n].slots.payload...` 路径、实际值、期望格式及原因，别名输入的错误路径还原到原始参数；缺少已确认计划与显式类型冲突分开说明，不再把模型省略目标报成改写。未提供的明确配置沿 `confirmed` 补回，未知必要配置不能省略，也不增加重试次数。
+
+2026-12-30 接入 `Radio.Group→CascaderSelect` 等 PC Flow 受控转换：目标仍须有真实基础创建资格、原子转换与节点授权，树 `props.options={dataSource:[{label,value,children?,disabled?}]}` 走目标 `structured-options.v2` 及最终候选校验，不走平面 options 创建白名单。必须提供非空真实静态树；无数据时业务澄清，不用工厂示例填充。`children` 是合法子级键，`cities` 或非法层级精确拒绝。旧平面选项不猜成树；旧非null默认项（含空数组）先原生确认不设置或稍后更新，新树清默认仍复验 defaultValue 的独立授权与显式锁。一般新增复杂树、其他级联组件及接口配置不随本次开放。所有生成只操作候选副本，仍交付待确认提案。指定设计器同步转换语义路径及逐属性权限回调；本地Mock／宿主回归不代表平台模型、旧Run、旧ZIP或部署已更新。
 
 例如“备注改为多行文本，显示计数器并最多100字”编译为同一条 `form.convert_component`，目标配置为 `textLengthLimit=100`；不能检查旧 `Input` 的 `showLimitHint/textMaxLength` 后直接拒绝。行数未定仍走原生问题澄清，选择类转换仍须独立业务确认，最终提案仍需确认应用。目标完全相同则规划普通属性修改。此为 Agent 源码和本地 Mock 回归，实际模型规划、宿主装配与更新插件后的新 Run 另验收。
 
@@ -527,6 +541,66 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 
 `FORM_GENERATION_TRACE` 的 `native_generate.started` 记录增加固定枚举 `generationProfile=existing_properties/general` 及 `requestBytes`，便于核对精简分支是否命中；分析调用只记录字节数。字节数为排除compiler后的入口JSON的UTF-8长度，不是token数，也不含SDK内部模板；序列化不支持时省略计数，不影响调用。不记录任何正文。更新后须以同一完整原请求复验整批草稿，并对照该分支、字节数、生成／编译边界；源码与本地测试不代表已打包、发布或部署。
 
+## 级联数据源固定填空与程序构树
+
+当前 `CascaderSelect.options` 采用“模型理解意图并填空，Python按固定模板构造JSON”，不让模型直接生成完整数据源树。固定的是结构和校验规则，不是省市等业务内容；用户仍只回答业务问题，不填写JSON或内部序号。
+
+模型只提交 `{entries:[{label,value,parent,disabled?}]}`：每项名称、真实保存值、在前父项的从0开始序号（根项null），以及明确的可选布尔禁用状态。模板按父子关系及同级顺序构造 `{dataSource:[{label,value,children?,disabled?}]}`，保留数字／字符串类型，校验同级保存值唯一、16层／1000项，不接受未知键、布尔／浮点父项、前向引用或循环。
+
+- 规划使用 `item.cascader_options`；已有属性生成／回答使用 `form.property.change.slots.value`；已授权转换使用 `slots.payload.props.options`。草稿续改的数据源动作更新使用 `payload.value`，级联转换更新使用 `payload.props.options`，均为相同固定槽位。模型菜单及按需属性规则视图同步投影，真实host和最终动作合同不改写。
+- 模型不得输出 `children/dataSource`、树数组或元数据，即使空 `{dataSource:[]}` 也不能代替填空；不再为级联Native调用特殊设置 `forbidden_fields`。Python在compiler中构树后，继续用真实节点、组件／属性／操作授权、处理器和原有树校验检查，再冻结和保存；模型专用槽位不流入最终actions。
+- 已有真实 `CascaderSelect` 的规划填空通过组装、授权及规划冻结后，由Python登记 `resolvedPlanProperties=["options"]`，不将整个工作项强设为 `configuration_complete`。当前组完成状态、全部值及依赖满足且没有未解决引用时，`structured_entries` 直接构造 `form.property.change` 字典，经 `compile_fragment(..., direct=True)` 和原组件／整批编译交付；不再调用 `component_generation` 复述已知IR，也不把已组装树再次当作填空解析。混合组未完成、缺值或引用未明仍走原补齐／拒绝路径；普通选择组件options补丁及组件转换不借此获得直构资格。
+- 清空填 `{entries:[]}`，最终仍是 `options set` 空树。同路径、同值类型的旧节点元数据及容器附加键由原编译器保留；程序保留原空children的存在性，避免内容相同却误清默认。
+- 同一Native调用的修复按真实节点固定填空基准，保留可定位且已合法的名称、值、父项、禁用状态及数量／顺序；非法父项可纠正，不借修复替换城市、改码、增删或重排。构树后原有修复保护继续生效；普通定向缺项修复仅补遗漏属性，程序合回此前合法树。
+
+最终仍是原 `form.apply_property_change` 或 `form.convert_component` 的树载荷。`structured-options.v2` 实际变化与清默认null为同一动作，同树不清默认；入库typed路径、引用、显式锁、defaultValue.clear独立授权、整批校验、最终确认及宿主原子Apply／一步撤销／保存分离保持。普通新增复杂树、其他组件、真实能力profile和指纹不扩展。
+
+回归复用现有核心文件，覆盖规划澄清暂停／恢复→填空校验→属性级完成标记→直接构造→原编译；三省九市模型替身遇到组件生成调用即失败，最终提案严格JSON序列化往返一致。另覆盖未完成混合组、普通选项补丁、非法填空与自授权拒绝、真实锁及入库／引用／公式保护、默认值副作用、同树／空树、转换及草稿续改。具体格式见[级联规则](./specs/components/cascader.md#模型固定填空与程序构树)。此修复减少已知值的冗余模型调用，不保证规划或缺值补充等所有模型输出永远合法；本地模型替身／真实compiler通过不表示已重打ZIP、真实平台SDK／模型验收、发布或部署。
+
+## 2026-12-30 Native Capability children 插件侧修复
+
+> 历史方案：下述调用级放行及其19项测试是当时记录；当前已由[固定填空与程序构树](#级联数据源固定填空与程序构树)覆盖，不再向Native设置特殊禁止名单或接纳模型数据源树。保留真实业务树校验和脱敏诊断。
+
+本次仅修改本仓库插件，**不要求平台后端源码，也不修改后端或生产服务**。使用现有 `native_capability.generate(forbidden_fields=..., compiler=...)`，将级联数据 `children` 的语义判断交给真实插件compiler；不复制平台扫描器、模型适配层或JSON解析器。
+
+### 根因与真实入口
+
+用户确认的 Run `e82707a5-c673-4665-ac7d-a2a9835157a1` 在 `form_proposal_generation / form_work_plan / form.work.plan` 首次JSON语法失败、自动修复后，合法 `$.slots.items[0].confirmed[0].value[0..2].children` 被默认禁止名单拦截，`compilerCalls=0`、最终 `native_capability_repair_failed`。这是部署侧提供的证据，本次未连接该Run或重放生产请求。此前1.3.99片段入口的同类证据与已有脱敏追踪保留，不将历史ZIP当作当前源码。
+
+本地真实链路为 `component_workflow._plan → traced_generate → context.native_capability.generate → compiler → _freeze_plan`。规划槽位由 `_PLAN_SCHEMA/_ITEM_SCHEMA/_CONFIRMED_SCHEMA` 声明；`confirmed.value` 可保留业务复合内容，但不能因其松散Schema就授予任意对象写入。处理阶段沿 `_generate_group/_accept_group → _validate_fragment`，最终仍整批编译唯一待确认草稿。
+
+### 调用级禁止名单与副作用前业务校验
+
+- 本地原相关调用没有自定义禁止名单。仅画布含真实CascaderSelect或已协商原子转换且有可转换节点的规划，以及当前CascaderSelect.options已有属性／明确转换目标的生成和回答调用，显式传非空名单：`page_schema_json / skeleton_json / id / action / name / arguments / function_call / tool_calls`。只移除这些调用中与真实业务冲突的 `children`，其他必要禁键保留；不是全局改默认名单，`None/[]`仍由平台按原语义处理。
+- 规划compiler在 `_freeze_plan`、附件转换或其他业务状态建立之前校验完整IR中的每个children成员。只有真实节点对应的CascaderSelect已有options，或真实源节点明确转换为CascaderSelect的options可提供允许路径；组件、属性别名按本地规则解析，不能靠模型的组件名、`configuration_complete`或`allow_children`自授权。
+- 同名组件 `CascaderSelect.native_option_children` 复用 `_definition/_policy`、真实操作／处理器授权、`normalize_set`和转换树验证、真实 `valueSchema`。逐节点验证label/value/disabled、同级value唯一、16层／1000节点及安全JSON；新节点仅登记静态键，旧元数据须同真实路径、原值一致。
+- 通过校验后只登记选项节点的精确children成员路径；再对整个IR核对，拒绝顶层、slots、item、其他confirmed值、元数据内、组件树及其他属性中的children。内部以成员元组而非拼接字符串匹配，带点号／方括号的模型键不能伪造业务路径。允许的是经过验证的子选项数组，不是对value或options整棵子树免检。
+- 已有属性规划保留的纯选项数组只无损归位为 `{dataSource:原数组}`，不删除、改名、字符串化或展平children；正式动作及转换目标仍使用原有dataSource对象契约。普通新增复杂树、其他组件和无此业务校验的生成调用不放开；草稿续改等其他Native调用保持原禁止规则。
+- 片段入口在repair冻结基准、接纳和持久化前执行相同children归属校验。已有省市、编码、层级、顺序和修复保护保持；后续仍校验完整候选、引用、入库状态、默认值原子清空、授权及最终确认，不能用no_change省略明确要求。提示词与修复共用“禁止组件树、仅允许受控选项节点children”的边界。
+
+### 保留的诊断与兼容边界
+
+回答任务仍明确生成当前配置组的可执行片段，缺信息继续原生澄清；`FORM_COMPONENT_REQUIRED_CHANGE_MISSING`及失败／abort_run保护不变。`generation_trace.py`继续记录每次插件可见的失败compiler回调，区分 `plugin_compiler/native_return`，仅保留白名单诊断、可信路径和JSON类型，不记录业务树、凭据或模型思考；128条上限及丢弃计数保持。`sdkRepairVisibility=opaque`：平台未回传的首次拒绝不能由插件补回，也不推断真实repair次数。
+
+未修改profile、指纹、平台接口、最终actions、Apply、撤销或保存协议；未修改版本、重建ZIP、上传或发布。旧ZIP与旧Run不会自动包含本次源码修复。
+
+### 本地测试与发布判定
+
+复用 `tests/test_property_integration.py` 的真实调用参数记录替身及真实插件compiler，未实现或复制平台校验器。先运行既有级联入口测试得到红灯：`forbidden_fields`缺失、值为None；修复后该测试通过。覆盖三省九市完整规划→片段→整批提案、多级选项、非法位置／组件／属性／元数据、错误类型／未知键／重复／深度／数量、显式锁和授权，以及冻结／checkpoint／Apply之前失败。另验证无关Radio生成、同级联组件的普通属性调用、透传包装层及注册链不放开children；转换、定向修复、回答生成和澄清恢复继续通过。
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests python3 -B -m unittest \
+  test_property_integration.PropertyIntegrationTests \
+  test_component_replacement.ConversionFragmentTests \
+  test_capability_profile.CapabilityProfileTests.test_cascader_tree_projects_existing_metadata_through_real_profile \
+  test_capability_profile.CapabilityProfileTests.test_cascader_replacement_and_default_clear_are_one_guarded_change \
+  test_output_preview.OutputPreviewTests
+```
+
+结果：**19项通过**；不运行全量discover，不调用线上模型或生产服务。首次扩大验证时测试把无children的非法大数组也要求在children门禁前冻结基准不变，断言过宽；收窄为本次有children路径后完整重跑通过。
+
+依据用户已确认的真实接口及非空名单覆盖语义，**本次修复可以仅随插件发布，不需要后端改动**。但本地未安装真实平台运行时，未做Native首次／repair→slots_schema→compiler的集成验证；发布后须在隔离测试环境确认实际SDK转发名单、修复重试沿用名单及合法children确实到达compiler，不能将接口替身通过说成线上已修复。原子Apply／撤销／保存仍另行验收。
+
 ## 2026-12-09 生成阶段最小脱敏诊断
 
 关联流程批量属性请求的流记录显示：需求分析约11.53秒完成，随后独立的 `form_requirement_preparation` 约60.21秒后超时；后台原始原因是“Agent 执行超过 60s 未产生有效进展”。方案步骤内两条模型阶段审计只保留结构摘要，不能据此确认调用成功、SDK repair 或编译耗时。本次不是已证实的“两次正常调用共用一个步骤”问题，也未认定自动诊断报告中的校验失败结论。
@@ -651,6 +725,8 @@ Input PC Flow 的“不允许重复值／提示内容”已接入指定本地宿
 用户明确要求对多个已有字段统一设置“必填”时，Agent逐字段检查组件支持、宿主本轮授权和节点策略。单字段不支持必填、被锁定或未授权时跳过该字段，在最终摘要和诊断列出名称及原因；其他符合条件的字段继续生成同一提案。不会绕过宿主授权或锁，也不扩展到其他属性、单字段操作或全局合同错误。最终 actions 仍由宿主逐项复验和原子应用。
 
 ## 支持范围
+
+2026-12-30 用户确认：附件 `Upload` 的“上传目录”继续暂不支持 Agent 配置。知识库目录树可能深层嵌套，当前尚无经确认可用的呈现与选择方式；这是本轮产品边界，不是对平台永久树展示能力的判断。遇到配置、更换或清空目录请求时，说明限制并引导用户在画布选中附件，通过属性面板“上传目录”手动选择。Agent 不调用 `/api/ai-knowledge/v1/knowledge/tree`、不发目录选择澄清、不索要目录ID或路径、不编造目录动作。该属性只选择并保存目录配置，不执行移动、上传或新建文件夹；不清理已有目录，不影响其他已授权附件属性和关联字段功能，也不改设计器、ai-chat或能力profile。详见[附件规则](./specs/components/attachment.md)。
 
 字段生成支持单层 Flow 表单（包括已保存画布），依据实际结构和宿主能力校验，不限制 FormSchema 版本：
 
@@ -975,7 +1051,11 @@ python3 -B -m unittest discover -s tests -q
 
 ## 已登记组件属性能力
 
-2026-12-08 级联选择数据源修复：已有节点的 `code` 等元数据及容器附加键从完整快照保留，IR 原样回传的元数据经核对后不进入受控树执行载荷；不开放元数据改写或新节点未知键。指定设计器同步修复单选完整路径被通用默认项计数误拒，22项批量配置的编译、预览、原子应用、幂等与撤销已纳入真实联调回归；需分别更新 Agent 与设计器产物，不代表已部署。详见[级联选择规则](./specs/components/cascader.md)。
+已有级联字段的结构修复补充：本地复现片段校验曾接纳树节点 `options`、最终整批编译才因元数据拒绝的不一致；这不是已有字段的组件转换失败。现将真实树值Schema及同名组件校验前移至片段入口，模型生成、回答解释、fragment repair与相关续改反馈明确区分组件 `props.options` 和节点 `children`，禁止将合法 `children` 改名。生成／回答解释的同次修复回调保留树内容、层级和顺序；缺项修复保留合法片段，不能把“珠海市”替换为其他城市、改value或加接口。已有元数据只按快照原样保留，新节点仅允许 `label/value/children/disabled`。最终仍整批校验，无法无损修复不交付动作；`completed`不等于业务成功或画布已变更。三省九市与修复路径已有本地Mock回归，不代表线上1.3.97、旧Run或已发布产物已更新。详见[级联片段校验与结构修复](./specs/components/cascader.md#片段校验与结构修复)。
+
+2026-12-30 级联选择静态树重配：已有 `CascaderSelect.options` 以一条 set 提交最终 `{dataSource:[...]}`，空树即清空，不需要先清空再新增，也不需要接口。未入库且无受影响引用时可整体替换；已入库仅允许不破坏旧路径、value 类型及叶子身份的修改。数据源实际变化总在同一动作内原子清空默认值为 null，即使原路径仍有效；同树不清默认、不制造事务。默认值 clear 的真实授权、节点显式锁、公式与引用检查不因副作用跳过，同批非空默认值请求拒绝，不迁移业务记录。
+
+执行定义升级为真实导出的 `structured-options.v2`，以 `storageKeys=["options","defaultValue"]`、`clearsDefaultOnOptionsChange=true` 协商复合副作用；before 沿多键 raw 惯例保留两个键真实存在性及原值，缺失/null/[]不混同。原同路径同值类型节点的 code 等元数据及容器附加键从完整快照保留，新节点不能夹带未登记静态键；仅依赖历史 customOption 的数据源明确拒绝，不在快照外静默替换。ai-chat 通用树展示拆解复合 before，并展示清默认影响，仍是一个勾选单位；指定设计器复验后原子应用、一步撤销、保存独立。三端源码与本地回归不代表已打包、安装或部署；设计器已安装旧 ai-chat 0.1.40 不会自动获得此展示修复。详见[级联选择规则](./specs/components/cascader.md)。
 
 属性路径使用既有受控 IR 与确定性提案编译，支持 `Input`、`Input.TextArea`、`NumberPicker`、`DatePicker`、`TimePicker`、`Radio.Group`、`CheckboxGroup`、`SelectSingle`、`SelectMulti`、`RangePicker`、`CascaderSelect`、`Upload`、`CustomText`、`CustomButton`、`Divider`、`ImageUpload`、`Switch`、`CustomParagraph`、`CustomSlider`、`Rating`。自然语言意图由平台 Native Capability 解析；Python 负责目标、能力、值及输出校验，不依赖独立关键词分类器。
 

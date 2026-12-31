@@ -154,23 +154,31 @@ class CapabilityProfileTests(unittest.TestCase):
             {"label": "测试城市甲", "value": "test_city_a"},
             {"label": "测试城市乙", "value": "test_city_b"},
         ]})
-        actions = self.ready(compile_proposal(context, property_ir(
-            change("options", proposed), change("multiple", False),
-            change("defaultValue", ["test_region", "test_city_a"]))))
-        tree_action, mode_action, default_action = actions
+        actions = self.ready(compile_proposal(context, property_ir(change("options", proposed))))
+        tree_action, = actions
         self.assertEqual(set(tree_action["payload"]["value"]), {"dataSource"})
         sent = tree_action["payload"]["value"]["dataSource"]
         self.assertNotIn("code", sent[0])
         self.assertEqual(sent[0]["children"][0]["children"][0], {"label": "区", "value": 10})
         self.assertEqual(tree_action["preconditions"]["before"], {
-            "exists": True, "value": before["currentSchema"]["fields"][0]["props"]["options"],
+            "exists": True, "value": {key: before["currentSchema"]["fields"][0]["props"][key]
+                                      for key in ("options", "defaultValue")},
         })
-        self.assertEqual(default_action["dependsOn"], [tree_action["actionId"], mode_action["actionId"]])
+        self.assertTrue(any("清空默认值" in effect for effect in tree_action["display"]["effects"]))
         self.assertEqual(context, before)
         structural = deepcopy(tree_action["payload"]["value"])
         self.ready(compile_proposal(context, property_ir(change("options", structural))))
         no_change = compile_proposal(context, property_ir(change("options", {"dataSource": original_tree})))
         self.assertEqual(no_change["status"], "no_change", no_change)
+        workflow = load_compiler_module("component_workflow")
+        normalized = PROPOSAL.normalize_host_context(context)
+        item = workflow._canonical_item({"operation": "property_changes", "label": "测试级联选择",
+            "component_name": "CascaderSelect", "node_id": "existing", "requirements": "追加静态节点",
+            "properties": ["options"], "confirmed": []}, normalized, 1)
+        menu, _ = workflow._menu(item, ["options"], normalized, 0)
+        validated = workflow._validate_fragment({"plan_items": [change("options", proposed)]},
+            item, ["options"], normalized, 0, menu)
+        self.assertEqual(validated[0]["slots"]["value"], proposed)
         for mutation in ("changed", "nested-type", "injected", "new-node", "container"):
             invalid = deepcopy(proposed)
             leaf = invalid["dataSource"][0]["children"][0]["children"][0]
@@ -185,6 +193,120 @@ class CapabilityProfileTests(unittest.TestCase):
             else:
                 invalid["dataSource"][-1]["children"][0]["code"] = 999
             self.refused(compile_proposal(context, property_ir(change("options", invalid))), "CASCADER_METADATA_CHANGED")
+            with self.assertRaises(PROPERTIES._Rejected) as caught:
+                workflow._validate_fragment({"plan_items": [change("options", invalid)]},
+                    item, ["options"], normalized, 0, menu)
+            self.assertEqual(caught.exception.code, "CASCADER_METADATA_CHANGED")
+        invalid = deepcopy(proposed)
+        invalid["dataSource"][0]["options"] = invalid["dataSource"][0].pop("children")
+        self.refused(compile_proposal(context, property_ir(change("options", invalid))), "INVALID_CASCADER_OPTIONS")
+
+    def test_cascader_replacement_and_default_clear_are_one_guarded_change(self):
+        context = host()
+        old_tree = [{"label": "原省", "value": "old", "code": 1, "children": [
+            {"label": "原市", "value": "city", "code": 2}]}]
+        field = context["currentSchema"]["fields"][0]
+        field.update(componentName="CascaderSelect", props={
+            "label": "城市", "name": "city", "multiple": False,
+            "defaultValue": ["old", "city"], "options": {"dataSource": old_tree, "seed": 9},
+        })
+        context["nodePolicies"]["existing"] = policy("CascaderSelect")
+        tree = [{"label": f"省{p}", "value": f"p{p}", "children": [
+            {"label": f"市{p}{c}", "value": f"c{p}{c}"} for c in range(3)]} for p in range(3)]
+        original = deepcopy(context)
+        normalized = PROPOSAL.normalize_host_context(context)
+        rules = PROPERTIES.get_component_rules("CascaderSelect")
+        options_definition = PROPERTIES._definition(field, "options", normalized["capabilities"], normalized)
+        self.assertEqual(options_definition["handlerId"], "structured-options.v2")
+        self.assertEqual(options_definition["storageKeys"], ["options", "defaultValue"])
+        self.assertIs(options_definition["clearsDefaultOnOptionsChange"], True)
+        for replacement in (tree, [], [{**old_tree[0], "label": "改名省"}]):
+            with self.subTest(replacement=replacement):
+                action, = self.ready(compile_proposal(context, property_ir(change("options", {"dataSource": replacement}))))
+                self.assertEqual(set(action["payload"]["value"]), {"dataSource"})
+                if replacement == tree or not replacement:
+                    self.assertEqual(action["payload"]["value"]["dataSource"], replacement)
+                candidate = deepcopy(field)
+                after = rules.after(field, "options", "set", {"value": action["payload"]["value"]}, options_definition)
+                rules.simulate(candidate, "options", after)
+                rules.simulate_transaction(candidate, "options", after, options_definition, [field], [candidate], normalized,
+                                           {"fields": [candidate]})
+                self.assertIsNone(candidate["props"]["defaultValue"])
+                self.assertEqual(candidate["props"]["options"]["seed"], 9)
+        self.assertEqual(context, original)
+        for default in (None, [], ["old", "city"]):
+            with self.subTest(default=default):
+                source = deepcopy(field)
+                source["props"]["defaultValue"] = default
+                self.assertEqual(rules.snapshot(source, "options")["value"]["defaultValue"], default)
+        missing = deepcopy(field)
+        missing["props"].pop("defaultValue")
+        self.assertNotIn("defaultValue", rules.snapshot(missing, "options")["value"])
+        stale = deepcopy(context)
+        stale["resolvedProperties"] = {"existing": {"options": {"stored": {
+            "exists": True, "value": field["props"]["options"]}}}}
+        self.refused(compile_proposal(stale, property_ir(change("options", {"dataSource": tree}))), "INVALID_RESOLVED_PROPERTY")
+        with patch.dict(CONTRACT.DEFINITIONS[CONTRACT.COMPONENT_DEFINITIONS["CascaderSelect"]["options"]],
+                        {"handlerId": "structured-options.v1"}):
+            self.refused(compile_proposal(context, property_ir(change("options", {"dataSource": tree}))), "MISSING_COMPOUND_HANDLER")
+        self.assertEqual(compile_proposal(context, property_ir(change("options", {"dataSource": old_tree})))["status"], "no_change")
+        self.ready(compile_proposal(context, property_ir(change("options", {"dataSource": old_tree}), change("defaultValue", None))))
+        for entries in ((change("options", {"dataSource": tree}), change("defaultValue", ["p0", "c00"])),
+                        (change("defaultValue", ["old", "city"]), change("options", {"dataSource": tree}))):
+            self.refused(compile_proposal(context, property_ir(*entries)))
+        for lock in ("lockedProperties", "readOnlyProperties"):
+            locked = deepcopy(context)
+            locked["nodePolicies"]["existing"][lock] = ["defaultValue"]
+            self.refused(compile_proposal(locked, property_ir(change("options", {"dataSource": tree}))), "PROPERTY_READ_ONLY")
+        no_clear = restrict(deepcopy(context), capabilities={"components": {"CascaderSelect": {
+            "properties": {"defaultValue": {"operations": ["set"]}}}}})
+        self.refused(compile_proposal(no_clear, property_ir(change("options", {"dataSource": tree}))), "OPERATION_UNSUPPORTED")
+        self.refused(compile_proposal(context, property_ir(change("options", operation="clear"))), "OPERATION_UNSUPPORTED")
+        saved = deepcopy(context)
+        saved["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = "stored-city"
+        self.ready(compile_proposal(saved, property_ir(change("options", {"dataSource": [{**old_tree[0], "label": "改名省"}]}))))
+        self.refused(compile_proposal(saved, property_ir(change("options", {"dataSource": tree}))))
+        invalid = deepcopy(context)
+        invalid["currentSchema"]["fields"][0]["props"]["sourceFieldId"] = False
+        self.refused(compile_proposal(invalid, property_ir(change("options", {"dataSource": tree}))), "FIELD_BINDING_UNKNOWN")
+        for legacy in (old_tree, {"dataSource": old_tree}):
+            legacy_context = deepcopy(context)
+            legacy_context["currentSchema"]["fields"][0]["props"].update(options=None, customOption=legacy)
+            for replacement in (old_tree, tree):
+                self.refused(compile_proposal(legacy_context, property_ir(change("options", {"dataSource": replacement}))), "INVALID_SNAPSHOT")
+        raw_array = deepcopy(context)
+        raw_array["currentSchema"]["fields"][0]["props"]["options"] = deepcopy(old_tree)
+        self.assertEqual(compile_proposal(raw_array, property_ir(change("options", {"dataSource": old_tree})))["status"], "no_change")
+        for reference in ({"legacy": {"fieldId": "existing"}}, {"city": True},
+                          {"defaultValue": "city"}, {"formula": "concat(city, 'suffix')"},
+                          {"unknown": "__FORMULA__city + 'text'"}):
+            referenced = deepcopy(context)
+            referenced["currentSchema"]["props"] = reference
+            self.refused(compile_proposal(referenced, property_ir(change("options", {"dataSource": tree}))), "CASCADER_REFERENCE_CHECK_REQUIRED")
+        referenced = deepcopy(context)
+        referenced["currentSchema"]["props"] = {"message": "city is text, not a reference"}
+        self.ready(compile_proposal(referenced, property_ir(change("options", {"dataSource": tree}))))
+        for non_destructive in ([{**old_tree[0], "disabled": True}], [*old_tree, {"label": "新省", "value": "new"}]):
+            self.ready(compile_proposal(saved, property_ir(change("options", {"dataSource": non_destructive}))))
+        leaf_to_branch = deepcopy(old_tree)
+        leaf_to_branch[0]["children"][0]["children"] = [{"label": "新区", "value": "district"}]
+        self.refused(compile_proposal(saved, property_ir(change("options", {"dataSource": leaf_to_branch}))), "SAVED_CASCADER_IDENTITY_LOCKED")
+        no_default_access = deepcopy(context)
+        no_default_access["nodePolicies"]["existing"]["allowedProperties"].remove("defaultValue")
+        self.refused(compile_proposal(no_default_access, property_ir(change("options", {"dataSource": tree}))), "PROPERTY_READ_ONLY")
+        self.assertEqual(compile_proposal(no_default_access, property_ir(change("options", {"dataSource": old_tree})))["status"], "no_change")
+        formula = deepcopy(context)
+        formula["currentSchema"]["fields"][0]["props"]["defaultValueConfig"] = "formula"
+        self.refused(compile_proposal(formula, property_ir(change("options", {"dataSource": tree}))), "INTERFACE_CONFIGURATION_DEFERRED")
+        late_reference = deepcopy(context)
+        late_reference["currentSchema"]["fields"].append({"id": "note", "componentName": "Input",
+            "props": {"label": "说明", "name": "note"}})
+        late_reference["nodePolicies"]["note"] = policy("Input")
+        self.refused(compile_proposal(late_reference, property_ir(change("options", {"dataSource": tree}),
+            change("defaultValue", {"mode": "custom", "value": "city"}, node="note"))), "CASCADER_REFERENCE_CHECK_REQUIRED")
+        scope = {"properties": [{"component_name": "CascaderSelect", "property": "options"}]}
+        group_rules = load_compiler_module("property_generation").property_group_rules(scope)
+        self.assertFalse(any("options使用非空补丁数组" in rule for rule in group_rules))
 
     def test_component_aliases_resolve_using_the_actual_node_type(self):
         cases = (
@@ -308,7 +430,7 @@ class CapabilityProfileTests(unittest.TestCase):
         """复现真实设计器引用下姓名、性别和兴趣的完整新建提案。"""
         context = host()
         # 固定本次设计器真实导出的引用，避免随包内旧快照一起回退而掩盖失配。
-        context["capabilities"]["profileRef"] = "sha256:e01a580309a518a0972c7484421c5525bf51310415f7654e19fea010d9406496"
+        context["capabilities"]["profileRef"] = "sha256:f12a9a9f381ab81bb33683c33aea1da1663506d159acceb3064aa43d07577b36"
         context["currentSchema"]["fields"] = []
         context["canvas"]["isBlank"] = True
         context["nodePolicies"] = {}
@@ -485,6 +607,35 @@ class CapabilityProfileTests(unittest.TestCase):
                         self.assertFalse(disabled["props"]["options"]["isColor"])
                         self.assertFalse(disabled["props"]["enableColor"])
                         self.assertTrue(all(item["color"] is None for item in disabled["props"]["options"]["dataSource"]))
+
+    def test_radio_option_colors_normalize_without_relaxing_compiler_guards(self):
+        context = saved_dropdown_context("Radio.Group")
+        before = deepcopy(context)
+        patches = [{"primaryKey": "pk-a", "color": "红色"}, {"primaryKey": "pk-b", "color": "浅蓝色"}]
+        actions = self.ready(compile_proposal(context, property_ir(change("options", patches), change("enableColor", True))))
+        self.assertEqual(actions[0]["payload"]["value"], [
+            {"primaryKey": "pk-a", "color": "#FF0000"}, {"primaryKey": "pk-b", "color": "#ADD8E6"}])
+        self.assertEqual(actions[1]["dependsOn"], [actions[0]["actionId"]])
+        self.assertEqual(context, before)
+        for color in ("#abc", "#aBcDeF", "#11223344"):
+            action = self.ready(compile_proposal(context, property_ir(
+                change("options", [{"primaryKey": "pk-a", "color": color}]))))[0]
+            self.assertEqual(action["payload"]["value"][0]["color"], color)
+        for color in ("比较喜庆的颜色", "#xyzxyz", "#12345", "", None):
+            result = compile_proposal(context, property_ir(change("options", [{"primaryKey": "pk-a", "color": color}])))
+            self.assertNotEqual(result["status"], "ready", result)
+            self.assertNotIn("actions", result)
+        unselected = change("options", patches)
+        unselected["slots"]["selected"] = False
+        result = compile_proposal(context, property_ir(unselected, change("enableColor", True)))
+        self.assertNotEqual(result["status"], "ready", result)
+        self.assertNotIn("actions", result)
+        for prop in ("options", "enableColor"):
+            locked = deepcopy(context)
+            locked["nodePolicies"]["existing"]["lockedProperties"] = [prop]
+            self.refused(compile_proposal(locked, property_ir(change("options", patches), change("enableColor", True))), "PROPERTY_READ_ONLY")
+        context["currentSchema"]["fields"][0]["props"]["options"]["dataSource"][0]["value"] = "legacy"
+        self.refused(compile_proposal(context, property_ir(change("options", patches))), "SAVED_OPTION_VALUE_LOCKED")
 
     def test_saved_parent_relation_uses_production_profile(self):
         relation = {"parentFieldName": "parent_choice", "parentFieldLabel": "父选择",

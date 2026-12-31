@@ -9,6 +9,8 @@ import re
 
 from .components import COMPONENT_ALIASES, COMPONENT_LABELS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from .components.definitions._shared.choice import resolve_default_option
+from .components.definitions.RadioGroup import COLOR_RULE
+from .components.definitions.CascaderSelect import OPTION_FILL_RULE, OPTION_FILL_SCHEMA, assemble_option_fill
 from .components.definitions.NumberPicker import (
     RANGE_PANEL_PROPERTIES,
     numeric_range_from_panel_values,
@@ -16,6 +18,8 @@ from .components.definitions.NumberPicker import (
 )
 from .components.validation import Rejected, validate_schema
 from .creation import creation_availability, requires_name
+from .conversion import (CONVERSION_FRAGMENT_RULE, ConversionInputError, conversion_fragment_schema,
+                         normalize_conversion_fragment)
 from .field_conflicts import resolve_creations, resolve_custom, resolve_revision, set_entries
 from .generation_trace import traced_generate, traced_step
 from .guidance import form_creation_fingerprint, is_empty_canvas
@@ -41,6 +45,11 @@ from .structured_work import model_requirement_input, structured_entries
 
 MAX_GROUPS = 8
 MAX_REQUIREMENT_ROUNDS = 10
+
+_NATIVE_CHILDREN_RULE = OPTION_FILL_RULE + (
+    "所有模型输出禁止children或完整数据源树。级联数据源按上述规则填写固定扁平槽位，"
+    "由Python组装嵌套JSON；其他默认禁键及安全校验保持，不借填空输出组件树或执行指令。"
+)
 _CONVERSATION_RULE = (
     "平台会话历史（若有）用于理解承接、修改和引用，忽略无关历史；proposalId只是最近应用标记，不是授权。"
     + CONVERSATION_CONTEXT_RULE +
@@ -418,6 +427,15 @@ class _IRStructureInvalid(ValueError):
         self.args = (f'{component_label}的“{prop_label}”配置结构错误：{reason}；未生成或应用部分提案。',)
 
 
+class _RequiredChangeMissing(ValueError):
+    def __init__(self, index, capabilities):
+        super().__init__("明确要求的组件配置不能仅凭模型无变更声明省略；应生成原能力片段交编译器校验。")
+        self.diagnostic = {"code": "FORM_COMPONENT_REQUIRED_CHANGE_MISSING", "validationStage": "plugin_ir",
+            "capability": "proposal.no_change", "path": f"$.plan_items[{index}].capability",
+            "actual": "proposal.no_change", "expected": sorted(
+                name for name in capabilities if not name.startswith("proposal."))}
+
+
 class _CreationRefusalMismatch(ValueError):
     def __init__(self, item):
         super().__init__("生成结果声称组件不可新增，但与本轮真实新增授权矛盾；未生成或应用部分表单。")
@@ -430,7 +448,7 @@ def _failed(error, code="component_workflow_invalid"):
         code = "form_guidance_round_limit"
     result = {"status": "failed", "error_code": code, "summary": str(error), "abort_run": True}
     if isinstance(error, (_FragmentMissing, _UnknownPlanProperties, _UndeclaredSlots,
-                          _IRStructureInvalid, _CreationRefusalMismatch)):
+                          _IRStructureInvalid, _CreationRefusalMismatch, _RequiredChangeMissing)):
         result["diagnostics"] = [deepcopy(error.diagnostic)]
         if isinstance(error, (_UnknownPlanProperties, _IRStructureInvalid)):
             result["diagnostics"][0]["source"] = code
@@ -442,6 +460,12 @@ def _failed(error, code="component_workflow_invalid"):
                 ordinal = int(error.diagnostic["itemId"].rsplit("_", 1)[1])
                 label = COMPONENT_LABELS.get(error.diagnostic.get("componentName"), "当前组件")
                 result["summary"] = f"第{ordinal}项（{label}）：{error}"
+    elif isinstance(error, ConversionInputError):
+        result["diagnostics"] = [{**deepcopy(error.diagnostic), "message": str(error), "source": code}]
+    elif isinstance(error, Rejected):
+        result["summary"] = error.message
+        result["diagnostics"] = [{**deepcopy(getattr(error, "diagnostic", {})),
+                                  "code": error.code, "message": error.message, "source": code}]
     elif isinstance(error, CapabilityUnavailable):
         result["diagnostics"] = [{"code": error.code, "message": str(error)}]
     return result
@@ -1112,6 +1136,338 @@ def _annotate_pending_draft_targets(data, host):
             item["draft_source_component_name"] = candidate["component_name"]
 
 
+def _cascader_work(item, host):
+    node = node_index(host.get("currentSchema", {})).get(item.get("node_id"))
+    if not node or item.get("component_name") not in (None, node.get("componentName")):
+        return None
+    if (item.get("operation") == "property_changes" and node.get("componentName") == "CascaderSelect"
+            and not item.get("target_component_name")):
+        return False
+    if (item.get("operation") == "form_actions" and item.get("capability") in (None, "form.convert_component")
+            and item.get("target_component_name") == "CascaderSelect"):
+        return True
+    return None
+
+
+def _assemble_cascader_fill(value, item, host, *, path, baseline=None):
+    from .components.definitions.CascaderSelect import native_option_children, preserve_empty_children, protect_option_fill
+    conversion = _cascader_work(item, host)
+    if conversion is None:
+        raise _IRStructureInvalid(path, "unauthorized_value")
+    if baseline is not None:
+        protect_option_fill(value, baseline, path=path, key=(item["node_id"], conversion))
+    tree = assemble_option_fill(value, path=path)
+    node = node_index(host["currentSchema"])[item["node_id"]]
+    if not conversion:
+        preserve_empty_children(tree, node)
+    native_option_children(tree, node, host, path=path, conversion=conversion)
+    return tree
+
+
+def _native_plan_schema():
+    schema = deepcopy(_PLAN_SCHEMA)
+    item_schema = schema["properties"]["items"]["items"]
+    item_schema["properties"]["cascader_options"] = {**deepcopy(OPTION_FILL_SCHEMA), "description": OPTION_FILL_RULE}
+    return schema
+
+
+def _assemble_plan_fills(ir, host, *, baseline=None):
+    _require_owned_children(_native_children_paths(ir), set())
+    slots = ir.get("slots")
+    if not isinstance(slots, dict) or not isinstance(slots.get("items"), list):
+        return ir
+    result = deepcopy(ir)
+    rules = get_component_rules("CascaderSelect")
+    for index, item in enumerate(result["slots"]["items"]):
+        if not isinstance(item, dict):
+            continue
+        eligible = _cascader_work(item, host) is not None
+        node = node_index(host.get("currentSchema", {})).get(item.get("node_id"), {})
+        cascader = (item.get("target_component_name") or item.get("component_name") or node.get("componentName")) == "CascaderSelect"
+        for position, entry in enumerate(item.get("confirmed", [])):
+            if (cascader and isinstance(entry, dict)
+                    and rules.canonical_property(entry.get("property", "")) == "options"):
+                raise _IRStructureInvalid(f"$.slots.items[{index}].confirmed[{position}].value", "unauthorized_value")
+        if "cascader_options" not in item:
+            continue
+        path = f"$.slots.items[{index}].cascader_options"
+        if (not eligible or "options" not in {rules.canonical_property(prop) for prop in item.get("properties", [])}):
+            raise _IRStructureInvalid(path, "unauthorized_value")
+        tree = _assemble_cascader_fill(item.pop("cascader_options"), item, host, path=path, baseline=baseline)
+        item.setdefault("confirmed", []).append({"property": "options", "value": tree})
+    return result
+
+
+def _native_fragment_menu(menu, item, group, host):
+    menu = deepcopy(menu)
+    if _cascader_work(item, host) is None or "options" not in group:
+        return menu
+    for entry in menu:
+        schema = entry["slots_schema"]
+        if entry["capability"] == "form.property.change":
+            for branch in schema.get("anyOf", []):
+                if branch["properties"]["property"].get("const") == "options":
+                    branch["properties"]["value"] = deepcopy(OPTION_FILL_SCHEMA)
+        elif entry["capability"] == "form.convert_component":
+            schema["properties"]["payload"]["properties"]["props"]["properties"]["options"] = deepcopy(OPTION_FILL_SCHEMA)
+    return menu
+
+
+def _assemble_fragment_fills(ir, item, group, host, *, baseline=None):
+    _require_owned_children(_native_children_paths(ir), set())
+    result = deepcopy(ir)
+    if not isinstance(result, dict) or not isinstance(result.get("plan_items"), list):
+        return result
+    for index, entry in enumerate(result["plan_items"]):
+        if not isinstance(entry, dict) or not isinstance(entry.get("slots"), dict):
+            continue
+        slots, path = entry["slots"], f"$.plan_items[{index}].slots"
+        if (entry.get("capability") == "form.property.change" and slots.get("property") == "options"
+                and _cascader_work(item, host) is not None):
+            if "options" not in group or slots.get("node_id") != item.get("node_id"):
+                raise _IRStructureInvalid(path, "unauthorized_value")
+            if "value" in slots:
+                slots["value"] = _assemble_cascader_fill(slots["value"], item, host, path=path + ".value", baseline=baseline)
+        elif entry.get("capability") == "form.convert_component" and _cascader_work(item, host) is True:
+            payload = slots.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            for bucket in ("props", "properties"):
+                if not isinstance(payload.get(bucket, {}), dict):
+                    raise _IRStructureInvalid(path + f".payload.{bucket}", "invalid_value")
+                for prop, value in list(payload.get(bucket, {}).items()):
+                    if get_component_rules("CascaderSelect").canonical_property(prop) == "options":
+                        if "options" not in group:
+                            raise _IRStructureInvalid(path, "unauthorized_value")
+                        payload[bucket][prop] = _assemble_cascader_fill(value, item, host,
+                            path=path + f".payload.{bucket}.{prop}", baseline=baseline)
+    return result
+
+
+def _native_work_item(item):
+    from .components.definitions.CascaderSelect import option_fill
+    result = deepcopy(item)
+    component = item.get("target_component_name") or item.get("component_name")
+    if component == "CascaderSelect":
+        for entry in result.get("confirmed", []):
+            if entry["property"] == "options":
+                entry["value"] = option_fill(entry["value"])
+    return result
+
+
+def _native_revision_menu(menu, host, scope):
+    result = deepcopy(menu)
+    draft = host.get("proposalDraft")
+    nodes = node_index(host.get("currentSchema", {}))
+    cascader_options = any(entry["component_name"] == "CascaderSelect" and entry["property"] == "options"
+                          for entry in scope["properties"])
+    for entry in result:
+        schema = entry["slots_schema"]
+        if entry["capability"] == "form.property.change" and cascader_options:
+            branches = []
+            for node_id in scope["node_ids"]:
+                component = nodes[node_id].get("componentName")
+                props = [prop["property"] for prop in scope["properties"] if prop["component_name"] == component]
+                node = nodes[node_id]
+                selectors = [{"required": ["node_id"], "properties": {"node_id": {"const": node_id}}}]
+                for key, slot in (("label", "node_label"), ("name", "node_name")):
+                    values = [node.get("props", {}).get(key)]
+                    if key == "label" and node.get("props", {}).get("enableCustomTitle") is True:
+                        values.append(node["props"].get("customTitle"))
+                    values = [value for value in values if isinstance(value, str) and value.strip()]
+                    if values:
+                        selectors.append({"required": [slot], "properties": {slot: {"enum": values}}})
+                if host.get("selection", {}).get("nodeId") == node_id:
+                    selectors.append({"required": ["use_selection"], "properties": {"use_selection": {"const": True}}})
+                for prop in props:
+                    members = {"property": {"const": prop}}
+                    if component == "CascaderSelect" and prop == "options":
+                        members["value"] = deepcopy(OPTION_FILL_SCHEMA)
+                    branches.append({"properties": members, "anyOf": selectors})
+            if branches:
+                schema["anyOf"] = branches
+        elif entry["capability"] == "form.convert_component" and cascader_options:
+            branches = []
+            for component in scope["components"]:
+                members = {"componentName": {"const": component}, "targetComponentName": {"const": component}}
+                if component == "CascaderSelect":
+                    members["props"] = {"type": "object", "properties": {"options": deepcopy(OPTION_FILL_SCHEMA)}}
+                branches.append({"properties": members, "anyOf": [
+                    {"required": ["componentName"]}, {"required": ["targetComponentName"]}]})
+            if branches:
+                schema["properties"]["payload"]["anyOf"] = branches
+        if entry["capability"] != "proposal.begin" or not isinstance(draft, dict):
+            continue
+        updates = schema["properties"]["draft_revision"]["properties"]["updates"]
+        branches = []
+        for action in draft.get("actions", []):
+            branch = deepcopy(updates["items"])
+            branch["properties"]["action_id"] = {"const": action["actionId"]}
+            payload = action.get("payload", {})
+            node = nodes.get(payload.get("nodeId"), {})
+            value = deepcopy(OPTION_FILL_SCHEMA)
+            if (action.get("action") == "form.apply_property_change" and node.get("componentName") == "CascaderSelect"
+                    and payload.get("property") == "options"):
+                branch["properties"]["payload"]["properties"] = {"value": value}
+            elif action.get("action") == "form.convert_component" and payload.get("componentName") == "CascaderSelect":
+                branch["properties"]["payload"]["properties"] = {"props": {"type": "object", "properties": {"options": value}}}
+            branches.append(branch)
+        if branches:
+            updates["items"] = {"anyOf": branches}
+    return result
+
+
+def _assemble_revision_fills(ir, host, *, baseline=None):
+    from .host import target_node_id
+    from .properties import _target
+    _require_owned_children(_native_children_paths(ir), set())
+    result = deepcopy(ir)
+    if not isinstance(result, dict) or not isinstance(result.get("plan_items"), list):
+        return result
+    draft = host.get("proposalDraft")
+    actions = {action["actionId"]: action for action in draft.get("actions", [])} if isinstance(draft, dict) else {}
+    nodes = node_index(host.get("currentSchema", {}))
+    rules = get_component_rules("CascaderSelect")
+
+    def property_fill(slots, node, path):
+        if (node and node.get("componentName") == "CascaderSelect"
+                and rules.canonical_property(slots.get("property", "")) == "options" and "value" in slots):
+            item = {"operation": "property_changes", "node_id": node["id"], "component_name": "CascaderSelect"}
+            slots["value"] = _assemble_cascader_fill(slots["value"], item, host,
+                path=path + ".value", baseline=baseline)
+
+    def payload_fill(payload, action, path):
+        if not isinstance(payload, dict):
+            return
+        original = action.get("payload", {})
+        node_id = target_node_id(original, host)
+        node = nodes.get(node_id)
+        if action.get("action") == "form.convert_component":
+            target = payload.get("componentName", payload.get("targetComponentName",
+                original.get("componentName", original.get("targetComponentName"))))
+            if not node or COMPONENT_ALIASES.get(target, target) != "CascaderSelect":
+                return
+            item = {"operation": "form_actions", "capability": "form.convert_component", "node_id": node_id,
+                    "component_name": node["componentName"], "target_component_name": "CascaderSelect"}
+            if isinstance(payload.get("props"), dict):
+                for prop, value in list(payload["props"].items()):
+                    if rules.canonical_property(prop) == "options":
+                        payload["props"][prop] = _assemble_cascader_fill(value, item, host,
+                            path=path + f".props.{prop}", baseline=baseline)
+        else:
+            property_fill(payload, node, path)
+
+    for index, entry in enumerate(result["plan_items"]):
+        if not isinstance(entry, dict) or not isinstance(entry.get("slots"), dict):
+            continue
+        slots, path = entry["slots"], f"$.plan_items[{index}].slots"
+        if entry.get("capability") == "proposal.begin":
+            revision = slots.get("draft_revision", {})
+            if not isinstance(revision, dict) or not isinstance(revision.get("updates", []), list):
+                raise _IRStructureInvalid(path + ".draft_revision", "invalid_value")
+            for position, edit in enumerate(revision.get("updates", [])):
+                if isinstance(edit, dict) and edit.get("action_id") in actions:
+                    payload_fill(edit.get("payload"), actions[edit["action_id"]],
+                                 path + f".draft_revision.updates[{position}].payload")
+        elif entry.get("capability") == "form.property.change":
+            try:
+                node = _target(slots, list(nodes.values()), host)
+            except Rejected:
+                continue
+            property_fill(slots, node, path)
+        elif entry.get("capability") in {"form.apply_property_change", "form.convert_component"}:
+            payload = slots.get("payload")
+            payload_fill(payload, {"action": entry["capability"], "payload": payload or {}}, path + ".payload")
+    return result
+
+
+def _native_children_paths(value, path=()):
+    paths = set()
+    if isinstance(value, dict):
+        for key, child in value.items():
+            location = (*path, key)
+            if key == "children":
+                paths.add(location)
+            paths.update(_native_children_paths(child, location))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            paths.update(_native_children_paths(child, (*path, index)))
+    return paths
+
+
+def _require_owned_children(paths, owned):
+    if paths - owned:
+        path = min(paths - owned, key=repr)
+        location = "$" + "".join(f"[{key}]" if type(key) is int else f".{key}" for key in path)
+        raise _IRStructureInvalid(location, "unauthorized_value")
+
+
+def _validate_plan_children(ir, host):
+    paths = _native_children_paths(ir)
+    if not paths:
+        return
+    _shape(ir["slots"], _PLAN_SCHEMA, path="form.work.plan.slots")
+    from .components.definitions.CascaderSelect import native_option_children
+    nodes, owned = node_index(host.get("currentSchema", {})), set()
+    for index, item in enumerate(ir["slots"]["items"]):
+        node = nodes.get(item["node_id"])
+        if not node or item["component_name"] not in (None, node.get("componentName")):
+            continue
+        conversion = (item["operation"] == "form_actions" and item.get("capability") in (None, "form.convert_component")
+                      and item.get("target_component_name") == "CascaderSelect")
+        existing = (item["operation"] == "property_changes" and node.get("componentName") == "CascaderSelect"
+                    and not item.get("target_component_name"))
+        if not (existing or conversion):
+            continue
+        rules = get_component_rules("CascaderSelect")
+        if "options" not in {rules.canonical_property(prop) for prop in item["properties"]}:
+            continue
+        for confirmed_index, entry in enumerate(item["confirmed"]):
+            path = f"$.slots.items[{index}].confirmed[{confirmed_index}].value"
+            if rules.canonical_property(entry["property"]) == "options" and _native_children_paths(entry["value"]):
+                prefix = ("slots", "items", index, "confirmed", confirmed_index, "value")
+                owned.update(prefix + child for child in native_option_children(
+                    entry["value"], node, host, path=path, conversion=conversion))
+    _require_owned_children(paths, owned)
+
+
+def _validate_fragment_children(ir, item, group, host, menu):
+    paths = _native_children_paths(ir)
+    if not paths:
+        return
+    from .components.definitions.CascaderSelect import native_option_children
+    nodes, owned = node_index(host.get("currentSchema", {})), set()
+    schemas = {entry["capability"]: entry["slots_schema"] for entry in menu}
+    for index, entry in enumerate(ir["plan_items"]):
+        if set(entry) != {"capability", "slots"} or entry["capability"] not in schemas:
+            raise ValueError("片段包含当前工作组未注册的能力或配置。")
+        slots, path = entry["slots"], f"$.plan_items[{index}].slots"
+        node = nodes.get(item.get("node_id"))
+        if (item["operation"] == "property_changes" and node
+                and node.get("componentName") == item.get("component_name") == "CascaderSelect"
+                and entry["capability"] == "form.property.change" and isinstance(slots, dict)
+                and slots.get("node_id") == item["node_id"] and slots.get("property") == "options"
+                and "options" in group and slots.get("operation") == "set"):
+            prefix = ("plan_items", index, "slots", "value")
+            owned.update(prefix + child for child in native_option_children(
+                slots.get("value"), node, host, path=path + ".value"))
+        elif (item["operation"] == "form_actions" and node
+                and item.get("capability") == entry["capability"] == "form.convert_component"
+                and item.get("target_component_name") == "CascaderSelect" and "options" in group):
+            if not isinstance(slots, dict):
+                raise ValueError("组件转换slots必须为对象。")
+            normalize_conversion_fragment(slots.get("payload"), item, host, group,
+                schemas[entry["capability"]]["properties"]["payload"], path=path + ".payload")
+            raw = slots["payload"]
+            for bucket in ("props", "properties"):
+                for prop, value in raw.get(bucket, {}).items():
+                    if get_component_rules("CascaderSelect").canonical_property(prop) == "options":
+                        prefix = ("plan_items", index, "slots", "payload", bucket, prop)
+                        owned.update(prefix + child for child in native_option_children(value, node, host,
+                            path=path + f".payload.{bucket}.{prop}", conversion=True))
+    _require_owned_children(paths, owned)
+
+
 def _freeze_plan(slots, host, user_input, document_evidence=None, *,
                  previous_document_source=None, previous_json_source=None, json_clarification_answer=None,
                  clarification_history=(), attachment_evidence=None, image_attachment=False):
@@ -1500,10 +1856,17 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
             data["hostFingerprint"] = fingerprint
             data["snapshotBinding"] = _fingerprint(context, binding=True)
             return _completed(data, summary)
+    fill_baseline = {}
+
     def compiler(ir, _context):
         try:
             if not isinstance(ir, dict) or set(ir) != {"capability", "slots"} or ir["capability"] != "form.work.plan":
                 raise ValueError("骨架规划必须使用form.work.plan，不生成最终提案。")
+            _shape(ir["slots"], plan_schema, path="form.work.plan.slots")
+            resolved_cascaders = {item["node_id"] for item in ir["slots"]["items"]
+                                  if "cascader_options" in item and _cascader_work(item, host) is False}
+            ir = _assemble_plan_fills(ir, host, baseline=fill_baseline)
+            _validate_plan_children(ir, host)
             if explicit_excel_request and "excel_source" not in ir["slots"]:
                 raise ValueError("本轮已引用XLSX字段材料，必须在excel_source转录真实解析内容或说明材料缺口；"
                                  "不能遗漏来源、猜测字段或只返回空骨架。")
@@ -1542,6 +1905,10 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
                 previous_document_source=previous_document_source, previous_json_source=previous_json_source,
                 json_clarification_answer=json_clarification_answer, clarification_history=clarification_history,
                 attachment_evidence=document_evidence, image_attachment=explicit_image_request)
+            for item in frozen["items"]:
+                if item.get("node_id") in resolved_cascaders and _cascader_work(item, host) is False:
+                    item["resolvedPlanProperties"] = list(dict.fromkeys([
+                        *item.get("resolvedPlanProperties", []), "options"]))
             if document_evidence is not None and "document_source" not in ir["slots"]:
                 frozen["attachmentEvidence"] = deepcopy(document_evidence)
             diagnostic = getattr(host.get("capabilities"), "diagnostic", None)
@@ -1556,7 +1923,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
         except (Rejected, CapabilityUnavailable, ValueError, KeyError, TypeError) as error:
             return _failed(error, "component_work_plan_invalid")
 
-    plan_schema = deepcopy(_PLAN_SCHEMA)
+    plan_schema = _native_plan_schema()
     plan_schema["properties"]["excel_source"]["description"] = (
         "本轮引用XLSX、Excel或主表字段材料时必须填写；完整原生解析内容转录为ready，"
         "范围未定用needs_clarification，已知范围缺内容用unavailable并说明原因。"
@@ -1614,7 +1981,7 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
         planning_rules = [
             domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE,
             _MOVEMENT_RULE, _MOVE_PLAN_RULE, _COMPONENT_PLANNING_RULE, _PLANNING_CAPABILITY_RULE,
-            _CONVERSION_WORK_RULE, REVISION_RULE,
+            _CONVERSION_WORK_RULE, COLOR_RULE, REVISION_RULE,
         ]
         if EXCEL_MATERIAL_RULE not in domain_rule:
             planning_rules.append(EXCEL_MATERIAL_RULE)
@@ -1626,7 +1993,9 @@ async def _plan(context, domain_rule, *, previous_document_source=None, previous
                     **({"document_evidence": deepcopy(document_evidence)} if document_evidence is not None else {})},
         allowed_capabilities=[{"capability": "form.work.plan", "semantics": "完整、有序且数量由实际需求决定的内部工作骨架。",
                                "slots_schema": plan_schema}], compiler=compiler,
-        prompt_rules=[*planning_rules,
+        prompt_rules=[*planning_rules, _NATIVE_CHILDREN_RULE,
+            "CascaderSelect已有数据源及明确转换目标的明确值放item.cascader_options，只填写entries固定槽位，不放confirmed；"
+            "不要生成dataSource或children。普通新增复杂树、其他组件及未绑定真实节点不因此开放。",
             "只输出form.work.plan及其slots，包含summary/request_intent/mode/items/clarification_required；附件需求仅填写本次slots_schema提供的excel_source、json_source或document_source，有证据时必须且只能选择一种；未提供document_source时不得从历史或文件卡片猜测文档字段。明确表单名保留在可选title。普通需求items按实际需求完整列出；不能因数量截断、合并独立字段或遗漏要求。来源由Python提取时items可为空，不重复生成字段；仅有业务问题时也可为空，但必须填写真实question。既无来源又无业务问题时items至少包含一项，不能只返回执行计划。不能输出schema/actions或执行任何写入。",
             "已核对的用户粘贴材料按普通items规划，不生成document_source或伪造平台coverage；"
             "只有本次提供document_evidence且菜单包含document_source时才使用文档来源。"
@@ -2160,6 +2529,14 @@ def _may_move(item):
     return item["operation"] == "form_actions" and item.get("capability") in (None, "form.move_component")
 
 
+def _native_options_view(visible):
+    cascader = visible["capabilities"]["components"].get("CascaderSelect", {})
+    options = cascader.get("properties", {}).get("options")
+    if isinstance(options, dict):
+        options.update(valueSchema=deepcopy(OPTION_FILL_SCHEMA), description=OPTION_FILL_RULE)
+    return visible
+
+
 def _visible_host(host, scope, item):
     visible = model_host_context(host, {**scope, "omit_conversation": True,
                                        "include_root_summaries": _may_move(item)})
@@ -2167,7 +2544,7 @@ def _visible_host(host, scope, item):
     if target in PROPERTY_COMPONENTS and target in visible["capabilities"]["components"]:
         visible["capabilities"]["components"][target]["propertyIndex"] = get_component_rules(target).property_name_index()
     visible["selection"] = {"nodeId": item["node_id"]} if item.get("node_id") else {}
-    return visible
+    return _native_options_view(visible)
 
 
 def _menu(item, group, host, group_index):
@@ -2201,6 +2578,10 @@ def _menu(item, group, host, group_index):
                 and rules.canonical_property(key) not in BASIC_PROPERTIES | set(semantic)}
             if group_index:
                 schema["properties"] = {"properties": schema["properties"]["properties"]}
+        elif entry["capability"] == "form.convert_component" and item.get("target_component_name"):
+            entry["semantics"] = CONVERSION_FRAGMENT_RULE
+            schema["additionalProperties"] = False
+            schema["properties"]["payload"] = conversion_fragment_schema(item, group, host)
         elif entry["capability"] == "form.remove_component":
             schema["properties"]["payload"]["description"] = (
                 "删除已有字段只写payload.nodeId，原样使用component_work.node_id字符串，不能转成数字或改用选中项。")
@@ -2210,6 +2591,20 @@ def _menu(item, group, host, group_index):
             schema["properties"]["node_id"] = {"const": item["node_id"]}
             schema["properties"]["property"] = {"enum": group}
             schema["required"] = list(dict.fromkeys([*schema["required"], "node_id"]))
+            if entry["capability"] == "form.property.change":
+                rules = get_component_rules(item["component_name"])
+                node = node_index(host["currentSchema"]).get(item["node_id"])
+                branches = []
+                for prop in group:
+                    value_schema = rules.property_fragment_schema(prop, node, host)
+                    if value_schema:
+                        branches.append({"properties": {"property": {"const": prop}, "value": value_schema}})
+                if branches:
+                    remaining = [prop for prop in group if not any(
+                        branch["properties"]["property"]["const"] == prop for branch in branches)]
+                    if remaining:
+                        branches.append({"properties": {"property": {"enum": remaining}}})
+                    schema["anyOf"] = branches
         elif entry["capability"] == "form.update_form_config":
             from .form_config import definition as form_config_definition
             changes = {}
@@ -2272,6 +2667,7 @@ _PLAN_DIAGNOSTIC_KEYS = frozenset(_PLAN_SCHEMA["properties"]) | frozenset(_ITEM_
     "form", "work", "plan", "property", "value", "action", "actions", "actionId", "payload", "plan_items", "result_kind", "slots",
     "nodeId", "componentName", "position", "index", "anchorNodeId", "kind", "draft_revision", "updates",
     "capability", "props", "clientRef", "client_ref", "component_name", "name", "required", "placeholder", "options",
+    "children", "dataSource", "disabled", "cascader_options", "entries", "parent",
     "action_id", "proposal_id", "remove_action_ids", "source_node_id", "source_property",
 }
 
@@ -2331,7 +2727,7 @@ def _annotate_revision_shape_error(error, entry, data, entries, entry_index):
 
 
 def _shape(value, schema, *, path="$"):
-    """IR value slots are opaque until the whole-batch semantic compiler runs."""
+    """Validate declared fragment structure; semantic authorization remains whole-batch."""
     if not schema or not (set(schema) - {"description", "title"}):
         _json(value)
         return
@@ -2355,6 +2751,8 @@ def _shape(value, schema, *, path="$"):
             raise _IRStructureInvalid(path, "union_no_match")
         if "oneOf" in schema and matches != 1:
             raise _IRStructureInvalid(path, "union_ambiguous")
+        if not set(schema) - {"oneOf", "anyOf", "description", "title"}:
+            return
     if isinstance(value, dict):
         if schema.get("type") not in (None, "object"):
             raise _IRStructureInvalid(path, "invalid_value")
@@ -2554,17 +2952,21 @@ def _coalesce_creation_fragments(entries, item, schema):
     return result
 
 
-def _validate_fragment(ir, item, group, host, group_index, menu):
+def _validate_fragment(ir, item, group, host, group_index, menu, *, repair_baseline=None):
     if not isinstance(ir, dict) or set(ir) != {"plan_items"} or not isinstance(ir["plan_items"], list) or not ir["plan_items"]:
         raise ValueError("当前组件片段必须且只能包含非空plan_items，不输出最终提案。")
     if any(not isinstance(entry, dict) or not isinstance(entry.get("capability"), str)
            for entry in ir["plan_items"]):
         raise ValueError("组件片段的capability必须是已登记能力名称。")
+    _validate_fragment_children(ir, item, group, host, menu)
+    if repair_baseline is not None and item["operation"] == "property_changes":
+        get_component_rules(item["component_name"]).protect_property_repairs(ir, repair_baseline, item, group)
     schemas = {entry["capability"]: entry["slots_schema"] for entry in menu}
     entries = _clarification_entries(ir["plan_items"], schemas)
     states = [entry for entry in entries if isinstance(entry, dict) and str(entry.get("capability", "")).startswith("proposal.")]
-    if any(entry["capability"] == "proposal.no_change" for entry in states) and item["operation"] != "no_change":
-        raise ValueError("明确要求的组件配置不能仅凭模型无变更声明省略；应生成原能力片段交编译器校验。")
+    for index, entry in enumerate(entries):
+        if isinstance(entry, dict) and entry.get("capability") == "proposal.no_change" and item["operation"] != "no_change":
+            raise _RequiredChangeMissing(index, schemas)
     if states:
         if len(states) != 1 or states[0]["capability"] not in schemas:
             raise ValueError("当前组只能有一个明确的未完成状态。")
@@ -2580,6 +2982,7 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                 raise ValueError("proposal.no_change不能夹带组件配置片段。")
     if item["operation"] == "create" and "form.field.define" in schemas:
         entries = _coalesce_creation_fragments(entries, item, schemas["form.field.define"])
+    validated_values = {}
     if not states and item["operation"] == "property_changes":
         provided = {entry["slots"]["property"] for entry in entries
                     if isinstance(entry.get("slots"), dict)
@@ -2591,15 +2994,32 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
                 slots = frozen[prop] if prop in frozen else {"node_id": item["node_id"],
                     "property": prop, "operation": "set", "value": deepcopy(known[prop])}
                 entries.append({"capability": "form.property.change", "slots": deepcopy(slots)})
+    if item["operation"] == "property_changes":
+        validated_values = get_component_rules(item["component_name"]).prepare_property_fragment(
+            entries, item, group, node_index(host["currentSchema"]).get(item.get("node_id")))
     seen = set()
-    for entry in entries:
+    for entry_index, entry in enumerate(entries):
         if not isinstance(entry, dict) or set(entry) != {"capability", "slots"} or entry["capability"] not in schemas:
             raise ValueError("片段包含其他组件或当前工作组未注册的能力。")
         capability, slots = entry["capability"], entry["slots"]
+        if capability == "form.convert_component" and item.get("target_component_name"):
+            path = f"$.plan_items[{entry_index}].slots.payload"
+            if not isinstance(slots, dict):
+                raise ConversionInputError(path.rsplit(".", 1)[0], slots, "object", "slots必须为对象")
+            slots["payload"] = normalize_conversion_fragment(slots.get("payload"), item, host, group,
+                schemas[capability]["properties"]["payload"], path=path)
         if capability == "form.field.define":
             _normalize_creation_slots(slots, item, schemas[capability])
         try:
-            _shape(slots, schemas[capability])
+            shape_schema, shape_slots = schemas[capability], slots
+            if (capability == "form.property.change" and isinstance(slots, dict)
+                    and slots.get("property") in validated_values):
+                # Metadata is checked against the snapshot; validate editable values without altering the IR.
+                shape_slots = {**slots, "value": validated_values[slots["property"]]}
+            if capability == "form.convert_component" and item.get("target_component_name"):
+                shape_schema = deepcopy(shape_schema)
+                shape_schema["properties"]["payload"] = {}  # Validated above against the same value contract.
+            _shape(shape_slots, shape_schema)
         except _IRStructureInvalid as error:
             error.set_context(item.get("component_name"), _shape_property(error.diagnostic["path"]))
             error.diagnostic.update(itemId=item["itemId"], groupIndex=group_index,
@@ -2700,52 +3120,12 @@ def _validate_fragment(ir, item, group, host, group_index, menu):
             from .host import target_node_id
             payload = slots.get("payload", {})
             target_id = target_node_id(payload, host)
-            if (not target_id and capability == "form.convert_component"
-                    and item.get("target_component_name") and item.get("node_id")
-                    and not any(key in payload for key in ("nodeId", "fieldId", "containerId", "useSelection"))):
-                # The frozen work item is authoritative; safely bind an omitted target,
-                # while leaving any explicit conflicting or malformed identity rejected.
-                payload["nodeId"] = item["node_id"]
-                target_id = item["node_id"]
             if target_id != item.get("node_id"):
                 raise ValueError("生命周期动作越出本次固定目标。")
             if item.get("target_component_name"):
                 if capability != "form.convert_component":
                     raise ValueError("转换工作项不能改用其他生命周期动作。")
-                target = payload.get("componentName", payload.get("targetComponentName"))
-                alternate_target = payload.get("targetComponentName")
-                canonical_target = COMPONENT_ALIASES.get(target, target) if isinstance(target, str) else target
-                canonical_alternate = (COMPONENT_ALIASES.get(alternate_target, alternate_target)
-                                       if isinstance(alternate_target, str) else alternate_target)
-                source_component = COMPONENT_ALIASES.get(
-                    item.get("component_name"), item.get("component_name"))
-                expected_target = item["target_component_name"]
-                if (payload.get("componentName") is not None and alternate_target is not None
-                        and canonical_target != canonical_alternate
-                        and not (canonical_target == source_component
-                                 and canonical_alternate == expected_target)):
-                    raise ValueError("转换片段包含互相冲突的目标组件类型。")
-                if canonical_target == source_component and source_component != expected_target:
-                    canonical_target = expected_target
-                if canonical_target != expected_target:
-                    raise ValueError("转换片段改写了骨架明确的目标组件类型。")
-                target = expected_target
-                payload["componentName"] = target
-                payload.pop("targetComponentName", None)
-                rules = get_component_rules(target)
-                props = payload.setdefault("props", {})
-                if not isinstance(props, dict):
-                    raise ValueError("转换目标配置必须为对象。")
-                normalized = {}
-                for key, value in props.items():
-                    prop = rules.canonical_property(key)
-                    if prop in normalized:
-                        raise ValueError("转换目标配置不能通过别名重复填写。")
-                    normalized[prop] = rules.normalize_requirement_value(prop, value)
-                for prop, value in _known_values(item).items():
-                    normalized.setdefault(prop, deepcopy(value))
-                payload["props"] = normalized
-                seen.update(normalized)
+                seen.update(payload["props"])
             elif capability == "form.update_component":
                 seen.update(_item_property(item, prop) for prop in slots["payload"].get("changes", {}))
             elif capability == "form.update_component_options" and "options" in slots["payload"]:
@@ -2914,6 +3294,8 @@ async def _generate_group(context, data, host, component_index, domain_rule):
             known = _known_values(item)
             if group and all(prop in known for prop in group):
                 entries = set_entries(item["node_id"], {prop: known[prop] for prop in group})
+                menu, _ = _menu(item, group, host, group_index)
+                entries = _validate_fragment({"plan_items": entries}, item, group, host, group_index, menu)
                 data["pending"] = _make_pending(item, component_index, group_index, entries, host)
                 return _completed(data, "已整理同名字段的明确配置，等待校验。")
         if "seed" in item:
@@ -2930,11 +3312,13 @@ async def _generate_group(context, data, host, component_index, domain_rule):
         menu, scope = _menu(item, group, host, group_index)
         repair_entries = []
         partial_entries = []
+        repair_baseline, fill_baseline = {}, {}
 
         def compile_fragment(ir, *, direct):
             try:
                 if not direct:
                     _check_current(context, data)
+                    ir = _assemble_fragment_fills(ir, item, group, host, baseline=fill_baseline)
                 if repair_entries and isinstance(ir, dict) and isinstance(ir.get("plan_items"), list):
                     ir = deepcopy(ir)
                     preserved = {entry["slots"]["property"]: entry for entry in repair_entries}
@@ -2953,7 +3337,8 @@ async def _generate_group(context, data, host, component_index, domain_rule):
                                 continue
                         additions.append(entry)
                     ir["plan_items"] = [*deepcopy(repair_entries), *additions]
-                entries = _validate_fragment(ir, item, group, host, group_index, menu)
+                entries = _validate_fragment(ir, item, group, host, group_index, menu,
+                    repair_baseline=repair_baseline)
                 # Only local construction owns this task's state. Model repairs can call us repeatedly.
                 updated = data if direct else deepcopy(data)
                 updated["pending"] = _make_pending(updated["items"][component_index], component_index, group_index, entries, host)
@@ -2987,7 +3372,7 @@ async def _generate_group(context, data, host, component_index, domain_rule):
                                             groupIndex=group_index)
                 return _failed(error, "component_fragment_scope_mismatch")
 
-        entries = structured_entries(item, group, group_index, _known_values(item))
+        entries = structured_entries(item, group, group_index, _known_values(item), host=host)
         if entries is not None:
             return compile_fragment({"plan_items": entries}, direct=True)
 
@@ -3023,6 +3408,7 @@ async def _generate_group(context, data, host, component_index, domain_rule):
         from .property_generation import property_group_rules
         property_rules = property_group_rules(scope) if item["operation"] == "property_changes" else []
         requirement_input = model_requirement_input(data, item)
+        model_item = _native_work_item(item)
         request = dict(purpose="component_generation", request_profile="existing_properties" if property_rules else "general",
             include_conversation_context="shared_requirements" not in data,
             task="仅生成当前组件当前配置组的内部IR；每次独立处理一个组件，不重新生成整个表单。",
@@ -3031,16 +3417,17 @@ async def _generate_group(context, data, host, component_index, domain_rule):
                 "node_id": item["node_id"], "operation": item["operation"], "requirements": item["requirements"],
                 **({"target_component_name": item["target_component_name"]}
                    if item.get("target_component_name") else {}),
-                "properties": group, "confirmed": deepcopy(item["confirmed"]), "completed_fragments": item["fragments"],
+                "properties": group, "confirmed": model_item["confirmed"], "completed_fragments": item["fragments"],
                 "completed_field": item.get("field"),
                 "skipped_properties": deepcopy(item.get("skippedProperties", []))},
                 "host_context": visible,
                 "independently_unsupported": _independently_unsupported(data)},
-            allow_plan_items=True, max_plan_items=max(2, len(group) + 1), allowed_capabilities=menu,
-            compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
+            allow_plan_items=True, max_plan_items=max(2, len(group) + 1),
+            allowed_capabilities=_native_fragment_menu(menu, item, group, host),
+            compiler=compiler, output_type="internal", prompt_rules=[domain_rule, _NATIVE_CHILDREN_RULE, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
                 *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
                 *property_rules,
-                _CONVERSION_WORK_RULE,
+                *([CONVERSION_FRAGMENT_RULE] if item.get("target_component_name") else []),
                 "新增使用当前组件create及form.field.define授权，不使用已有字段properties授权，也不要求画布先有该组件。不能把没有原始form.add_component菜单说成组件不可用；真实不支持的属性或值须给出具体约束原因，不冒充组件缺失。",
                 "只输出{plan_items:[{capability,slots}]}。菜单没有proposal.begin；不要输出它、最终form_proposal、actions或其他组件。当前requirements与shared_requirements（如有）共同保留完整任务约束；未提供shared_requirements时另保留原文，不授权处理其他骨架项或无关字段。仅写当前properties，不把依赖读取自动变成额外写入。",
                 "新增首组使用一个form.field.define部分字段；同一字段的兼容配置片段由Python合并，不表示可以新增其他字段。文档复合项应在规划澄清后拆为独立骨架，当前只处理itemId对应的一个真实字段，不重复生成拆分后的其他字段。client_ref由Python稳定分配，不输出client_ref。基础label/name/required/placeholder/options只放slots同名槽位，不能放入properties或props；扩展properties只能使用菜单中真实声明的语义键和值约束，不在多个位置重复写同一配置。标题和具体类型已知时必须原样保留，未知留空交原生业务补齐；不能猜required=false、真实options或复杂默认值。name仅明确数据库字段名称时原样提供，否则Python按最终标题生成。后续组仅form.field.define.slots.properties片段，不新增第二个字段、不改已完成值。",
@@ -3307,7 +3694,12 @@ async def _resolve_component(facade, data, item, pending, ir, host):
             ir = await _complete_field(facade, item, state, proposal["question"], host,
                 lambda answer_index: f"{item['itemId']}:completion:{slot}:r{attempt + 1}:a{answer_index + 1}")
         elif "conversionGuidance" in proposal:
-            frozen_decisions = deepcopy(proposal["conversionGuidance"])
+            guidance = proposal["conversionGuidance"]
+            if (item.get("target_component_name") == "CascaderSelect"
+                    and guidance["pending"]["property"] == "options"):
+                pending["unresolvedProposal"] = {"question": proposal["question"], "summary": proposal["summary"]}
+                return
+            frozen_decisions = deepcopy(guidance)
             frozen_decisions.pop("ir", None)
             frozen_decisions.pop("pending", None)
             item["conversionDecisions"] = frozen_decisions
@@ -3539,11 +3931,15 @@ async def _accept_group(context, data, host, component_index, group_index, domai
             raise ValueError("当前待接纳片段不属于本配置组。")
         item = data["items"][component_index]
         if "answer" in pending:
+            from .property_generation import property_group_rules
+            model_item = _native_work_item(item)
             menu, scope = _menu(item, item["groups"][group_index], host, group_index)
+            repair_baseline, fill_baseline = {}, {}
+
             def compiler(ir, _context):
                 try:
                     _check_current(context, data)
-                    candidate = deepcopy(ir)
+                    candidate = _assemble_fragment_fills(ir, item, item["groups"][group_index], host, baseline=fill_baseline)
                     preserved = pending.get("candidateEntries", [])
                     if isinstance(candidate, dict) and isinstance(candidate.get("plan_items"), list) and preserved:
                         output = candidate["plan_items"]
@@ -3564,7 +3960,8 @@ async def _accept_group(context, data, host, component_index, group_index, domai
                         else:
                             written = {entry.get("slots", {}).get("property") for entry in output}
                             output.extend(deepcopy(entry) for entry in preserved if entry["slots"].get("property") not in written)
-                    entries = _validate_fragment(candidate, item, item["groups"][group_index], host, group_index, menu)
+                    entries = _validate_fragment(candidate, item, item["groups"][group_index], host, group_index, menu,
+                        repair_baseline=repair_baseline)
                     updated = deepcopy(data)
                     updated["pending"].pop("answer")
                     updated["pending"].pop("nativeAnswers", None)
@@ -3603,9 +4000,9 @@ async def _accept_group(context, data, host, component_index, group_index, domai
             result = _envelope(await traced_generate(context, purpose="component_answer", output_type="internal",
                 request_profile="existing_properties" if item["operation"] == "property_changes" else "general",
                 include_conversation_context="shared_requirements" not in data,
-                task="只解释当前组件的冻结业务回答，不重复前序模型或生成其他组件。",
+                task="根据当前组件的冻结业务回答生成当前配置组的可执行能力片段；仍缺业务信息时继续澄清，不重复前序模型或生成其他组件。",
                 input_data={**requirement_input, "component_work": {
-                                key: deepcopy(item[key]) for key in (
+                                key: deepcopy(model_item[key]) for key in (
                                     "itemId", "label", "component_name", "node_id", "operation", "requirements",
                                     "name", "capability", "target_component_name", "references", "frozenOperations",
                                     "confirmed", "field", "fragments", "skippedProperties")
@@ -3615,9 +4012,14 @@ async def _accept_group(context, data, host, component_index, group_index, domai
                             **({"form_config_issue": deepcopy(pending["formConfigIssue"])}
                                if pending.get("formConfigIssue") else {}),
                             "host_context": _visible_host(host, scope, item)},
-                allowed_capabilities=menu, allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
-                compiler=compiler, prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
+                allowed_capabilities=_native_fragment_menu(menu, item, item["groups"][group_index], host),
+                allow_plan_items=True, max_plan_items=max(2, len(item["groups"][group_index]) + 1),
+                compiler=compiler, prompt_rules=[domain_rule, _NATIVE_CHILDREN_RULE, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE,
                     _DEFAULT_VALUE_RULE,
+                    *([CONVERSION_FRAGMENT_RULE] if item.get("target_component_name") else []),
+                    *(property_group_rules(scope) if item["operation"] == "property_changes" else []),
+                    *([COLOR_RULE] if item["component_name"] == "Radio.Group" and item["operation"] == "property_changes"
+                      and set(item["groups"][group_index]) & {"options", "enableColor"} else []),
                     *([_MOVE_FRAGMENT_RULE] if _may_move(item) else []),
                     "回答后的输出必须且只能是{plan_items:[{capability,slots},...]}；只使用本轮菜单中的能力，不输出解释文字、最终提案、actions或其他组件。"
                     "只补充当前题目缺失信息；保留当前组件已明确的值和所有前序片段。只输出当前组IR，不生成proposal.begin或最终提案。回答仍不足时返回needs_clarification，不能标记完成或猜值。",
@@ -3627,7 +4029,7 @@ async def _accept_group(context, data, host, component_index, group_index, domai
                     ("当前工作组是表单容器全局配置。将用户回答映射到当前组的真实表单容器语义键，使用form.update_form_config，payload.changes必须且只能含一个键；"
                      "不得改成字段属性、原始动作或整份配置。仍不明确时继续用needs_clarification。"
                      if item["operation"] == "form_config" else
-                     "当前工作组是已有组件属性。固定真实node_id，每个属性使用form.property.change；复合选项按本轮已加载规则生成受控patch，不生成新增或删除选项。"
+                     "当前工作组是已有组件属性。固定真实node_id，每个属性使用form.property.change；CascaderSelect.options只填entries固定槽位，由Python组装树；其他复合值按本轮真实规则，不借回答扩大授权。"
                      if item["operation"] == "property_changes" else
                      "当前工作组按已冻结operation及本轮菜单解释回答；动作保留真实源和锚点，新字段保留原定位置，不改成无关属性操作。")]))
             _check_current(context, data)
@@ -3852,12 +4254,14 @@ async def _advance_revision(context, data, host, domain_rule):
             schema = entry["slots_schema"]
             schema["required"] = list(dict.fromkeys([*schema["required"], "draft_revision"]))
             schema["properties"]["draft_revision"]["properties"]["proposal_id"] = {"const": data["base_proposal_id"]}
+    fill_baseline = {}
 
     def compiler(ir, _context):
         repair = data.get("revisionRepair")
         templates = {}
         try:
             _check_current(context, data)
+            ir = _assemble_revision_fills(ir, host, baseline=fill_baseline)
             if not isinstance(ir, dict) or set(ir) != {"plan_items"}:
                 raise ValueError("草稿续改必须使用完整受控IR，不直接输出最终提案。")
             _shape(ir["plan_items"], {"type": "array", "minItems": 1, "maxItems": 64}, path="$.plan_items")
@@ -3924,13 +4328,16 @@ async def _advance_revision(context, data, host, domain_rule):
         include_conversation_context=True,
         task=("基于选定的完整未应用提案回答本轮问题，不修改草稿或画布。"
                            if discussion else "仅修改选定的未应用提案，不重新生成未修改动作或将草稿当作画布。"),
-        input_data={"user_input": deepcopy(data["original_input"]), "component_work": deepcopy(data["items"]),
-                    "host_context": model_host_context(host, scope), "requirement_scope": deepcopy(scope),
+        input_data={"user_input": deepcopy(data["original_input"]),
+                    "component_work": [_native_work_item(item) for item in data["items"]],
+                    "host_context": _native_options_view(model_host_context(host, scope)), "requirement_scope": deepcopy(scope),
                     "independently_unsupported": _independently_unsupported(data),
                     **({"revision_repair": deepcopy(data["revisionRepair"])} if data.get("revisionRepair") else {}),
                     "clarification_history": deepcopy(data.get("clarificationHistory", []))},
-        allow_plan_items=True, max_plan_items=64, allowed_capabilities=menu, compiler=compiler,
-        prompt_rules=[domain_rule, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE, REVISION_RULE,
+        allow_plan_items=True, max_plan_items=64, allowed_capabilities=_native_revision_menu(menu, host, scope), compiler=compiler,
+        prompt_rules=[domain_rule, _NATIVE_CHILDREN_RULE, _CONVERSATION_RULE, _CLARIFICATION_RULE, _INDEPENDENT_REQUIREMENTS_RULE, _MOVEMENT_RULE, REVISION_RULE,
+            *([OPTION_FILL_RULE] if any(entry.get("component_name") == "CascaderSelect"
+                and entry.get("property") == "options" for entry in scope["properties"]) else []),
             *(["本轮仅讨论提案，request_intent填写other，使用proposal.no_change.slots.summary回答字段、拟配置和相关理由，"
                "只依据本轮完整proposalDraft及已加载规则；建议选项不能冒充真实字典。"
                "用户未要求修改时不生成新提案，不宣称已应用或已保存；不携带draft_revision、baseProposalId、actions或清除指令。"

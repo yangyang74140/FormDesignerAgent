@@ -46,6 +46,12 @@
 
 公共语义由各属性组件按真实来源组合并排除不适用项；十种生成组件已登记属性路径，但新增授权与已有属性授权独立，也不表示各组件都有 placeholder 等族专用项。实际可写范围还必须与宿主属性目录和节点策略一致。name、identifiers、id 及任意点路径、数组路径、原型键不允许作为可修改属性。`COMMON_PROPERTY_NAMES` 按真实来源选择公共项；同名不同义由组件优先归一化、快照／模拟和存储说明处理，不能只改label。组件`resolve`仅按已核验规则解析主题等有效值，返回值与真实stored分开并校验来源，宿主resolvedProperties始终优先。模型上下文的已有属性目录会滤除本地未登记项，但独立create/writableProps授权不因此改变。
 
+## 级联数据源的复合副作用
+
+仅已有 `CascaderSelect.options` 的真实 `structured-options.v2` 声明 `storageKeys=["options","defaultValue"]`、`clearsDefaultOnOptionsChange=true`：一条set提交最终静态树，空树表示清空。实际可编辑内容变化在该动作内原子清默认值为null，同树不写、不清默认。before 为多键 raw 快照 `{exists:true,value:{options?:原值,defaultValue?:原值}}`，成员仅真实存在时出现；均缺失为 `{exists:false}`，不能将缺失/null/[]混同。默认值clear的目录／操作／节点权限及显式锁单独检查，公式不能借副作用绕过，同批非空默认路径拒绝。完整原快照及最终候选都检查破坏性路径引用；入库破坏旧身份仍拒绝，不迁移业务记录。历史customOption为唯一来源不在快照内，明确拒绝，不静默规范化。
+
+该复合副作用不增加动作或勾选单位。ai-chat按通用tree格式从复合before的options读取旧树，保留effects说明；真实宿主复验并原子更新／一步撤销两键，保存独立。其他组件、原始options动作、新增复杂树和query授权均不扩大。详细规则见[级联选择](./components/cascader.md#静态数据源重配2026-12-30)。
+
 ## 设计器标准中文名
 
 面向用户的属性名称须与指定设计器属性面板一致；常用简称只用于识别，不作为替代展示名。内部语义键、Schema 存储键和动作协议保持不变。2026-11-27 按指定 `ts-ui-ai-form-frontend` 的 `sharedProperties.ts` 与 `input.meta.ts` 核验本次七项（“显示计数器”重复列出时只维护一份）：

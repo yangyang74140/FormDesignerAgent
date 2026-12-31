@@ -28,7 +28,7 @@ PC `FormRenderer` 公共壳层消费 `readOnlyDisplay`，`fieldDescription` 消�
 | `uploadFileLimit`／上传文件数量 | 有限数值 ≥1，默认5，set/reset | 面板无 precision／最大值；源码按 slice 截断数量，小数有效但取截断整数；单文件时隐藏并忽略、保留配置；不接收0为“不限” |
 | `enableDefaultValue`／默认附件 | 布尔，默认 false，set/clear/reset；专用 handler | true 仅启用已存在的默认配置；false/clear/reset 同步 `defaultValue=[]`。不上传新文件、不删除已上传文件或运行时附件 |
 | `defaultValue`／默认附件列表（默认附件） | 默认[]，仅 set 空数组／clear/reset；专用 handler | 面板原标签为空格、父级默认附件。只清空已有默认列表，保留开关；非空附件对象／URL／ID／复制均明确拒绝，真实附件选择接口按约定暂缓 |
-| `uploadDirectory`／上传目录 | 知识登记，写入暂缓 | 固定目录由 `getMoveTreeList()` 选源并存ID；不允许手填猜测ID或目录树对象。上传执行需目录，不因此拒绝普通格式／大小／数量配置 |
+| `uploadDirectory`／上传目录 | 知识登记，Agent配置暂缓，画布手动选择 | 2026-12-30 用户确认：深层嵌套目录树尚无经确认可用的 Agent 呈现与选择方式，引导用户在画布选中附件，通过属性面板“上传目录”手动选择。Agent 不调用 `/api/ai-knowledge/v1/knowledge/tree`、不发目录选择澄清、不索要ID／路径、不生成设置／更换／清空等目录动作。设计器只选择并保存目录ID，此属性不移动／上传文件、不新建文件夹；不清理既有目录、不影响普通格式／大小／数量及关联字段配置。这是当前产品范围，不是永久平台能力限制 |
 
 `displaySettings.hiddenActions` 只能是去重数组：`sort` 排序、`batchDownload` 批量下载、`download` 下载、`preview` 预览、`edit` 编辑、`rename` 重命名、`delete` 删除；默认 `[]`。`visibleFields` 只能选 `uploader` 附件上传人、`uploadTime` 上传时间、`fileSize` 附件大小；默认三项全选。`showAttachmentTip` 的 setter 文案为“附件提示语”，默认 true。这些是配置可见性，不是远程操作权限或文件内容安全校验。
 

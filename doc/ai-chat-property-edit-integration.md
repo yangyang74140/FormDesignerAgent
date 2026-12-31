@@ -129,6 +129,13 @@ ai-chat 公开 `ChatSessionProps.onFormProposalDraftChange?: (event: FormProposa
 
 指定设计器本轮核对无需业务修改：最新请求仍经 `form_context.v2` 携完整画布；中间步骤没有最终提案入口，prepare/preview 不写 Store。其5个聚焦文件129测试、类型检查与设计器构建通过。ai-chat 已接入真实步骤状态及公开状态块的历史恢复，runtime216项、5组定向124项及类型检查通过，10个改动文件格式检查通过；全仓格式检查仍有未修改的 `component-list-test.json` 既有失败。本地组件调试页“确认方案 → 预览逐组件执行”可使用模拟平台事件演示，仅最后一张确认卡且未连宿主时禁用 Apply。源码／事件夹具回归不代表平台模型、检查点持久化与线上三端已经验收或部署；试用时需上传激活匹配 Agent 包并加载更新聊天构建。
 
+## 2026-12-30 级联静态树重配与默认值原子清空
+
+- Agent与指定设计器通过真实导出的 `structured-options.v2`、`storageKeys=["options","defaultValue"]`、`clearsDefaultOnOptionsChange=true` 协商。set直接提交最终树，空树即清空；可编辑树实际变化总在同一动作清默认值null，同树不清。默认值clear也要真实权限／显式锁／公式检查；入库破坏旧路径或叶子身份、受影响引用及两键快照外的历史customOption来源拒绝，不迁移记录。详见[级联规则](../specialized-agent-package/specs/components/cascader.md#静态数据源重配2026-12-30)。
+- before沿现有多键raw惯例：`{exists:true,value:{options?:原值,defaultValue?:原值}}`，各键仅真实存在时出现；均不存在则exists=false。宿主必须同时核对原始树和默认值，缺失/null/空数组不可互换。最终候选重新检查引用／默认值／双属性权限，通过才原子Apply；一步Undo恢复原树和原默认存在性，保存独立。
+- ai-chat通用 `tree-options` 解析复合before.options；`tree-default`旧路径也使用同节点同组件的冻结树或复合before.options，变更后仍使用本批唯一options payload。字段快照缺失／不合法时不被其他字段或新树冒充。沿原三列表格和已有effects区说明默认值将清空，不新增卡片、样式、逐新增摘要或底部普通状态文案，不拆勾选，不改唯一actions或Apply请求。
+- 三端源码已分别接入。真实Agent生产profile输出已用于ai-chat投影／唯一动作原样提交及宿主preview／Apply／幂等／Undo／before过期校验；平台自然语言模型和部署仍需实际验收。设计器当前已安装的 `@react/ai-chat 0.1.40` 不支持复合before，必须后续加载修复后的聊天产物；本轮不发布、不升级依赖，不将本地build等同安装或部署。
+
 ## 2026-12-08 级联选择中文差异展示
 
 Agent 将 CascaderSelect 隐藏配置 changeOnSelect 的展示名与真实宿主语义目录统一为“允许选择中间节点”，为 options/defaultValue 分别提供通用 `tree-options`／`tree-default` 格式，不在 ai-chat 建组件翻译字典。数据源按真实 label 显示完整叶子路径、顺序与禁用标记，默认值逐级匹配真实类型的业务 value，显示中文标签路径；不展示 code 等内部元数据，也不擅自翻译已有英文标签。变更前使用同节点同组件的冻结树，无快照才使用 options 动作 before；变更后使用同批唯一 options 动作最终树，随当前草稿重新投影。缺真实树、歧义、禁用、不完整路径或非法结构整体原值回退。

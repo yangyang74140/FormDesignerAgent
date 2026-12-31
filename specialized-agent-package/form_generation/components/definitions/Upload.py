@@ -56,7 +56,7 @@ RELATED_FIELD_COMPONENT = "Upload"
 PROPERTIES = {
     "uploadType": enum(["click", "drag"], default="click", has_default=True, label="上传类型", options=(("click", "点击"), ("drag", "拖拽")), aliases=("上传方式", "附件上传方式"), description="默认点击；PC 中「点击上传／用按钮上传」设为 click，「拖拽上传／拖放上传」设为 drag；移动端两种配置均适配为点击来源菜单，不提供拖拽上传"),
     "buttonText": string(default="上传附件", has_default=True, label="按钮内容", aliases=("上传按钮文字", "按钮文案", "上传按钮文案"), description="默认上传附件；修改按钮文案时将用户指定的新文字原样作为字符串；空字符串或仅空白在 Renderer 回退上传附件；仅点击入口消费，拖拽入口文案固定"),
-    "uploadDirectory": PropertyRule(handler_required=True, label="上传目录", description="固定目录由目录树接口 getMoveTreeList 选择，Schema 存目录 ID；配置本身依赖接口，当前暂不支持通过 Agent 配置。未配置目录会阻止真实上传，但不阻止格式、大小、数量等普通配置；不能手填猜测 ID 或传目录树对象"),
+    "uploadDirectory": PropertyRule(handler_required=True, label="上传目录", description="固定目录只选择并保存目录ID，不执行移动、上传或新建文件夹。深层目录树当前尚无经确认可用的 Agent 呈现与选择方式，暂不支持通过 Agent 设置、更换或清空；请在画布选中附件，通过属性面板“上传目录”手动选择。Agent不读取目录接口、不发目录选择澄清、不索要目录ID或路径、不猜测ID或传目录树对象。保留已有配置；未配置目录会阻止真实上传，但不影响格式、大小、数量及关联字段等独立配置"),
     "uploadFormat": enum([key for key, _ in UPLOAD_FORMATS], default="all", has_default=True, label="上传格式", options=UPLOAD_FORMATS, aliases=("文件类型限制", "允许上传的文件类型"), description="默认全部；预置文档、图片、视频、音频、压缩包由共享运行时映射扩展名；仅允许 Word 文件时应同批设置 uploadFormat='custom' 和 customAllowedTypes='.doc,.docx'，不要用涵盖更多类型的 document；明确指定扩展名时保留用户范围；自定义依赖最终 customAllowedTypes 非空扩展名列表，切换预置保留隐藏的自定义格式"),
     "customAllowedTypes": string(default="", has_default=True, label="自定义格式", aliases=("允许的扩展名", "允许的文件后缀"), description="上传格式为自定义时显示；用带点扩展名字符串表达明确指定的后缀，例如「仅允许 PDF」用 .pdf；要求限制立即生效时，范围同时包含 uploadFormat，必要时同批设为 custom。支持英文或中文逗号或空白分隔，写入归一为小写英文逗号。运行时只校验扩展名，不承诺内容安全；MIME、通配符和路径会被拒绝，避免被运行时当作不限格式"),
     "uploadSizeLimit": enum([key for key, _ in UPLOAD_SIZES], default="10", has_default=True, label="上传大小", options=UPLOAD_SIZES, aliases=("上传大小限制", "上传大小上限", "附件大小限制", "文件大小上限"), description="默认10MB，预置值为字符串1/5/10/20/50/100；请求非预置的明确 MB 上限时，同批设置 uploadSizeLimit='custom' 和 customUploadSizeLimit=对应数值，例如200MB的数值是200；自定义依赖最终 customUploadSizeLimit 为有限正数MB，无源码依据的最大值不补造；上传时按字节/1024/1024比较"),
@@ -74,7 +74,7 @@ _DEFERRED = {"uploadDirectory": "上传目录"}
 
 def _deferred(prop: str) -> None:
     if prop in _DEFERRED:
-        reject("UPLOAD_CONFIGURATION_DEFERRED", f"{_DEFERRED[prop]}配置依赖接口，当前暂不支持通过 Agent 配置。")
+        reject("UPLOAD_CONFIGURATION_DEFERRED", f"当前暂不支持通过 Agent 配置{_DEFERRED[prop]}，请在画布选中附件，通过属性面板“上传目录”手动选择。")
 
 
 def _extensions(value: Any) -> str:

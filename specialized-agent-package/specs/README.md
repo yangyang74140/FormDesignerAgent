@@ -16,6 +16,9 @@
 | 如何从真实设计器转换组件或属性到 Agent | [组件与属性转换规范](../../component-conversion.md) | `components/`、`host.py`、`modes.py` 与对应编译入口；按用户指定路径核验宿主 |
 | 文本、数字、日期时间、选项的特殊规则 | 组件目录中的各族规范 | `components/definitions/<组件名>.py`；复用处理在 `_shared/` |
 | 22类已有组件关联字段、两轮来源／字段选择与真实目录 | [公共关联规则](./properties.md#选择关联表单字段)、[三端接入](../../doc/ai-chat-property-edit-integration.md#单行文本关联字段两轮澄清接入) | `related_fields.py`、`definitions/_shared/related_field.py`、同名组件显式登记、`component_workflow.py`及宿主专用处理器 |
+| 已有单选框开启颜色、业务语义与固定调色板、中文颜色转十六进制 | [单选框配色](./components/choice-groups.md#单选框配色生成与中文颜色2026-12-30) | `definitions/RadioGroup.py`、`components/registry.py`、`component_workflow.py`及`property_generation.py` |
+| 级联静态树重配、实际变化原子清默认、入库路径及引用保护 | [级联数据源](./components/cascader.md#静态数据源重配2026-12-30) | `definitions/CascaderSelect.py`、属性编译器、真实宿主structured-options.v2及ai-chat树投影 |
+| 级联模型固定填空、Python模板构树、不放开Native children禁键 | [填空边界](./components/cascader.md#模型固定填空与程序构树)、[实现说明](../README.md#级联数据源固定填空与程序构树) | `CascaderSelect.py`填空Schema／构树器及`component_workflow.py`规划／生成／回答／续改compiler |
 | 显示计数器执行规划、默认200／自定义问答及一次普通漏项修复 | [计数器流程](../README.md#显示计数器的规划补值与片段修复)、[文本规则](./components/text.md#默认值长度与复合格式) | 文本共享规则、`components/registry.py`、`component_workflow.py` |
 | form_context.v2、本地静态能力profile、完整最新画布与按需规则 | [属性输入合同](./properties.md#静态能力profile合同2026-12-04)、[Agent README](../README.md) | `capability_profile.py`、`context_contract.py`、`requirements.py`、`model_context.py`、根目录`sync_component_contracts.py` |
 | 宿主输入与最终提案外层 | [Agent README](../README.md) | `proposal.py`、`agent_definition.py` |

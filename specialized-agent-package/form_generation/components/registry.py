@@ -80,6 +80,21 @@ class ComponentRules:
         complete = getattr(self._definition, "complete_property_plan", None)
         return await complete(item, host, questions) if complete else False
 
+    def prepare_property_fragment(self, entries, item, group, node) -> dict[str, Any]:
+        prepare = getattr(self._definition, "prepare_property_fragment", None)
+        if prepare:
+            return prepare(entries, item, group, node) or {}
+        return {}
+
+    def property_fragment_schema(self, prop, node, host) -> dict[str, Any] | None:
+        schema = getattr(self._definition, "property_fragment_schema", None)
+        return schema(prop, node, host) if schema else None
+
+    def protect_property_repairs(self, ir, baseline, item, group) -> None:
+        protect = getattr(self._definition, "protect_property_repairs", None)
+        if protect:
+            protect(ir, baseline, item, group)
+
     def uses_canvas_references(self, prop: str) -> bool:
         return self._behavior(prop) is not related_field and prop not in getattr(self._definition, "LOCAL_REFERENCE_PROPERTIES", ())
 
@@ -309,6 +324,11 @@ class ComponentRules:
         simulate = getattr(self._behavior(prop), "simulate_transaction", None)
         if simulate:
             simulate(node, prop, after, definition, original, candidate, context, candidate_schema)
+
+    def validate_transaction(self, node, prop, changes, original, context, candidate_schema):
+        validate = getattr(self._behavior(prop), "validate_transaction", None)
+        if validate:
+            validate(node, prop, changes, original, context, candidate_schema)
 
     def dependencies(self, prop: str) -> tuple[str, ...]:
         dependencies = getattr(self._definition, "dependencies", None)

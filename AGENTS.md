@@ -12,6 +12,7 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 - ai-chat：负责 `shared.form-change-confirm` 等注册组件及用户编辑、勾选、提交。
 - 表单设计器宿主：负责实际组件能力、节点身份、修订检查、原子应用、撤销和保存。
 - 字段属性配置与运行时执行分离：Agent 可按真实目录生成 `isUnique/uniqueMessage` 等配置提案；值是否重复以及重复提示的展示由表单设计器项目负责。配置操作不以查重服务接入为前提，也不代表已执行查重或后端约束已生效。
+- 2026-12-30 用户确认：附件 `Upload.uploadDirectory` 继续暂不支持 Agent 配置；现阶段尚无经确认可用的深层目录树呈现与选择方式，引导用户在画布选中附件后，通过属性面板“上传目录”手动选择。Agent 不调用 `/api/ai-knowledge/v1/knowledge/tree`，不展开目录选择澄清、不索要目录ID或路径、不生成设置／更换／清空等目录动作；此为当前产品范围，不声称平台永久不能展示树。上传目录仅是选择并保存目录配置，不涉及移动、上传或新建文件夹；不影响附件其他已授权属性、关联字段及既有画布目录配置，不修改设计器、ai-chat或能力profile。
 - 2026-11-30 用户确认：选择关联表单字段、监控字段、函数公式等配置本身依赖接口的属性，暂不新增 Agent 配置实现；仍盘点、解释已知限制并记入根目录 `component-property-backlog.md`。一般全量转换不解除暂缓，后续按用户明确指定项恢复；不得把运行时查重依赖混同为唯一性配置前提。现有条件处理／通用扩展入口与尚缺运行时拒绝的差异须如实记录，文档不冒充已实施门禁。
 - 选择关联表单字段先在 Input 跑通，本轮用户明确要求参照其流程接入其他真实有该属性的组件，并批准同步修改指定设计器、恢复 Input.TextArea 此项。真实 meta 共核验22类：Input、Input.TextArea、NumberPicker、DatePicker、TimePicker、RangePicker、SelectSingle、SelectMulti、Radio.Group、CheckboxGroup、CascaderSelect、AreaCascader、Upload、ImageUpload、Rating、Switch、CustomProgress、PersonSelect、DepartmentSelect、AssociateForm、AssociateDocument、AssociateProcess。仅 PC Flow 已有顶层字段 set／改绑与clear解除；新增、copy/reset/unset、其他组件及公式／监控不开放。复用两轮原生“问题澄清”，先选本轮画布真实来源，再用目标原始componentName读取getType目录选字段，不做类型别名转换或恢复组合选择器、搜索／分页。私有目录证据保留真实fieldType/dataFormId，根bindFormId按setter的目标AssociateForm配置优先、所选AssociateForm目录项回退，不混用来源relatedFormId。复用既有service_config.base_url／request_token，认证不进模型、检查点或提案；唯一属性动作、宿主Apply重读目录及原子双写、显式锁／引用／revision、一步撤销和保存分离保持。此决定仅覆盖多行文本原24项清单对relatedField的排除，其他收口不变；详见包README，不把本地接入当部署。
 - 2026-12-01 用户确认：所有对话默认处于表单业务域，优先于通用表格生成；“生成／创建／新增学生表”均按表单理解。澄清仅围绕表单项、名称、描述、校验、选项、组件、分组、布局及提交后联动等业务配置，不询问 MySQL、SQL 建表、Markdown 表格、Excel/CSV 或输出格式。该领域约束不扩大真实配置能力，未支持项仍明确说明限制；路由、提示与线上验收边界见包 README。
@@ -77,6 +78,18 @@ Agent 依据宿主真实上下文生成建议；ai-chat 展示并维护用户确
 组件默认值补充：默认值按“组件／模式／内容类型／操作”由同名组件规则或真实共享族维护，不把模板初始配置、默认值配置与运行时业务值混同。逐组件规划、生成、回答解释与明确赋值直构在冻结比较前使用同源无损归一：仅已声明的文本、数字、日期时间和日期区间可把明确静态内容整理为对应 custom 模式；选择值、布尔、列表及专用业务对象不统一套壳。空串、0、false、null、空数组和缺失不互换，系统日期／时间保留动态模式，不猜公式、远程默认值或组件未登记能力；clear/reset/unset仍按组件和真实操作授权独立处理。最终动作值结构、固定原节点、创建／已有双授权、候选及宿主复验不变；本地回归不表示旧ZIP、旧Run或线上部署已更新。
 
 2026-12-24 计数器规划补充：已有Input／Input.TextArea“显示计数器”仅以复合 `textLengthLimit` 进入执行规划、分组及动作。用户明确上限优先，其次沿用本轮真实字段显式合法上限；没有则原生澄清提供“使用默认200字／自定义上限”并允许直接输入，说明开启也限制输入长度，选择默认后才用200，不把布尔开关转换为数值。Python已确定的计数器片段可在模型遗漏时补入并完整校验，冲突值不覆盖；普通已有属性生成漏项仅一次当前组定向修复，保留合法片段、顺序和已完成工作，再次失败不出部分提案。独立叶子仍不授权，真实宿主／节点／操作／候选及最终确认保持；此为本地修复，不代表旧ZIP、旧Run或部署更新，细节见包README与文本规范。
+
+2026-12-30 单选框选项配色：已有 `Radio.Group` 开启颜色时，保留已有合法色值，缺色按常见业务状态语义（成功绿、失败红、待处理橙）及固定调色板确定性补齐；用户明确配色或规则优先，中文基础颜色由同名组件规则转换为十六进制。明确给选项配色时同批开启颜色，先生成真实primaryKey的options补丁再enableColor，并保留依赖与整批复验；不改原开关处理器或profile／指纹，不在模拟器隐藏补色，不随机写值。关闭沿原set false／clear／reset；双属性授权、显式锁、保存值迁移、历史数组拒绝与最终确认保持。不扩大其他组件、新增字段或动态条件着色能力；本地回归不代表模型、宿主Apply或部署验收。
+
+2026-12-30 级联静态数据源重配：仅 PC Flow 已有 `CascaderSelect.options` 通过一条 set 提交最终树，空 `dataSource` 表示清空；未入库且无受影响引用时允许删除、换值、换父级及整体替换。数据源实际变化均在同一动作内原子清空默认值为 null，完全相同树不清空、不产生事务；不同时设置非空默认路径。采用真实 `structured-options.v2`、`storageKeys=["options","defaultValue"]`、`clearsDefaultOnOptionsChange=true`，before 沿现有多键 raw 快照，保留缺失/null/空数组差异。默认值清空独立复验授权及显式锁；入库破坏旧 typed 路径／叶子身份、受影响引用、公式及未知历史来源仍拒绝，不迁移业务记录。保留同路径同值类型旧节点元数据和容器附加键，新节点仅支持登记静态键；不把元数据误称接口配置。历史 customOption 是唯一有效来源时明确拒绝，禁止在两键快照外静默重配。同步指定设计器及 ai-chat 通用树展示，保持单一勾选动作、原子 Apply／一步撤销与保存独立；源码和本地联测不代表已打包、安装或部署，其他级联组件及新增复杂树不开放。详见包内级联规则。
+
+2026-12-30 级联结构修复补充：已有 `CascaderSelect` 的组件属性为 `options`，`options.dataSource` 树节点子级只能为 `children`，生成、校验、回答解释及修复不得统一改名为节点 `options`。片段前置校验与最终整批编译复用真实树规则；同次修复保留已明确label/value、层级及顺序，不能替换用户确认城市（如珠海市）、添加接口或改写旧元数据。新节点仅支持label/value/children/disabled；无法无损修复明确失败，不交付伪成功动作。`completed`不表示业务配置、Apply或保存成功；本地回归不代表线上1.3.97或部署已更新，详见包README与级联规则。
+
+2026-12-30 Native Capability children插件修复（历史方案，模型边界已由下述固定填空覆盖）：当时按用户确认的真实generate接口，仅级联相关规划及当前CascaderSelect.options生成／回答调用显式非空forbidden_fields，保留其他默认禁键、不再按键名全局拦截该调用的children。真实compiler在冻结、接纳及持久化前，以完整宿主节点、组件／属性／操作授权及同源级联树规则核验children的精确成员位置；非选项路径、元数据中的children、组件树、其他组件／属性及模型自授权仍拒绝。已有属性规划可无损将纯选项数组归位为dataSource，不删除／改名／展平；明确转换目标复用既有转换与树规则，普通新增和无业务校验的其他调用不放开。保留脱敏逐回调追踪、no_change保护、状态、profile和最终Apply边界；无需平台后端源码，不修改目录外项目或生产环境。详见包README“Native Capability children 插件侧修复”；本地接口替身及真实插件compiler通过不代表平台集成或线上修复，发布后仍需验证实际SDK与repair链。
+
+2026-12-30 转换生成边界修复：计划参数与执行动作分离，生成／回答解释共用唯一转换入口，已确认nodeId和目标componentName由程序补缺；显式错误或冲突拒绝，不再把源componentName静默改成目标。下划线node_id／target_component_name及properties仅在此入口归一，计划式component_name须伴明确目标并核对真实源，不猜成目标。模型菜单与当前组值校验同源，错误保留精确动作／树成员路径、actual及expected。CascaderSelect转换复用真实结构化树语义及基础创建资格，显式非空树保留children，不扩普通新增；options与派生defaultValue授权及显式锁保持，旧平面默认项先原生澄清，不混入工厂树。指定设计器同步最小转换处理及逐属性权限回调。最终待确认、原子Apply／撤销／保存分离不变；本地回归不等于旧ZIP、旧Run或线上部署更新。
+
+级联数据源固定填空补充：用户确认模型按意图填写固定槽位，由Python硬编码模板构造JSON，而非模型直接生成数据源树；硬编码的是结构与规则，不是业务选项。规划、已有属性生成／回答、已授权转换和草稿续改统一使用有界entries，每项填写label、真实类型的value、在前父项序号parent及可选disabled；模型不输出dataSource／children或元数据，不再特殊放开Native禁止名单。Python校验父项、同级唯一、16层／1000项并构树，再走原真实授权、快照元数据及入库／引用保护；结构修复保留已明确内容和顺序，不改城市或猜业务值。已有真实CascaderSelect规划填空校验及冻结成功后，仅登记options属性完成状态，整组值和依赖满足、引用已明才由Python直构IR并经原编译，不再让模型复述完整组件JSON，不强设整项configuration_complete；缺值、普通选项补丁及转换不借此扩权。最终仍是原options set／转换props.options的dataSource树，数据源变化原子清默认、同树不变更、最终确认及宿主Apply／撤销／保存独立；普通新增复杂树和其他组件不扩权。用户只回答业务问题，不填写内部JSON或序号。详见包README及级联规则；减少已知值的冗余模型调用不保证全部模型JSON合法，本地回归不代表已打包、平台模型验收或部署。
 
 ## 2. 根目录文件导航
 

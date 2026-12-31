@@ -5,6 +5,7 @@ from functools import wraps
 import asyncio
 import json
 import logging
+import re
 from time import perf_counter
 from uuid import UUID, uuid4
 
@@ -13,6 +14,15 @@ LOGGER.setLevel(logging.INFO)
 ACTIVE_TRACE = ContextVar("form_generation_trace", default=None)
 MAX_RECORDS = 128
 _STATUSES = {"completed", "failed", "waiting", "cancelled", "skipped"}
+_REJECTION_CODES = frozenset({
+    "INVALID_CASCADER_OPTIONS", "INVALID_CASCADER_FILL", "CASCADER_METADATA_CHANGED", "CASCADER_REPAIR_CHANGED",
+    "INVALID_CONVERSION", "FORM_COMPONENT_REQUIRED_CHANGE_MISSING", "FORM_COMPONENT_IR_SLOTS_INVALID",
+    "FORM_COMPONENT_IR_STRUCTURE_INVALID", "FORM_COMPONENT_FRAGMENT_MISSING",
+    "FORM_COMPONENT_PLAN_PROPERTIES_INVALID", "FORM_CREATION_REFUSAL_CONTRADICTION",
+    "native_capability_json_parse_failed", "native_capability_invalid_ir", "native_capability_plan_too_long",
+    "native_capability_forbidden_field", "native_capability_not_allowed", "native_capability_slots_schema_failed",
+    "native_capability_repair_failed", "native_capability_compiler_failed", "native_capability_output_contract_failed",
+})
 
 
 def _result_fields(result):
@@ -110,6 +120,81 @@ def _request_fields(kwargs, profile):
     return fields
 
 
+def _schema_keys(schema, depth=0):
+    if depth > 64 or not isinstance(schema, Mapping):
+        return set()
+    keys = set()
+    for bucket in ("properties", "$defs", "definitions"):
+        members = schema.get(bucket)
+        if isinstance(members, Mapping):
+            if bucket == "properties":
+                keys.update(key for key in members if isinstance(key, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key))
+            for child in members.values():
+                keys.update(_schema_keys(child, depth + 1))
+    keys.update(_schema_keys(schema.get("items"), depth + 1))
+    for bucket in ("anyOf", "oneOf", "allOf"):
+        branches = schema.get(bucket)
+        if isinstance(branches, list):
+            for child in branches:
+                keys.update(_schema_keys(child, depth + 1))
+    return keys
+
+
+def _diagnostic_path(path, keys):
+    if not isinstance(path, str) or len(path) > 512 or not path.startswith("$"):
+        return "$"
+    safe = "$"
+    for segment in path.split(".")[1:]:
+        match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)(?:\[[0-9]{1,6}\])*", segment)
+        if not match or match[1] not in keys:
+            break
+        safe += "." + segment
+    return safe
+
+
+def _trace_rejections(trace, result, menu, *, boundary, ir=None, **fields):
+    diagnostics = result.get("diagnostics") if isinstance(result, Mapping) else getattr(result, "diagnostics", None)
+    if not isinstance(diagnostics, list):
+        return
+    schemas = {entry["capability"]: entry.get("slots_schema", {}) for entry in menu
+               if isinstance(entry, Mapping) and isinstance(entry.get("capability"), str)}
+    # These are protocol names, not a license to accept them in IR or business values.
+    keys = {"plan_items", "capability", "slots", "children", "options", "id", "name", "action", "arguments", "page_schema_json"}
+    for schema in schemas.values():
+        keys.update(_schema_keys(schema))
+    entries = ir.get("plan_items") if isinstance(ir, Mapping) else None
+    if entries is None and isinstance(ir, Mapping) and "capability" in ir:
+        entries = [ir]
+    for diagnostic in diagnostics[:MAX_RECORDS]:
+        if not isinstance(diagnostic, Mapping):
+            continue
+        code = diagnostic.get("code")
+        if not isinstance(code, str) or code not in _REJECTION_CODES:
+            continue
+        capability = diagnostic.get("capability")
+        capability = capability if isinstance(capability, str) else None
+        path = _diagnostic_path(diagnostic.get("path"), keys)
+        index = re.match(r"\$\.plan_items\[([0-9]{1,6})\](?:\.|$)", path)
+        if capability not in schemas and isinstance(entries, list) and (index or len(entries) == 1):
+            position = int(index[1]) if index else 0
+            entry = entries[position] if position < len(entries) else None
+            capability = entry.get("capability") if isinstance(entry, Mapping) else None
+            capability = capability if isinstance(capability, str) else None
+        structure = {}
+        if "actual" in diagnostic:
+            structure["actualType"] = {dict: "object", list: "array", str: "string", bool: "boolean",
+                int: "number", float: "number", type(None): "null"}.get(type(diagnostic["actual"]), "unknown")
+        expected = diagnostic.get("expected", diagnostic.get("allowedSlots"))
+        vocabulary = keys | set(schemas) | {"object", "array", "string", "boolean", "number", "integer", "null"}
+        if isinstance(expected, str) and expected in vocabulary:
+            structure["expected"] = expected
+        elif (isinstance(expected, list) and len(expected) <= 64
+                and all(isinstance(value, str) and value in vocabulary for value in expected)):
+            structure["expected"] = list(expected)
+        trace.emit("validation", "rejected", validationStage=boundary, diagnosticCode=code,
+                   path=path, **({"capability": capability} if capability in schemas else {}), **structure, **fields)
+
+
 async def traced_generate(step_context, *, purpose, request_profile=None, **kwargs):
     trace = ACTIVE_TRACE.get()
     if trace is None:
@@ -117,6 +202,7 @@ async def traced_generate(step_context, *, purpose, request_profile=None, **kwar
     trace.native_calls += 1
     call = trace.native_calls
     compiler = kwargs["compiler"]
+    menu = kwargs.get("allowed_capabilities", [])
 
     def traced_compiler(ir_payload, context):
         trace.compiler_calls += 1
@@ -134,6 +220,9 @@ async def traced_generate(step_context, *, purpose, request_profile=None, **kwar
                        durationMs=round((perf_counter() - started) * 1000, 3))
             raise
         fields = _result_fields(result)
+        if fields["resultStatus"] == "failed":
+            _trace_rejections(trace, result, menu, boundary="plugin_compiler", ir=ir_payload,
+                              purpose=purpose, call=call, callback=callback)
         trace.emit("compiler", "completed" if fields["resultStatus"] == "completed" else "returned",
                    purpose=purpose, call=call, callback=callback,
                    durationMs=round((perf_counter() - started) * 1000, 3), **fields)
@@ -154,6 +243,12 @@ async def traced_generate(step_context, *, purpose, request_profile=None, **kwar
                    durationMs=round((perf_counter() - started) * 1000, 3))
         raise
     fields = _result_fields(result)
+    diagnostics = result.get("diagnostics") if isinstance(result, Mapping) else getattr(result, "diagnostics", None)
+    native_diagnostics = [entry for entry in diagnostics if isinstance(entry, Mapping)
+        and isinstance(entry.get("code"), str) and entry["code"].startswith("native_capability_")
+    ] if isinstance(diagnostics, list) else []
+    _trace_rejections(trace, {"diagnostics": native_diagnostics}, menu, boundary="native_return",
+                      purpose=purpose, call=call)
     trace.emit("native_generate", "completed" if fields["resultStatus"] == "completed" else "returned",
                purpose=purpose, call=call, durationMs=round((perf_counter() - started) * 1000, 3), **fields)
     return result

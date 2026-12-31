@@ -646,6 +646,10 @@ def compile_property_request(items: Any, context: Any, base: Any) -> dict[str, A
                         row["dependsOn"].append(dependency[2])
                     if row["selectedByDefault"] and not dependency[1]:
                         _reject("SELECTION_DEPENDENCY", "所选属性依赖未勾选的格式或选项修改。", True)
+        for row in rows:
+            node = next(n for n in candidate if n["id"] == row["nodeId"])
+            get_component_rules(node["componentName"]).validate_transaction(
+                node, row["property"], rows, nodes, context, candidate_schema)
         # Helper interactions must not silently invalidate another displayed intent.
         for row in rows:
             if ":" in row["property"]:

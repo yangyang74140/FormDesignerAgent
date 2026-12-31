@@ -31,11 +31,21 @@ def _question(host, payload, prop):
     if prop == "confirm":
         from .field_questions import describe_options
         options = payload.get("props", {}).get("options")
-        detail = f"\n目标选项：{describe_options(options)}。" if options else ""
+        if component == "CascaderSelect" and options:
+            roots = options["dataSource"]
+
+            def leaves(items):
+                return sum(leaves(item["children"]) if item.get("children") else 1 for item in items)
+
+            detail = f"\n目标数据源：{len(roots)}项顶层、{leaves(roots)}项叶节点，保留逐级省市关系。"
+        else:
+            detail = f"\n目标选项：{describe_options(options)}。" if options else ""
         return intro + detail + "\n将按目标规则迁移同名配置；确认后才生成待应用提案。是否继续？"
     if prop == "rows":
         return intro + "\n输入框显示多少行？"
     if prop == "options":
+        if component == "CascaderSelect":
+            return intro + "\n请说明需要哪些上级和对应下级选项，或明确允许AI推荐完整层级；不能只提供平面选项。"
         return intro + "\n有哪些真实选项？请填写选项名称，例如“同意、拒绝”；保存值自动使用不重复的数字编码。已有数字编码可按“同意=1”填写。"
     if prop == "label":
         return intro + "\n字段标题是什么？"
@@ -219,6 +229,12 @@ async def collect_conversion_answer(state, question, host, request, *, prefix,
             if _value(answer, "kind") != "selected" or _value(answer, "selected_option_id") != "continue":
                 raise ValueError("请使用本题选项确认转换。")
             state["confirmed"].append(index)
+        elif component == "CascaderSelect" and prop == "defaultValue":
+            answer = await ask(key=prefix, question=question + "数据源变化会清空默认值。",
+                options=[{"id": "none", "label": "不设置默认值"}], allow_free_text=False)
+            if _value(answer, "kind") != "selected" or _value(answer, "selected_option_id") != "none":
+                raise ValueError("请选择不设置默认值，或稍后手动更新。")
+            set_conversion_property(payload, rules, prop, None)
         elif prop in {"label", "options"}:
             error = ""
             for attempt in range(max_attempts):

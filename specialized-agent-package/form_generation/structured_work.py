@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 
-def structured_entries(item, group, group_index, known):
+def structured_entries(item, group, group_index, known, *, host=None):
     operation = item["operation"]
     if operation == "component_description" and len(group) <= 1:
         slots = {key: item[source] for key, source in (
@@ -32,7 +32,17 @@ def structured_entries(item, group, group_index, known):
             else:
                 slots.setdefault("properties", {})[prop] = deepcopy(known[prop])
         return [{"capability": "form.field.define", "slots": slots}]
-    if operation == "property_changes" and item.get("node_id") and group and "options" not in group:
+    if operation == "property_changes" and item.get("node_id") and group:
+        if "options" in group:
+            from .host import node_index
+            node = node_index((host or {}).get("currentSchema", {})).get(item["node_id"])
+            if (not node or node.get("componentName") != item.get("component_name")
+                    or item["component_name"] != "CascaderSelect" or item.get("target_component_name")
+                    or "options" not in item.get("resolvedPlanProperties", []) or "options" not in known):
+                return None
+            slots = {"node_id": item["node_id"], "property": "options", "operation": "set", "value": known["options"]}
+            if "options" in frozen and frozen["options"] != slots:
+                return None
         return [{"capability": "form.property.change", "slots": deepcopy(frozen[prop])
                  if prop in frozen else {"node_id": item["node_id"], "property": prop,
                                          "operation": "set", "value": deepcopy(known[prop])}}

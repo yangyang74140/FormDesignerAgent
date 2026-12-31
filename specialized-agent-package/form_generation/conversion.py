@@ -3,7 +3,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 import re
 
-from .components import FIELD_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
+from .components import COMPONENT_ALIASES, FIELD_COMPONENTS, OPTION_COMPONENTS, PROPERTY_COMPONENTS, get_component_rules
 from .completion import normalize_field_options
 from .components.validation import Rejected
 from .context_contract import execution_definition
@@ -15,6 +15,171 @@ CONVERSION_CONTRACT = "component_replacement.v1"
 CONVERSION_EXCLUDED_PROPERTIES = frozenset({"name", "id", "identifiers", "sourceFieldId", "componentName", "disabledName"})
 CONVERSION_QUESTIONS = {"Input.TextArea": {"rows": (3, 4, 6)}}
 CONVERSION_EFFECT = "确认后删除旧组件并在原位置重建；节点身份改变，同名属性按目标规则迁移，数据库字段名称及绑定不作为迁移配置；目标不支持的专有配置不迁移；应用后尚未保存，可整体撤销。"
+CONVERSION_TARGETS = frozenset(FIELD_COMPONENTS) | {"CascaderSelect"}
+CONVERSION_FRAGMENT_RULE = (
+    "转换片段仅生成当前目标组件的配置slots.payload.props；已确认nodeId和目标componentName由Python填入，不必重复生成。"
+    "component_work.component_name/node_id/target_component_name是计划参数，不是执行动作参数；"
+    "正式动作的componentName始终是目标类型，不能填写源类型。若显式提供身份或类型，必须与冻结计划一致，冲突会拒绝而非覆盖。"
+    "props使用菜单按目标契约提供的语义键和值结构；CascaderSelect.options仅填写{entries:[{label,value,parent,disabled?}]}，"
+    "parent为在前父项的从0开始序号，根项填null；Python构造dataSource和children，模型不生成完整树。"
+    "不使用平面选项补丁或模板示例数据。"
+    "结构修复保留已经明确的省市label、value、层级及顺序，不擅自替换内容或添加远程请求。"
+)
+
+
+class ConversionInputError(ValueError):
+    def __init__(self, path, actual, expected, reason, *, code="INVALID_CONVERSION"):
+        import json
+        self.diagnostic = {"code": code, "path": path, "actual": deepcopy(actual),
+                           "expected": deepcopy(expected), "reason": reason}
+        actual_text = json.dumps(actual, ensure_ascii=False, default=str)
+        expected_text = json.dumps(expected, ensure_ascii=False, default=str)
+        super().__init__(f"转换配置错误，位置：{path}；实际值：{actual_text}；期望：{expected_text}；{reason}。")
+
+
+def _same_input(left, right):
+    if isinstance(left, Mapping) and isinstance(right, Mapping):
+        return left.keys() == right.keys() and all(_same_input(value, right[key]) for key, value in left.items())
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_same_input(a, b) for a, b in zip(left, right))
+    return type(left) is type(right) and left == right
+
+
+def normalize_conversion_fragment(payload, item, host, group, schema, *, path):
+    """Translate the model envelope once; never rewrite component business data."""
+    if not isinstance(payload, dict):
+        raise ConversionInputError(path, payload, "object", "动作参数必须为对象")
+    allowed = {"nodeId", "node_id", "fieldId", "containerId", "useSelection", "componentName",
+               "targetComponentName", "target_component_name", "component_name", "props", "properties"}
+    for key in payload:
+        if key not in allowed:
+            raise ConversionInputError(f"{path}.{key}", payload[key], sorted(allowed), "未登记的转换参数")
+    expected_node, expected_target = item.get("node_id"), item.get("target_component_name")
+    if not isinstance(expected_node, str) or not expected_node:
+        raise ConversionInputError(path + ".nodeId", expected_node, "冻结计划中的真实node_id", "缺少已确认节点")
+    if not isinstance(expected_target, str) or not expected_target:
+        raise ConversionInputError(path + ".componentName", expected_target, "冻结计划中的target_component_name", "缺少已确认目标类型")
+    for key in ("nodeId", "node_id", "fieldId", "containerId", "useSelection"):
+        if key not in payload:
+            continue
+        value = payload[key]
+        if key == "useSelection" and value is not True:
+            raise ConversionInputError(f"{path}.{key}", value, True, "useSelection仅接受布尔true，且选中节点须与冻结节点一致")
+        actual = target_node_id({"useSelection": True}, host) if key == "useSelection" else value
+        if not isinstance(actual, str) or actual != expected_node:
+            raise ConversionInputError(f"{path}.{key}", value, expected_node, "节点身份不符合冻结计划")
+    targets = []
+    for key in ("componentName", "targetComponentName", "target_component_name"):
+        if key in payload:
+            value = payload[key]
+            canonical = COMPONENT_ALIASES.get(value, value) if isinstance(value, str) else value
+            if targets and canonical != targets[0][1]:
+                raise ConversionInputError(f"{path}.{key}", value, targets[0][1], "重复目标类型冲突")
+            targets.append((key, canonical))
+    for key, value in targets:
+        if value != expected_target:
+            raise ConversionInputError(f"{path}.{key}", payload[key], expected_target, "目标类型不符合冻结计划")
+    if "component_name" in payload:
+        source = payload["component_name"]
+        canonical = COMPONENT_ALIASES.get(source, source) if isinstance(source, str) else source
+        if not targets or canonical != item.get("component_name"):
+            raise ConversionInputError(path + ".component_name", source,
+                {"source": item.get("component_name"), "target_component_name": expected_target},
+                "计划层源类型只能随明确目标校验，不能当作执行目标类型")
+    if "props" in payload and "properties" in payload and not _same_input(payload["props"], payload["properties"]):
+        raise ConversionInputError(path + ".properties", payload["properties"], payload["props"], "重复目标配置冲突")
+    bucket = "props" if "props" in payload or "properties" not in payload else "properties"
+    raw = payload.get(bucket, {})
+    if not isinstance(raw, dict):
+        raise ConversionInputError(f"{path}.{bucket}", raw, "object", "目标配置必须为对象")
+    rules, props, original_keys = get_component_rules(expected_target), {}, {}
+    for key, value in raw.items():
+        prop = rules.canonical_property(key)
+        normalized = rules.normalize_requirement_value(prop, value)
+        if prop in props and not _same_input(props[prop], normalized):
+            raise ConversionInputError(f"{path}.{bucket}.{key}", value, props[prop], "同一语义属性的别名值冲突")
+        props[prop] = normalized
+        original_keys.setdefault(prop, key)
+    for entry in item.get("confirmed", []):
+        prop = rules.canonical_property(entry["property"])
+        props.setdefault(prop, rules.normalize_requirement_value(prop, entry["value"]))
+    result = {"nodeId": expected_node, "componentName": expected_target, "props": props}
+    try:
+        validate_conversion_fragment(result, group, schema, path=path)
+    except ConversionInputError as error:
+        canonical_path = error.diagnostic["path"]
+        for prop, key in original_keys.items():
+            prefix = f"{path}.props.{prop}"
+            if canonical_path == prefix or canonical_path.startswith((prefix + ".", prefix + "[")):
+                error_path = f"{path}.{bucket}.{key}" + canonical_path[len(prefix):]
+                raise ConversionInputError(error_path, error.diagnostic["actual"], error.diagnostic["expected"],
+                    error.diagnostic["reason"], code=error.diagnostic["code"]) from error
+        raise
+    return result
+
+
+def conversion_fragment_schema(item, group, context):
+    """Project the executable target value contracts into the model's config-only input."""
+    from .creation import creation_schemas
+
+    component = item["target_component_name"]
+    basic, properties = creation_schemas(component), {}
+    rules = get_component_rules(component)
+    for prop in group:
+        if prop in basic and prop in {"label", "required", "placeholder", "options"}:
+            schema = basic[prop]
+        else:
+            try:
+                definition = conversion_definition(component, prop, context)
+                schema = definition.get("valueSchema", definition.get("schema"))
+            except CapabilityUnavailable:
+                continue
+        if isinstance(schema, Mapping):
+            properties[prop] = {**deepcopy(schema), "description": rules.properties[prop].description
+                                if prop in rules.properties else "目标组件配置"}
+    return {"type": "object", "additionalProperties": False, "required": ["props"], "properties": {
+        "nodeId": {"const": item["node_id"]}, "componentName": {"const": component},
+        "props": {"type": "object", "additionalProperties": False, "properties": properties}}}
+
+
+def _validate_fragment_schema(value, schema, path):
+    from .components.validation import validate_schema
+    try:
+        validate_schema(value, schema)
+        return
+    except Rejected as error:
+        if error.code not in {"INVALID_VALUE", "UNBOUNDED_OBJECT"}:
+            raise
+        failure = error
+    if isinstance(value, dict) and schema.get("type") == "object":
+        properties = schema.get("properties", {})
+        for key in schema.get("required", []):
+            if key not in value:
+                raise ConversionInputError(f"{path}.{key}", {"exists": False}, properties.get(key), "缺少必填配置")
+        for key, child in value.items():
+            if key not in properties:
+                raise ConversionInputError(f"{path}.{key}", child, sorted(properties), "未登记的目标配置")
+            _validate_fragment_schema(child, properties[key], f"{path}.{key}")
+    elif isinstance(value, list) and schema.get("type") == "array":
+        for index, child in enumerate(value):
+            _validate_fragment_schema(child, schema["items"], f"{path}[{index}]")
+    raise ConversionInputError(path, value, schema, failure.message) from failure
+
+
+def validate_conversion_fragment(payload, group, schema, *, path):
+    component, props = payload["componentName"], payload["props"]
+    if component == "CascaderSelect" and "options" in props:
+        from .components.definitions.CascaderSelect import validate_conversion_options
+        try:
+            validate_conversion_options(props["options"])
+        except Rejected as error:
+            detail = error.diagnostic
+            raise ConversionInputError(path + ".props.options" + detail["path"][1:], detail["actual"],
+                detail["expected"], error.message, code=error.code) from error
+    for prop in props:
+        if prop not in group:
+            raise ConversionInputError(f"{path}.props.{prop}", props[prop], list(group), "目标配置越出当前工作组")
+    _validate_fragment_schema(payload, schema, path)
 
 
 class ConversionInformationRequired(CapabilityUnavailable):
@@ -66,6 +231,8 @@ def conversion_properties(node, component, explicit, context):
             continue
         value = before["value"]
         if prop == "options":
+            if component == "CascaderSelect":
+                continue  # A flat source has no lossless province/city tree representation.
             raw, options = read_options(node)
             if (isinstance(raw, dict) and set(raw) - {"dataSource", "isColor", "nextValueSeed"}
                     or any(set(item) - {"label", "value", "primaryKey", "activeKey", "disabled", "color"}
@@ -139,7 +306,7 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
     component = payload.get("componentName", payload.get("targetComponentName"))
     if payload.get("componentName") and payload.get("targetComponentName") not in (None, component):
         raise CapabilityUnavailable("INVALID_CONVERSION", "目标组件类型不一致。")
-    if component not in FIELD_COMPONENTS:
+    if component not in CONVERSION_TARGETS:
         raise CapabilityUnavailable("UNSUPPORTED_COMPONENT", f"尚未登记目标组件新增规则: {component}。")
     require_component(component, context.get("capabilities"), context=context, creation=True)
     caps = context.get("capabilities", {})
@@ -171,6 +338,10 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
     metadata = require_component(component, caps)
     definitions = metadata.get("properties", {})
     props, migrated = conversion_properties(node, component, props, context)
+    node_policy = policies[node_id]
+    locked = set(node_policy.get("lockedProperties", [])) | set(node_policy.get("readOnlyProperties", []))
+    if node_policy.get("canModify") is False or locked.intersection(props):
+        raise CapabilityUnavailable("PROPERTY_READ_ONLY", "转换目标配置包含宿主明确锁定的属性，不能通过替换绕过。")
     for prop in props:
         if prop not in {"label", "placeholder", "required", "options"} and prop not in definitions:
             raise CapabilityUnavailable("UNSUPPORTED_PROPERTY", f"目标组件不支持或未授权迁移、设置“{prop}”。")
@@ -178,7 +349,22 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
         raise ConversionInformationRequired("CONVERSION_LABEL_REQUIRED", "请提供目标组件的字段标题。", property_name="label")
     candidate = {"id": node_id, "componentName": component,
                  "props": {"name": node.get("props", {}).get("name")}}
-    basic = {key: value for key, value in props.items() if key in {"label", "placeholder", "required", "options"}}
+    basic_keys = {"label", "placeholder", "required", "options"}
+    if component == "CascaderSelect":
+        from .components.definitions.CascaderSelect import validate_conversion_options
+        basic_keys.remove("options")
+        if "options" not in props:
+            raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", "请提供级联选择的完整静态层级数据源。", property_name="options")
+        validate_conversion_options(props["options"])
+        if not props["options"]["dataSource"]:
+            raise ConversionInformationRequired("CONVERSION_OPTIONS_REQUIRED", "转换级联选择需要非空真实数据源，不能使用模板示例选项。", property_name="options")
+        if "defaultValue" in migrated and props["defaultValue"] is not None:
+            raise ConversionInformationRequired("CONVERSION_PROPERTY_REQUIRED",
+                "原平面默认项不能当作级联路径迁移，请确认不设置默认值或稍后手动更新。", property_name="defaultValue")
+        if "defaultValue" in props and props["defaultValue"] is not None:
+            raise CapabilityUnavailable("CASCADER_DEFAULT_CONFLICT",
+                "配置新级联数据源会原子清空默认值，本次只能使用defaultValue=null，不能同时设置默认路径。")
+    basic = {key: value for key, value in props.items() if key in basic_keys}
     if component in OPTION_COMPONENTS:
         validate_writable_props(component, {"options": basic.get("options")}, caps, creation=True, context=context)
         if "options" not in basic:
@@ -257,7 +443,7 @@ def validate_conversion(payload: dict[str, Any], context: Mapping[str, Any], nod
             for other in synthetic["currentSchema"]["fields"]]
         synthetic["resolvedProperties"] = {}
         synthetic["nodePolicies"] = {**dict(policies), node_id: {
-            "canModify": True, "canRead": True, "allowedProperties": list(definitions)}}
+            **dict(node_policy), "canModify": True, "canRead": True, "allowedProperties": list(definitions)}}
         items = [{"capability": "proposal.begin", "slots": {"result_kind": "property_changes"}}] + [
             {"capability": "form.property.change", "slots": {
                 "node_id": node_id, "property": prop, "operation": "set", "value": value}}

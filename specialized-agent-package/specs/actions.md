@@ -270,7 +270,9 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 
 替换额外要求 `capabilities.componentConversion={contractVersion:"component_replacement.v1",atomic:true}`、对应动作、`catalogVersion`、唯一顶层节点及 `nodePolicies[nodeId].canConvert=true`。缺少声明返回 unsupported，不回退为多条普通删除／新增。原节点系统／容器或目标不在本地基础新增范围、真实 create、端／布局中均拒绝；同类型请求应走普通属性修改。输入 `targetComponentName` 仍可归一，但不能与 componentName 冲突。
 
-每次替换仅一条动作，输入／输出的 `payload.props` 使用目标组件语义键，`options` 是真实平面 `[{label,value}]`，不是已有选项补丁或模板示例。基础 label/required/placeholder/options 按创建授权校验，其余使用真实目标 properties、schema、operations、handler 与既有语义规则在副本中整批验证；不接受 name/id/identifiers/sourceFieldId、任意点路径或未支持配置。缺真实选项／标题返回无动作的业务澄清，未知属性或配置暂缓整批拒绝；基本属性与高级语义的派生效果不能相互覆盖。确认 effects 必须说明删除重建、身份改变、同名配置迁移、目标不支持的专有配置不迁移及未保存。
+每次替换仅一条动作，输入／输出的 `payload.props` 使用目标组件语义键。四类平面选择组件的 `options` 是真实 `[{label,value}]`；`CascaderSelect` 的 `options` 则为非空 `{dataSource:[{label,value,children?,disabled?}]}`，保留真实value类型与层级，不是已有选项补丁或工厂示例。基础 label/required/placeholder 及平面 options 按创建授权校验；级联 options 和其余高级配置使用真实目标 properties、schema、operations、handler 与既有语义规则在副本中整批验证。级联转换仍要求目标基础创建资格，不把语义属性授权扩成普通新增复杂树。新树按structured-options.v2原子清默认，显式默认只能为null；旧非null平面默认项不可自动迁为路径，原生澄清不设置或稍后更新。显式属性锁及派生defaultValue独立授权不得因合成候选丢失。不接受 name/id/identifiers/sourceFieldId、任意点路径或未支持配置。缺真实选项／标题返回无动作的业务澄清，未知属性或配置暂缓整批拒绝；基本属性与高级语义的派生效果不能相互覆盖。确认 effects 必须说明删除重建、身份改变、同名配置迁移、目标不支持的专有配置不迁移及未保存。
+
+逐组件模型输入与公开执行载荷分层：模型只需生成 `slots.payload.props`；CascaderSelect的options仅填 `{entries:[{label,value,parent,disabled?}]}`，由Python固定模板构造正式dataSource／children树，不由模型输出完整树，详见[填空规则](./components/cascader.md#模型固定填空与程序构树)。已确认节点与目标由Python统一补入；显式身份／目标必须匹配冻结计划。生成和回答解释共用唯一转换边界：`node_id`、`target_component_name`、`properties` 可无损映射为 `nodeId`、目标 `componentName`、`props`，重复同值合并，冲突拒绝；`componentName/targetComponentName` 均为目标，不接受源类型冒充目标。计划式 `component_name` 只有伴随明确目标且与真实源类型一致时才能作源类型断言，单独出现不猜测。只转换动作参数，不递归替换业务树键。正式输出仍只含标准键，宿主不增加下划线入口。当前组生成声明从同一目标值契约投影；结构错误返回原输入的精确 `$.plan_items[n].slots.payload...`、actual、expected与reason，缺已确认计划、显式冲突及非法层级分别诊断，校验失败不生成部分动作、不改画布。
 
 #### 转换属性迁移与问题澄清
 
@@ -287,6 +289,14 @@ Agent 的纯移动 `summary` 根据整批校验后的候选根列表说明预期
 宿主通过真实工厂分配新节点身份，在事务副本原 root 槽位创建目标节点；只保留未入库业务 name，不复制持久化绑定。其他组件、布局位置保持；当前不重写外部字段／公式／联动引用，发现引用整批拒绝。最终已编辑草稿再次验证全部属性、绑定、固定目标、revision、引用与目录版本，全部成功后一次写 Store，新增一个可撤销历史帧，更新草稿 ID 及选择并返回真实 actualChanges；失败不提交，幂等仍绑定最终请求。应用不是保存。
 
 当前已在指定本地 `form-refactor/ts-ui-ai-form-frontend-refactor` 宿主和 `ai-chat` 源码接入；安装／构建部署与远程模型自然语言验收分别进行。新建使用独立基础／语义授权，其他布局和接口依赖暂缓边界不随替换扩展。
+
+## 级联静态树原子重配
+
+规划、当前属性生成／回答及草稿续改的数据源值使用内部固定entries填空，由同名组件Python模板构造树；模型不直接生成dataSource／children或元数据。此为模型边界，不改变下述公开动作合同或真实宿主能力。
+
+已有PC Flow级联选择复用 `form.apply_property_change`，payload 为 `{nodeId,componentName:"CascaderSelect",property:"options",operation:"set",value:{dataSource:[...]}}`。空dataSource表示清空，不新增clear动作，不先清空再新增。真实 `structured-options.v2` 把实际树变化与默认值清空null作为同一确认动作；before沿两键raw快照保留options/defaultValue原始存在性和值，effects只说明副作用，不复制新值。完全相同树不清默认、不产生事务。同批非空默认路径与变化树冲突，不能靠动作顺序覆盖。
+
+该动作需真实默认值clear授权及显式锁复验；入库破坏旧typed路径／叶子身份、未知历史来源、公式和受影响引用仍拒绝。宿主按最终已编辑单一actions复验，原子Apply／一步撤销同时维护两键，保存独立；不增加动作版本或扩写其他组件能力。细节及边界见[级联数据源规则](./components/cascader.md#静态数据源重配2026-12-30)和[属性副作用](./properties.md#级联数据源的复合副作用)。
 
 ## 位置、顺序与选择子集
 
